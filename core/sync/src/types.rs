@@ -7,6 +7,7 @@ use osis_base::{BlobId, Mono, Tid, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::{Address, Class, Stamp};
+use osis_transport::Within;
 
 pub use osis_engine::sync::{Holding, Unit, UnitName, Wrap};
 
@@ -128,7 +129,7 @@ pub enum Input {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Out {
     Send(ConnId, Vec<u8>),
-    Dial(ConnId, Address),
+    Dial(ConnId, Address, Within),
     Close(ConnId),
     /// Tick the node at `at` on its monotonic clock (`None`: never): replaces any earlier wake.
     /// Each step gives one, last.

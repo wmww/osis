@@ -205,9 +205,9 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
     Link { peer_key: c.peer_key(), peer: c.peer(), rank: c.rank(), tx: LinkTx { tx, queued, taken, moved }, rx: LinkRx { rx: rrx, want }, cut: Cut { told, pump } }
 }
 
-/// Dials `addr` and opens one session on it. The connection closes when the session ends.
-pub async fn dial<T: Transport>(t: &T, addr: &Address, wait: Duration) -> Result<Link, Error> {
-    let c = t.dial(addr).await?;
+/// Dials `addr`, `within` what is allowed, and opens one session on it. The connection closes when the session ends.
+pub async fn dial<T: Transport>(t: &T, addr: &Address, within: crate::Within, wait: Duration) -> Result<Link, Error> {
+    let c = t.dial_within(addr, within).await?;
     let (send, recv) = c.open_stream().await?;
     Ok(session(&c, send, recv, Some(c.clone()), None, wait))
 }
@@ -264,7 +264,7 @@ mod tests {
         let addr = l.address();
         let (out, mut incoming) = mpsc::channel(4);
         tokio::spawn(serve(l, W, W, out));
-        let mut a = dial(&Quic::new(), &addr, W).await.unwrap();
+        let mut a = dial(&Quic::new(), &addr, crate::Within::Anywhere, W).await.unwrap();
         assert_eq!(a.peer_key, addr.key);
         assert!(a.tx.send(b"hi".to_vec(), usize::MAX));
         let mut b = incoming.recv().await.unwrap();
@@ -285,7 +285,7 @@ mod tests {
         let addr = l.address();
         let (out, mut incoming) = mpsc::channel(4);
         tokio::spawn(serve(l, W, W, out));
-        let a = dial(&Quic::new(), &addr, W).await.unwrap();
+        let a = dial(&Quic::new(), &addr, crate::Within::Anywhere, W).await.unwrap();
         let n = 3 * WRITE_CHUNK + 5;
         assert!(a.tx.send(vec![7; n], usize::MAX));
         let mut b = incoming.recv().await.unwrap();

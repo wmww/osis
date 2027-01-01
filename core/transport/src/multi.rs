@@ -103,9 +103,9 @@ impl Transport for Multi {
     /// `unix://` is listened on, and dialed only with `unix_dial` (the client port,
     /// notes/client-port.md §5): an address another node published never makes a node dial a
     /// local socket.
-    async fn dial(&self, addr: &Address) -> Result<MultiConn, Error> {
+    async fn dial_within(&self, addr: &Address, within: crate::Within) -> Result<MultiConn, Error> {
         let p = self.pick_dial(&addr.url)?;
-        each!(Pick; p, t => t.dial(addr).await.map(Into::into))
+        each!(Pick; p, t => t.dial_within(addr, within).await.map(Into::into))
     }
 
     async fn listen(&self, cfg: ListenConfig) -> Result<MultiListener, Error> {

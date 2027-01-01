@@ -443,7 +443,7 @@ struct FabricLinks<'a> {
 }
 
 impl Links for FabricLinks<'_> {
-    fn dial(&mut self, conn: ConnId, to: &osis_blob::Address) {
+    fn dial(&mut self, conn: ConnId, to: &osis_blob::Address, _: osis_transport::Within) {
         let f = &mut *self.f;
         let socket = f.sockets.get(&to.url).copied();
         let target = socket.or_else(|| f.nodes.iter().position(|n| n.1 == Some(to.key)));

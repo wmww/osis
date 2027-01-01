@@ -143,12 +143,34 @@ pub struct ListenConfig {
     pub secret: StaticSecret,
 }
 
+/// Which IP addresses a dial may go to, by who gave the address (spec/sync-transport.md §1 Whose addresses).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Within {
+    /// Any: its user configured it, or it was heard on the LAN.
+    Anywhere,
+    /// Global ones alone (`lan::is_global`): another node gave it.
+    Global,
+}
+
+impl Within {
+    /// Invariant (security): nobody aims this node at its own LAN or loopback. So it is asked of the very address a
+    /// packet goes to, after any lookup of a name.
+    pub fn allows(self, ip: std::net::IpAddr) -> bool {
+        self == Within::Anywhere || lan::is_global(ip)
+    }
+}
+
 /// Dials and listens. Dialing checks the peer's key against `Address::key` (spec/sync-transport.md §1)
 /// and uses a fresh ephemeral key (and, for QUIC, UDP socket) of its own per connection.
 pub trait Transport: Send + Sync + 'static {
     type Conn: Connection;
     type Listener: Listener<Conn = Self::Conn>;
-    fn dial(&self, addr: &Address) -> impl Future<Output = Result<Self::Conn, Error>> + Send;
+    /// Dials `addr`, at an IP address only if `within` lets it.
+    fn dial_within(&self, addr: &Address, within: Within) -> impl Future<Output = Result<Self::Conn, Error>> + Send;
+    /// Dials an address of this node's own choosing.
+    fn dial(&self, addr: &Address) -> impl Future<Output = Result<Self::Conn, Error>> + Send {
+        self.dial_within(addr, Within::Anywhere)
+    }
     fn listen(&self, cfg: ListenConfig) -> impl Future<Output = Result<Self::Listener, Error>> + Send;
     /// Starts discovery (spec/sync-transport.md §1; how is the transport's, configured when it
     /// is made: `P2p::lan`, spec/sync-transport.md §4): it hands up dial candidates and the

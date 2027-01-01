@@ -185,10 +185,10 @@ pub const PUNCH: [u8; 1] = [0];
 /// (a relay on a LAN or loopback sees its peers there). Anything else the peer chose would turn
 /// this node's packets on a host it never meant to reach.
 pub fn punchable(to: SocketAddr, via: SocketAddr) -> bool {
-    let (ip, via) = (to.ip().to_canonical(), via.ip().to_canonical());
+    let ip = to.ip().to_canonical();
     let broadcast = matches!(ip, IpAddr::V4(v) if v.is_broadcast());
     let unicast = !(ip.is_unspecified() || ip.is_multicast() || broadcast);
-    unicast && to.port() != 0 && (crate::lan::is_global(ip) || !crate::lan::is_global(via))
+    unicast && to.port() != 0 && (crate::lan::is_global(ip) || !crate::lan::is_global(via.ip()))
 }
 
 pub(crate) type SConn<U> = <<U as Udp>::Sock as Sock>::Conn;
@@ -1054,12 +1054,15 @@ impl<U: Udp> Transport for P2p<U> {
     type Conn = P2pConn<SConn<U>>;
     type Listener = P2pListener<U>;
 
-    async fn dial(&self, addr: &Address) -> Result<Self::Conn, Error> {
+    async fn dial_within(&self, addr: &Address, within: crate::Within) -> Result<Self::Conn, Error> {
         let tag = addr.key;
         if let Some((_, c, rank)) = lock(&self.parked).conns.remove(&tag) {
             return Ok(P2pConn::Direct(c, rank));
         }
-        let it = items(&addr.url)?;
+        // (a peer's address learned through a relay is judged by `punchable`, whose relay is global wherever these must be)
+        let mut it = items(&addr.url)?;
+        it.direct.retain(|a| within.allows(a.ip()));
+        it.relays.retain(|r| within.allows(r.addr.ip()));
         if it.direct.is_empty() && it.relays.is_empty() {
             return Err(Error::Unreachable(addr.url.clone()));
         }
@@ -1204,7 +1207,11 @@ impl<U: Udp> P2p<U> {
                     h = s.recv() => h,
                     () = st.closed() => return,
                 };
-                let Ok((a, from)) = heard else { return };
+                // an error is the moment's, never the socket's end
+                let Ok((a, from)) = heard else {
+                    udp.sleep_ms(crate::lan::JOIN_GAP_MS).await;
+                    continue;
+                };
                 let (found, own) = {
                     let mut j = lock(&j);
                     (j.heard(&a, from), j.own())

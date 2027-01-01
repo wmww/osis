@@ -321,10 +321,10 @@ fn host_port(url: &str) -> Result<String, Error> {
     Ok(format!("{host}:{port}"))
 }
 
-async fn resolve(url: &str) -> Result<SocketAddr, Error> {
+async fn resolve(url: &str, within: crate::Within) -> Result<SocketAddr, Error> {
     let hp = host_port(url)?;
     let mut it = tokio::net::lookup_host(&hp).await.map_err(|e| Error::Unreachable(format!("{url}: {e}")))?;
-    it.next().ok_or_else(|| Error::Unreachable(url.to_owned()))
+    it.find(|a| within.allows(a.ip())).ok_or_else(|| Error::Unreachable(url.to_owned()))
 }
 
 /// TLS 1.3 client settings: raw key `me`, the listener's key checked by `verifier`, offering the
@@ -433,15 +433,15 @@ impl Transport for Quic {
     type Listener = QuicListener;
 
     /// Dials from a fresh UDP socket.
-    async fn dial(&self, addr: &Address) -> Result<QuicConn, Error> {
-        let sa = resolve(&addr.url).await?;
+    async fn dial_within(&self, addr: &Address, within: crate::Within) -> Result<QuicConn, Error> {
+        let sa = resolve(&addr.url, within).await?;
         let bind: SocketAddr = if sa.is_ipv6() { (std::net::Ipv6Addr::UNSPECIFIED, 0).into() } else { (std::net::Ipv4Addr::UNSPECIFIED, 0).into() };
         let ep = quinn::Endpoint::client(bind).map_err(|e| Error::Io(e.to_string()))?;
         connect(&ep, sa, addr.key, None, crate::p2p::Alpn::Osis, &[ALPN]).await.map(|(c, _)| c)
     }
 
     async fn listen(&self, cfg: ListenConfig) -> Result<QuicListener, Error> {
-        let sock = bind_sock(resolve(&cfg.url).await?, Some(&cfg.secret), &[ALPN])?;
+        let sock = bind_sock(resolve(&cfg.url, crate::Within::Anywhere).await?, Some(&cfg.secret), &[ALPN])?;
         let addr = Address { url: format!("{SCHEME}://{}", sock.local), key: cfg.secret.public_key() };
         Ok(QuicListener { sock, addr })
     }
@@ -466,7 +466,7 @@ impl Listener for QuicListener {
 
     /// Its endpoint serves under the new key (quinn's server config swapped).
     async fn relisten(&mut self, cfg: &ListenConfig) -> Result<bool, Error> {
-        if resolve(&cfg.url).await? != self.sock.local {
+        if resolve(&cfg.url, crate::Within::Anywhere).await? != self.sock.local {
             return Ok(false);
         }
         self.sock.serve_as(&cfg.secret)?;
@@ -706,7 +706,7 @@ mod tests {
     async fn listener(seed: u8) -> (QuicListener, SocketAddr) {
         let cfg = ListenConfig { url: "quic://127.0.0.1:0".into(), secret: StaticSecret::from_bytes([seed; 32]) };
         let l = Quic::new().listen(cfg).await.unwrap();
-        let sa = resolve(&l.address().url).await.unwrap();
+        let sa = resolve(&l.address().url, crate::Within::Anywhere).await.unwrap();
         (l, sa)
     }
 

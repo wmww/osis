@@ -126,7 +126,7 @@ impl Net {
                     let mut downs = Vec::new();
                     for o in out {
                         match o {
-                            Out::Dial(conn, _) => downs.push(conn),
+                            Out::Dial(conn, ..) => downs.push(conn),
                             Out::Wake(at) => l.wake = at,
                             Out::Send(..) | Out::Close(_) => {}
                         }

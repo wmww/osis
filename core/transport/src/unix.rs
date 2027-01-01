@@ -115,7 +115,7 @@ impl Transport for Unix {
     type Conn = UnixConn;
     type Listener = UnixListener;
 
-    async fn dial(&self, addr: &Address) -> Result<UnixConn, Error> {
+    async fn dial_within(&self, addr: &Address, _: crate::Within) -> Result<UnixConn, Error> {
         let path = url_path(&addr.url)?;
         let s = UnixStream::connect(&path).await.map_err(|e| Error::Unreachable(format!("{}: {e}", path.display())))?;
         let uid = s.peer_cred()?.uid();
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(addr.key, uid_key(uid));
         let (out, mut incoming) = tokio::sync::mpsc::channel(4);
         tokio::spawn(link::serve(l, W, W, out));
-        let mut a = link::dial(&Unix, &addr, W).await.unwrap();
+        let mut a = link::dial(&Unix, &addr, crate::Within::Anywhere, W).await.unwrap();
         assert_eq!(a.peer, Peer::Unix { uid });
         assert!(a.tx.send(b"hi".to_vec(), usize::MAX));
         let mut b = incoming.recv().await.unwrap();
@@ -325,7 +325,7 @@ mod tests {
         l.uid = l.uid.wrapping_add(1);
         let (out, mut incoming) = tokio::sync::mpsc::channel(4);
         tokio::spawn(link::serve(l, W, W, out));
-        let mut a = link::dial(&Unix, &addr, W).await.unwrap();
+        let mut a = link::dial(&Unix, &addr, crate::Within::Anywhere, W).await.unwrap();
         assert!(a.tx.send(b"hi".to_vec(), usize::MAX));
         assert_eq!(tokio::time::timeout(W, a.rx.recv()).await.unwrap(), None, "closed by the listener");
         assert!(tokio::time::timeout(Duration::from_millis(200), incoming.recv()).await.is_err(), "no session");

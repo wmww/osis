@@ -55,7 +55,7 @@ impl Trace {
                         self.lines.push(format!("->{to} {}: {m}", conn_name(*conn)));
                     }
                 }
-                Out::Dial(conn, to) => self.lines.push(format!("dial {} {} {}", conn_name(*conn), hex(&to.key), to.url)),
+                Out::Dial(conn, to, _) => self.lines.push(format!("dial {} {} {}", conn_name(*conn), hex(&to.key), to.url)),
                 Out::Close(conn) => {
                     self.frames.retain(|(c, _), _| c != conn);
                     self.lines.push(format!("close {}", conn_name(*conn)));

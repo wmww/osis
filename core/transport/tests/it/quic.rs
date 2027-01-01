@@ -71,46 +71,42 @@ fn quic_handshake_cost() {
     });
 }
 
-/// Passes datagrams between whoever sends to it and `to`, each `delay` late.
-async fn slow_link(to: std::net::SocketAddr, delay: std::time::Duration) -> std::net::SocketAddr {
-    let near = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
-    let far = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+/// Passes the first `n` datagrams of whoever sends to it on to `to`, and every answer back.
+async fn cut_after(to: std::net::SocketAddr, n: usize) -> std::net::SocketAddr {
+    let near = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let far = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let at = near.local_addr().unwrap();
-    let dialer = Arc::new(Mutex::new(None));
-    for (from, out, back) in [(near.clone(), far.clone(), false), (far, near, true)] {
-        let dialer = dialer.clone();
-        tokio::spawn(async move {
-            let mut b = [0u8; 2048];
-            while let Ok((n, who)) = from.recv_from(&mut b).await {
-                if !back {
-                    *dialer.lock().unwrap() = Some(who);
+    tokio::spawn(async move {
+        let (mut a, mut b) = ([0u8; 2048], [0u8; 2048]);
+        let (mut dialer, mut passed) = (None, 0);
+        loop {
+            tokio::select! {
+                Ok((len, who)) = near.recv_from(&mut a) => {
+                    dialer = Some(who);
+                    passed += 1;
+                    if passed <= n {
+                        far.send_to(&a[..len], to).await.unwrap();
+                    }
                 }
-                let (out, d) = (out.clone(), b[..n].to_vec());
-                let to = if back { dialer.lock().unwrap().unwrap() } else { to };
-                tokio::spawn(async move {
-                    tokio::time::sleep(delay).await;
-                    let _ = out.send_to(&d, to).await;
-                });
+                Ok((len, _)) = far.recv_from(&mut b) => {
+                    near.send_to(&b[..len], dialer.unwrap()).await.unwrap();
+                }
             }
-        });
-    }
+        }
+    });
     at
 }
 
 // notes/networking.md, Handshake: the listener's whole answer fits what QUIC lets it send an address not yet proved
-// (RFC 9000 §8.1), so a dial takes one round trip.
+// (RFC 9000 §8.1), so a dial takes one round trip: it is up with nothing of the dialer's arriving but its first flight.
 #[test]
 #[ignore = "by hand: real sockets"]
 fn quic_dial_takes_one_round_trip() {
     rt().block_on(async {
         let (mut addr, _) = echo_listener(2).await;
-        let way = std::time::Duration::from_millis(100);
-        let at = slow_link(addr.url.strip_prefix("quic://").unwrap().parse().unwrap(), way).await;
+        let at = cut_after(addr.url.strip_prefix("quic://").unwrap().parse().unwrap(), 2).await;
         addr.url = format!("quic://{at}");
-        let t = std::time::Instant::now();
         Quic::new().dial(&addr).await.unwrap();
-        let took = t.elapsed();
-        assert!(took >= 2 * way && took < 3 * way, "{took:?}");
     });
 }
 
@@ -164,6 +160,19 @@ fn quic_unknown_scheme() {
     rt().block_on(async {
         let r = Quic::new().dial(&Address { url: "mem://x".into(), key: [0; 32] }).await.map(|_| ());
         assert_eq!(r, Err(Error::UnknownScheme("mem".into())));
+    });
+}
+
+// spec/sync-transport.md §1 Whose addresses: an address another node gave is not dialed on loopback or the LAN, one that a
+// name there stands for neither
+#[test]
+fn quic_given_by_others_is_global() {
+    rt().block_on(async {
+        for host in ["127.0.0.1", "192.168.1.9", "[::1]", "[::ffff:127.0.0.1]", "localhost"] {
+            let a = Address { url: format!("quic://{host}:9"), key: [0; 32] };
+            let r = Quic::new().dial_within(&a, Within::Global).await.map(|_| ());
+            assert_eq!(r, Err(Error::Unreachable(a.url)), "{host}");
+        }
     });
 }
 

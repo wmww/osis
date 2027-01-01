@@ -12,6 +12,7 @@ use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
 use osis_sync::driver::{MAX_PEERS, REDIAL_MS};
 use osis_sync::session::DIAL_TIMEOUT_MS;
 use osis_sync::types::{ConnId, Entry, Input};
+use osis_transport::Within;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -516,6 +517,26 @@ fn candidates_dial_by_priority() {
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
+// spec/sync-transport.md §1 Whose addresses: what a dial list or a link names is dialed at a global address alone, until
+// this node's user or its own LAN gives that very address too
+#[test]
+fn an_address_others_list_is_dialed_within_the_global_ones() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    let a = addr(1);
+    t.set(SID, vec![a.clone()]);
+    d.settle_peers(&mut t, T0);
+    assert_eq!(d.within(&a), Within::Global, "a dial list");
+    d.hint(&[DialHint { name: [1; 32], dialable: a.key, urls: vec![a.url.clone()] }], T0);
+    d.configure(&[(None, Address { url: "peer://10.0.0.9:1".into(), ..a.clone() })], T0);
+    assert_eq!(d.within(&a), Within::Global, "a link, and another address of the key configured");
+    d.configure(&[(None, a.clone())], T0);
+    assert_eq!(d.within(&a), Within::Anywhere, "configured");
+    d.configure(&[], T0);
+    assert_eq!(d.within(&a), Within::Global);
+    d.heard(a.clone(), [0; 32], T0);
+    assert_eq!(d.within(&a), Within::Anywhere, "heard on the LAN");
+}
+
 // spec/sync-opens.md §1 Where to dial, Redial: a key given at two addresses is dialed at both at once, so one that
 // answers nothing, or one a writer made up for another's key, holds up no other. The first up serves: the other dial
 // ends, and says nothing against its address.
@@ -615,7 +636,7 @@ fn a_dial_that_comes_up_as_it_ends_is_closed() {
     let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).unwrap());
     let me = a.engine().root();
     assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);
-    let dials: Vec<ConnId> = a.handle(Input::Wrote).into_iter().filter_map(|o| if let Out::Dial(c, _) = o { Some(c) } else { None }).collect();
+    let dials: Vec<ConnId> = a.handle(Input::Wrote).into_iter().filter_map(|o| if let Out::Dial(c, ..) = o { Some(c) } else { None }).collect();
     assert_eq!(dials.len(), 2);
     let key = osis_sync::NodeKey([2; 32]);
     let mut up = |conn| a.handle(Input::Up { conn, peer: key, rank: 0, dialed: true, listener: key });
@@ -975,7 +996,7 @@ fn dial_work_follows_change() {
 struct Record(Vec<String>);
 
 impl osis_sync::Links for Record {
-    fn dial(&mut self, conn: ConnId, _: &Address) {
+    fn dial(&mut self, conn: ConnId, _: &Address, _: Within) {
         self.0.push(format!("dial {}", conn.0));
     }
     fn send(&mut self, conn: ConnId, _: &[u8]) {
@@ -996,10 +1017,10 @@ impl osis_sync::Links for Record {
 fn apply_orders_closes_and_the_wake_last() {
     let a = Address { url: String::new(), key: [0; 32] };
     let mut r = Record::default();
-    osis_sync::apply(vec![osis_sync::Out::Wake(Some(osis_base::Mono(9))), osis_sync::Out::Close(ConnId(1)), osis_sync::Out::Send(ConnId(2), vec![]), osis_sync::Out::Wake(Some(osis_base::Mono(4))), osis_sync::Out::Dial(ConnId(3), a.clone()), osis_sync::Out::Send(ConnId(1), vec![])], &mut r);
+    osis_sync::apply(vec![osis_sync::Out::Wake(Some(osis_base::Mono(9))), osis_sync::Out::Close(ConnId(1)), osis_sync::Out::Send(ConnId(2), vec![]), osis_sync::Out::Wake(Some(osis_base::Mono(4))), osis_sync::Out::Dial(ConnId(3), a.clone(), Within::Anywhere), osis_sync::Out::Send(ConnId(1), vec![])], &mut r);
     assert_eq!(r.0, ["send 2", "dial 3", "send 1", "close 1", "wake Some(Mono(4))"]);
     let mut r = Record::default();
-    osis_sync::apply(vec![osis_sync::Out::Dial(ConnId(3), a)], &mut r);
+    osis_sync::apply(vec![osis_sync::Out::Dial(ConnId(3), a, Within::Anywhere)], &mut r);
     assert_eq!(r.0, ["dial 3"]);
 }
 
@@ -1103,7 +1124,7 @@ fn a_listener_set_with_a_live_connection_listens_again() {
         let (s1, s2) = (StaticSecret::from_bytes([1; 32]), StaticSecret::from_bytes([2; 32]));
         let a = l.listen(Listening::Urls, &[url.to_string()], &s1).await.unwrap().remove(0);
         let dialer = new();
-        let c = osis_transport::link::dial(&dialer, &a, Duration::from_secs(5)).await.unwrap();
+        let c = osis_transport::link::dial(&dialer, &a, Within::Anywhere, Duration::from_secs(5)).await.unwrap();
         assert!(c.tx.send(b"hi".to_vec(), usize::MAX));
         let up = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -1147,8 +1168,8 @@ fn a_listener_set_with_a_live_connection_listens_again() {
         });
         end.await.expect("the dialer's session ends");
         // a dial under the new key comes up, under the old one fails
-        assert!(osis_transport::link::dial(&dialer, &b, Duration::from_secs(5)).await.is_ok());
-        assert!(osis_transport::link::dial(&dialer, &a, Duration::from_secs(5)).await.is_err(), "nothing under the old key");
+        assert!(osis_transport::link::dial(&dialer, &b, Within::Anywhere, Duration::from_secs(5)).await.is_ok());
+        assert!(osis_transport::link::dial(&dialer, &a, Within::Anywhere, Duration::from_secs(5)).await.is_err(), "nothing under the old key");
         drop(c.tx);
     }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
@@ -1171,12 +1192,12 @@ fn a_session_not_heard_of_before_a_key_change_is_not_served() {
         let (s1, s2) = (StaticSecret::from_bytes([1; 32]), StaticSecret::from_bytes([2; 32]));
         let a = l.listen(Listening::Urls, &["quic://127.0.0.1:0".to_string()], &s1).await.unwrap().remove(0);
         let dialer = osis_transport::Quic::new();
-        let old = link::dial(&dialer, &a, w).await.unwrap();
+        let old = link::dial(&dialer, &a, Within::Anywhere, w).await.unwrap();
         assert!(old.tx.send(b"hi".to_vec(), usize::MAX));
         // the listener takes it meanwhile, and nobody asks the links for it
         tokio::time::sleep(Duration::from_millis(300)).await;
         let b = l.listen(Listening::Urls, std::slice::from_ref(&a.url), &s2).await.unwrap().remove(0);
-        let new = link::dial(&dialer, &b, w).await.unwrap();
+        let new = link::dial(&dialer, &b, Within::Anywhere, w).await.unwrap();
         assert!(new.tx.send(b"hi".to_vec(), usize::MAX));
         let up = tokio::time::timeout(w, async {
             loop {
@@ -1213,12 +1234,12 @@ fn a_node_that_goes_tells_its_peers() {
         let here = node.block_on(links.listen(Listening::Urls, &[url.to_string()], &s2)).unwrap().remove(0);
         let dialer = new();
         let dialed = peer.spawn(async move {
-            let l = link::dial(&dialer, &here, w).await.unwrap();
+            let l = link::dial(&dialer, &here, Within::Anywhere, w).await.unwrap();
             assert!(l.tx.send(b"hi".to_vec(), usize::MAX));
             l
         });
         let (dialed, served) = node.block_on(async {
-            links.dial(ConnId(1), &at);
+            links.dial(ConnId(1), &at, Within::Anywhere);
             let mut up = 0;
             while up < 2 {
                 if let Input::Up { conn, .. } = links.next().await {
@@ -1246,7 +1267,7 @@ struct Stuck;
 impl osis_transport::Transport for Stuck {
     type Conn = <osis_transport::Quic as osis_transport::Transport>::Conn;
     type Listener = Stuck;
-    async fn dial(&self, _: &Address) -> Result<Self::Conn, osis_transport::Error> {
+    async fn dial_within(&self, _: &Address, _: Within) -> Result<Self::Conn, osis_transport::Error> {
         Err(osis_transport::Error::Closed)
     }
     async fn listen(&self, _: osis_transport::ListenConfig) -> Result<Stuck, osis_transport::Error> {

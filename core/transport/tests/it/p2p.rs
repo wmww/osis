@@ -516,6 +516,30 @@ fn a_relay_of_another_key_is_no_mismatch_of_the_peer() {
     assert!(matches!(r, Some(Some(Error::Unreachable(_)))), "{r:?}");
 }
 
+// spec/sync-transport.md §1 Whose addresses: of a URL another node gave, no address and no relay on this node's own network
+// is dialed; this node's user may name both
+#[test]
+fn a_url_others_give_reaches_nothing_local() {
+    let relay = "192.168.1.1";
+    let mut w = world_at(0, anyone(), relay, None);
+    let at = "192.168.1.5";
+    let b = w.net.udp(ip(at), None);
+    let l = listen_via(&mut w, b, at, 2);
+    let seen = echo(&w.sched, l);
+    let key = secret(2).public_key();
+    for items in [vec![format!("{at}:7000")], vec![w.relay.item()], vec![format!("[::ffff:{at}]:7000")]] {
+        let addr = Address { url: peer_url(&items), key };
+        let a = P2p::new(w.net.udp(ip("192.168.1.9"), None));
+        let (a2, given) = (a.clone(), addr.clone());
+        let r = w.sched.block_on(async move { a2.dial_within(&given, Within::Global).await.err() }).unwrap();
+        assert_eq!(r, Some(Error::Unreachable(addr.url.clone())));
+        assert!(seen.borrow().is_empty(), "{items:?}");
+    }
+    let addr = Address { url: peer_url(&[format!("{at}:7000")]), key };
+    let a = P2p::new(w.net.udp(ip("192.168.1.9"), None));
+    assert!(w.sched.block_on(async move { a.dial(&addr).await.is_ok() }).unwrap());
+}
+
 /// A stream opened on `c`, `req` sent on it.
 async fn request<C: Connection>(c: &C, req: &[u8]) -> (C::Send, C::Recv) {
     let (mut t, r) = c.open_stream().await.unwrap();

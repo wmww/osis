@@ -471,7 +471,7 @@ struct NodeLinks<'a> {
 }
 
 impl Links for NodeLinks<'_> {
-    fn dial(&mut self, conn: ConnId, to: &Address) {
+    fn dial(&mut self, conn: ConnId, to: &Address, _: osis_transport::Within) {
         self.net.dial(self.node, conn, to);
     }
 

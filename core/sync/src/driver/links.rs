@@ -10,7 +10,7 @@ use osis_base::{Clock, Mono};
 use osis_blob::Address;
 use osis_transport::link::{self, Link, LinkTx};
 use osis_transport::lan::Found;
-use osis_transport::{Error, StaticSecret, Transport};
+use osis_transport::{Error, StaticSecret, Transport, Within};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -329,12 +329,12 @@ impl<T: Transport> TransportLinks<T> {
 }
 
 impl<T: Transport> Links for TransportLinks<T> {
-    fn dial(&mut self, conn: ConnId, to: &Address) {
+    fn dial(&mut self, conn: ConnId, to: &Address, within: Within) {
         let (t, to, ev) = (self.transport.clone(), to.clone(), self.tx.clone());
         self.dialing.insert(
             conn,
             tokio::spawn(async move {
-                let r = link::dial(&*t, &to, LINGER).await;
+                let r = link::dial(&*t, &to, within, LINGER).await;
                 let _ = ev.send(Event::Dialed(conn, r, to.key));
             }),
         );

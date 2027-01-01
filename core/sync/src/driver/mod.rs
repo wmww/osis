@@ -35,6 +35,7 @@ use osis_base::{Mono, Tid, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::Address;
+use osis_transport::Within;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -42,7 +43,7 @@ use std::sync::Arc;
 /// call comes back as `Input`s (a dial as `Up` or `Down`, a peer's bytes as `Bytes`, a close as
 /// `Closed` at the other end, a wake as `Tick`).
 pub trait Links {
-    fn dial(&mut self, conn: ConnId, to: &Address);
+    fn dial(&mut self, conn: ConnId, to: &Address, within: Within);
     fn send(&mut self, conn: ConnId, bytes: &[u8]);
     fn close(&mut self, conn: ConnId);
     /// The node's one wake, on its monotonic clock (`Engine::mono`; `None`: none): replaces any
@@ -60,7 +61,7 @@ pub fn apply(out: Vec<Out>, links: &mut impl Links) {
     for o in out {
         match o {
             Out::Send(c, bytes) => links.send(c, &bytes),
-            Out::Dial(c, to) => links.dial(c, &to),
+            Out::Dial(c, to, within) => links.dial(c, &to, within),
             Out::Close(c) => closes.push(c),
             Out::Wake(at) => wake = Some(at),
         }
@@ -424,7 +425,7 @@ impl Node {
         self.driver.clients.insert(conn);
         self.read_clocks();
         self.driver.sessions.dialing(conn);
-        let mut out = vec![Out::Dial(conn, to)];
+        let mut out = vec![Out::Dial(conn, to, Within::Anywhere)];
         self.wake(&mut out);
         #[cfg(debug_assertions)]
         self.traced(None, &out);
@@ -616,7 +617,8 @@ impl Node {
         }
         for (conn, to) in d.dials.dial(now, self.cfg.max_peers) {
             d.sessions.dialing(conn);
-            out.push(Out::Dial(conn, to));
+            let within = d.dials.within(&to);
+            out.push(Out::Dial(conn, to, within));
         }
     }
 

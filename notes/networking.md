@@ -40,7 +40,7 @@ A link names where to look: its sharer's key with its relays, and up to three no
 - **Handshakes** have no deadline, so any link speed connects, and they run beside each other, so a silent client blocks nobody.
 - **Each dial binds its own UDP socket**, else a listener could link a dialer's connections by port.
 - **Punching starts inside the relayed TLS session**, so a relay never passes on an address. Every connection that gets through therefore starts relayed and switches once, by reconnecting.
-- **Only a global address is punched or dialed** on a peer's word (`punchable`), so nobody can aim a node at its own LAN or loopback.
+- **Only a global address is punched or dialed** on another's word (`punchable`, `Within`), so nobody can aim a node at its own LAN or loopback. A dial list and a link are others' words. Two nodes of one LAN that know each other by them alone lose nothing: each hears the other's announcement and finds its names there. Cost: a link naming a server by a private address (a VPN's) does not reach it where announcements do not go; its user gives the address by hand.
 - **A relay never waits on a target**: it opens a forwarded stream at once or answers busy. Each forwarded stream has its own window, so one nobody reads holds up no other in that direction. The other direction shares one window (issues/p2p-own.md).
 - **A node lists an address only if it is global**, on a route out, as of when the listener started. Nothing checks it from outside, as that would need a relay. So a node behind NAT lists none.
 - **Two nodes behind one NAT** meet by LAN discovery: local addresses are never offered for punching. A target behind a symmetric NAT stays relayed.

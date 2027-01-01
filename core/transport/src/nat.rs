@@ -81,7 +81,7 @@ struct Host {
 /// A bound announcement socket: what it heard.
 struct LanEntry {
     id: u64,
-    heard: VecDeque<(Announce, SocketAddr)>,
+    heard: VecDeque<Result<(Announce, SocketAddr), Error>>,
     waker: Option<Waker>,
 }
 
@@ -204,7 +204,7 @@ impl State {
         }
         for (at, src) in to_each {
             if let Some(e) = self.udp.lan_socks.get_mut(&at) {
-                e.heard.push_back((*a, src));
+                e.heard.push_back(Ok((*a, src)));
                 wake(&mut e.waker);
             }
         }
@@ -253,6 +253,16 @@ impl MemUdp {
     pub fn on_lan(&self, segment: &str, ip: IpAddr) {
         if let Some(h) = self.net.state().udp.hosts.get_mut(&self.ip) {
             h.lans.insert(segment.to_owned(), ip);
+        }
+    }
+
+    /// The next `LanSocket::recv` of each of this host's announcement sockets fails.
+    pub fn lan_fails(&self) {
+        for (at, e) in &mut self.net.state().udp.lan_socks {
+            if at.ip() == self.ip {
+                e.heard.push_back(Err(Error::Io("the network is down".into())));
+                wake(&mut e.waker);
+            }
         }
     }
 
@@ -349,7 +359,7 @@ impl LanSocket for MemLan {
             let mut st = self.net.state();
             let Some(e) = st.udp.lan_socks.get_mut(&self.addr).filter(|e| e.id == self.id) else { return Poll::Ready(Err(Error::Closed)) };
             match e.heard.pop_front() {
-                Some(x) => Poll::Ready(Ok(x)),
+                Some(x) => Poll::Ready(x),
                 None => {
                     e.waker = Some(cx.waker().clone());
                     Poll::Pending

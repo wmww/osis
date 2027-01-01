@@ -107,6 +107,22 @@ fn a_newcomer_learns_who_is_there() {
     drop((da, db));
 }
 
+// spec/sync-transport.md §4: a node whose announcement socket failed once still hears who comes
+#[test]
+fn hearing_outlives_a_socket_error() {
+    let net = Net::new(4);
+    let mut sched = Sched::new(4, Some(net.clone()));
+    let at = on_lan(&net, "10.0.0.1", "home");
+    let da = start(&mut sched, vec![node(at.clone())]).remove(0);
+    let (da, _) = drain(&mut sched, da);
+    at.lan_fails();
+    let (da, _) = drain(&mut sched, da);
+    let db = start(&mut sched, vec![node(on_lan(&net, "10.0.0.2", "home"))]).remove(0);
+    let (da, ea) = drain(&mut sched, da);
+    assert_eq!(dials(&ea).len(), 1);
+    drop((da, db));
+}
+
 // spec/sync-transport.md §1 (route rank), §4: a connection to a LAN listener is rank 0 at both
 // ends; the same node's dialable listener is rank 1.
 #[test]

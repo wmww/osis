@@ -223,7 +223,7 @@ pub struct Discovery<C> {
 }
 
 impl<C> Discovery<C> {
-    /// The next event; none once the loop ended (its announcement socket failed).
+    /// The next event; none once the loop ended.
     pub async fn next(&mut self) -> Option<Found<C>> {
         self.rx.recv().await
     }
@@ -254,7 +254,7 @@ pub trait LanSocket: Send + Sync + 'static {
     /// Sends an announcement to `to`: the broadcast address or all-nodes address at the
     /// announcement port, or one address.
     fn announce<'a>(&'a self, a: &'a Announce, to: SocketAddr) -> LanFuture<'a, ()>;
-    /// The next announcement heard, and its sender's address.
+    /// The next announcement heard, and its sender's address. After an error it may be called again.
     fn recv(&self) -> LanFuture<'_, (Announce, SocketAddr)>;
     /// Resolves when the machine's network may have changed since the last time it resolved (or
     /// since the socket was made): the node then joins anew.
@@ -385,7 +385,7 @@ impl LanSocket for Lan {
                 })
                 .await;
                 // an error one datagram caused (an ICMP answer to an announcement, an oversized
-                // datagram where the OS reports it) is skipped; any other ends the loop
+                // datagram where the OS reports it) is skipped; any other is the caller's to wait out
                 let (n, from) = match got {
                     Ok(x) => x,
                     Err(e) if datagram_error(&e) => continue,
@@ -464,8 +464,9 @@ pub fn network_of(ip: IpAddr) -> IpAddr {
 }
 
 /// Whether `ip` may be reached from other networks: none of unspecified, multicast, IPv4
-/// broadcast, `is_local`, or IPv4 shared address space (100.64/10, carrier NAT).
+/// broadcast, `is_local`, or IPv4 shared address space (100.64/10, carrier NAT). An IPv4-mapped address is the IPv4 one.
 pub fn is_global(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
     let shared = matches!(ip, IpAddr::V4(v) if matches!(v.octets(), [100, b, ..] if b & 0xc0 == 64));
     let broadcast = matches!(ip, IpAddr::V4(v) if v.is_broadcast());
     !(ip.is_unspecified() || ip.is_multicast() || broadcast || shared || is_local(ip))
@@ -573,7 +574,7 @@ mod tests {
             assert!(!is_local(ip.parse().unwrap()), "{ip}");
         }
         // reachable from other networks: none of those, nor unspecified, multicast or broadcast
-        for ip in ["0.0.0.0", "::", "224.0.0.1", "ff02::1", "255.255.255.255", "100.64.0.1", "10.1.2.3"] {
+        for ip in ["0.0.0.0", "::", "224.0.0.1", "ff02::1", "255.255.255.255", "100.64.0.1", "10.1.2.3", "::ffff:127.0.0.1", "::ffff:192.168.0.9"] {
             assert!(!is_global(ip.parse().unwrap()), "{ip}");
         }
         assert!(is_global("8.8.8.8".parse().unwrap()) && is_global("2001:db8::1".parse().unwrap()));
