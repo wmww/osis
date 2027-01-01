@@ -9,4 +9,10 @@ By reading, not run. `next_ts` (osis-engine) takes the one `Hlc` of the node, wh
 
 Every other byte said between nodes is kept apart by actor (notes/sync-opens.md, What others are told).
 
-**Direction**: what a stamp must be above is what the write is meant to beat: the held writes of the things it touches, and the author's own. So the clock would be read per thing written, from what is held there, and no clock of the node's kept. To check first: what else relies on a node's stamps rising over all its things (`Engine::pass_place` does not; the listing order, undo and the ephemeral commit that follows a durable one may), and that a commit on several things, already public as such, takes the greatest of them.
+**What rests on a node's stamps rising over more than the thing written** (by reading):
+- **A succession of F**, over all of F's: it takes by its date what a commit of F does on any thing at a later `ts`, and nobody speaks unasked for what it surely takes so (spec/actors.md §4.2, §5.5). Stamped by the thing behind F alone, it would take what another node of F's wrote while its clock ran ahead.
+- **Undo and redo** over a scope of several things, over all the node wrote, as whichever actor: `pick` (osis) takes the newest of the node's own commits by (`ts`, ID). Without one clock, somebody whose clock is ahead on one thing makes Undo revert the edit before the last, and two edits of one millisecond go by ID.
+
+Nothing else does. Merge, purges, settings, snapshots, grants, the basis and words compare stamps on one thing; an undo is above what it undoes as it touches the same things; relay-only commits are told apart by ID; a listing over several things is ordered by `ts`, which two nodes' clocks order no better.
+
+**Direction**: stamp a commit above what is held on the things it touches and above all its author's that is held anywhere, which ties nothing: an author is one actor to everybody. A succession goes above all its actor's. First undo needs another order for what the node itself wrote: a place in its own writing, kept beside each own commit across restarts and never sent. `received` does not do: it is the wall clock, which repeats and goes back. That is new permanent data and a change of what undo goes by, so it is designed first.
