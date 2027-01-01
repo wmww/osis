@@ -917,8 +917,8 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
         read(move |r| r.at(t, untyped("t:big.0")).get()),
         read(move |r| r.at(t, untyped("t:none.0")).get()),
         read(move |r| r.aspects(t)),
-        read(move |r| r.backlinks(o, &osis::BacklinkQuery::default())),
-        read(move |r| r.writes(&osis::Scope::Thing(t), &osis::CommitQuery::default())),
+        read(move |r| r.backlinks(o, None, None)),
+        read(move |r| r.history(&osis::Scope::Thing(t), osis::Start::Newest, 10)),
         read(move |r| r.role_on(t)),
     ];
     let as_it_is: Vec<String> = all.iter().map(|f| f(&db).unwrap()).collect();
