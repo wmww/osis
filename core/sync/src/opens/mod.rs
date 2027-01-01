@@ -651,7 +651,7 @@ impl Opens {
         self.stamps.peers.read(s);
         self.stamps.peers.read("conns");
         self.set.read(s);
-        let unfound = |c: &Conn| c.lost_to.is_none() && !c.share.heard();
+        let unfound = |c: &Conn| c.lost_to.is_none() && !c.share.heard;
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
         // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
         let named = |t: &Tid, kept: &Unit, id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(kept)) && self.sides_of(*id).is_some_and(|x| [*kept, Unit::Thing(*t)].iter().filter_map(|u| self.set.naming(u)).any(|n| n.of_side(x) && n.role(&x.peer).is_some()));
@@ -667,7 +667,7 @@ impl Opens {
         self.stamps.peers.read(s);
         self.stamps.peers.read("conns");
         self.set.read(s);
-        let names = |c: &Conn| c.lost_to.is_none() && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some() && s.actor().is_none_or(|a| self.reaches(r, &a)));
+        let names = |c: &Conn| c.lost_to.is_none() && c.rec.is_some_and(|r| (c.share.units.contains(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some() && s.actor().is_none_or(|a| self.reaches(r, &a)));
         self.conns.values().any(names)
     }
 
@@ -700,7 +700,7 @@ impl Opens {
     /// each page, its size and its list. What moves as it answers, while some is owed.
     pub fn owed(&self, conn: ConnId) -> Option<u64> {
         let c = self.conns.get(&conn)?;
-        if c.took() { c.share.owed().then_some(c.share.answers()) } else { Some(u64::MAX) }
+        if c.took() { c.share.owed().then_some(c.share.answers) } else { Some(u64::MAX) }
     }
 
     /// Tests only: the records in memory.
@@ -877,7 +877,7 @@ impl Opens {
         }
         if turned {
             if let Some(c) = self.conns.get_mut(&conn) {
-                c.share.again();
+                c.share.again = true;
             }
             self.stamps.peers.wrote("conns", true);
             if let Some(rid) = rec {
@@ -914,7 +914,7 @@ impl Opens {
         self.send_receipt(ctx, conn, Vec::new(), Vec::new());
         let src = self.source_of(conn);
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.lapsed = Some(c.share.out());
+            c.lapsed = Some(c.share.pages.len());
         }
         if let Some(src) = src {
             self.stamps.connected.wrote(&src, true);
@@ -981,7 +981,7 @@ impl Opens {
 
     /// Dialer: the records held of the two actors shown and the listener's name.
     fn offer_records(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some((bind, of)) = self.conns.get(&conn).and_then(|c| Some((c.bind, c.of()?))) else { return self.no_record(ctx, conn) };
+        let Some((bind, of)) = self.conns.get(&conn).and_then(|c| Some((c.bind, c.of()?))) else { return };
         let held = ctx.store.with_read(|t| t.records_of(&digest(&of)));
         let mut listed: Vec<(RecordId, [u8; 32])> = self.ok(held).unwrap_or_default().into_iter().map(|r| (r.id, r.r)).collect();
         listed.truncate(MAX_RESUME_TAGS);

@@ -195,7 +195,7 @@ impl Known {
         let mut held = Vec::new();
         for (s, b) in self.entries.added() {
             let here = self.store.entry(&s, &b)?.is_some();
-            let srcs = self.store.with_read_in(true, |t| source::with_row(t, &s, REFUSED, &b.0, usize::MAX))?;
+            let srcs = self.store.with_read_in(true, |t| source::with_row(t, &s, REFUSED, &b.0))?;
             if !srcs.is_empty() && !here {
                 self.store.with_tx_in(true, |t| srcs.iter().try_for_each(|src| source::remove(t, *src, REFUSED, &s, &b.0).map(drop)))?;
             }
@@ -212,7 +212,7 @@ impl Known {
     /// announcement.
     pub(super) fn release(&mut self, s: &Unit, b: &BlobId) -> crate::types::Result<()> {
         for m in [true, false] {
-            let at: Vec<Source> = self.read(m, |t| Ok(source::with_row(t, s, PRESENT, &b.0, usize::MAX)?.into_iter().filter(|src| source::home(*src) == m).collect::<Vec<_>>()));
+            let at: Vec<Source> = self.read(m, |t| Ok(source::with_row(t, s, PRESENT, &b.0)?.into_iter().filter(|src| source::home(*src) == m).collect::<Vec<_>>()));
             let at: Vec<Source> = at.into_iter().filter(|src| self.announced(*src, s, b).is_some()).collect();
             if at.is_empty() {
                 continue;
@@ -278,7 +278,7 @@ impl Known {
 
     /// The sources whose stream showed `b` present under S.
     pub fn shown_at(&self, s: &Unit, b: &BlobId) -> BTreeSet<Source> {
-        [true, false].into_iter().flat_map(|m| self.read(m, |t| source::with_row(t, s, PRESENT, &b.0, usize::MAX))).collect()
+        [true, false].into_iter().flat_map(|m| self.read(m, |t| source::with_row(t, s, PRESENT, &b.0))).collect()
     }
 
     /// What `src`'s stream showed present under S, or the store's failure: a listing replacing

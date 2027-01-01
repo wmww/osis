@@ -16,27 +16,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Shows {
     /// The things a role of the peer's may have ended on, to look at; those whose end of this node's own role it is to have;
     /// and the writes the peer has, as either told the other.
-    ended: BTreeSet<Tid>,
+    pub(super) ended: BTreeSet<Tid>,
     own: BTreeSet<Tid>,
     told: BTreeSet<CommitId>,
     /// The things the peer does not name back.
-    refused: BTreeSet<Tid>,
+    pub(super) refused: BTreeSet<Tid>,
     /// Per thing shown on this connection, the digest of the grants shown.
     sent: BTreeMap<Tid, [u8; 32]>,
 }
 
 /// The mark of a thing to show whose Show the peer is not known to have.
 pub(super) const UNHEARD: [u8; 32] = [0; 32];
-
-impl Shows {
-    pub(super) fn ended(&mut self, t: Tid) {
-        self.ended.insert(t);
-    }
-
-    pub(super) fn refused(&mut self, t: Tid) {
-        self.refused.insert(t);
-    }
-}
 
 /// The ends of this node's own roles, passed on before it lets the thing go.
 #[derive(Clone, Debug)]
@@ -249,14 +239,14 @@ impl Opens {
     /// answered with what gives the role where one stands.
     pub(super) fn told_ended(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         if let Some((c, t)) = self.takes(ctx, conn, address, shown) {
-            c.show.refused(t);
+            c.show.refused.insert(t);
         }
     }
 
     /// The peer shows what gives it a role; answered with what ended that, where it did.
     pub(super) fn told_shown(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         if let Some((c, t)) = self.takes(ctx, conn, address, shown) {
-            c.show.ended(t);
+            c.show.ended.insert(t);
             self.passes(conn, &t);
         }
     }

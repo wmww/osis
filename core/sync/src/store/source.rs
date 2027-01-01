@@ -123,14 +123,13 @@ pub(crate) fn rows(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, limi
     }
 }
 
-/// The sources keeping row `key` under `tag` of S in `t`'s part, at most `limit`. Costs what it
-/// returns.
-pub(crate) fn with_row(t: &mut Transaction<'_>, s: &Unit, tag: u8, key: &[u8], limit: usize) -> Result<Vec<Source>, Error> {
+/// The sources keeping row `key` under `tag` of S in `t`'s part. Costs what it returns.
+pub(crate) fn with_row(t: &mut Transaction<'_>, s: &Unit, tag: u8, key: &[u8]) -> Result<Vec<Source>, Error> {
     if !t.is_memory() {
-        return Ok(t.records_with_row(s, tag, key, limit)?.into_iter().map(Source::Record).collect());
+        return Ok(t.records_with_row(s, tag, key, usize::MAX)?.into_iter().map(Source::Record).collect());
     }
     let p = with_row_prefix(s, tag, key);
-    t.scan_local(&p, b"", limit)?.into_iter().map(|(k, _)| rows::read_source(&mut R::new(k.get(p.len()..).unwrap_or_default()))).collect()
+    t.scan_local(&p, b"", usize::MAX)?.into_iter().map(|(k, _)| rows::read_source(&mut R::new(k.get(p.len()..).unwrap_or_default()))).collect()
 }
 
 /// The units `t`'s part keeps row `key` (not empty) under `tag` of, each with its source. Costs

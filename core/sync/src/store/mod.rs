@@ -29,7 +29,6 @@ mod follow;
 
 pub use follow::Follow;
 pub use follow::blob_bytes;
-#[allow(unused_imports)]
 pub(crate) use follow::{open_entry, pends};
 pub use rows::{Source, Tombstone, Usage};
 pub use sides::Sides;
@@ -49,8 +48,7 @@ impl Members for BTreeSet<Unit> {
     }
 }
 
-use crate::types::{Cursor, Entry, Position, RecordId, Result};
-use crate::types::Unit;
+use crate::types::{Cursor, Entry, Position, RecordId, Result, Unit};
 use entries::Removal;
 use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
@@ -60,8 +58,9 @@ use osis_engine::sync::{Caps, Holding, StampKey};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp};
 use osis_proto::Code;
 use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
-use rows::{Charge, EntryRow};
 use osis_store::{R, W};
+use rows::tag::{SEEN, STAND};
+use rows::{Charge, EntryRow};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -74,10 +73,6 @@ pub(crate) const TOMB_OVERHEAD: u64 = 128;
 /// Rows a sweep or a give-way pass reads at a time (performance switch: each settle round does
 /// at most this much per kind and says it acted while more is due).
 const PAGE: usize = 256;
-
-/// The record row tags this module owns: a source's stand of "logged again once", and the
-/// deletes seen there (spec/sync-judgement.md §5).
-use rows::tag::{SEEN, STAND};
 
 /// The local policy the caps apply (`caps^.0`, spec/data-model.md §9; spec/sync-store.md §5-§6):
 /// every value a resource bound against peers filling this node's store. Each is read from
@@ -310,7 +305,6 @@ impl Inner {
         let mut env = Env { now: *now, holdings, caps, policy, mem, total: *total };
         let mut t = if memory { ram.transaction(&mut **rng)? } else { store.transaction(&mut **rng)? };
         t.set_memory(memory);
-        
         f(&mut t, &mut env).and_then(|r| {
             if commit {
                 t.commit()?;
@@ -951,8 +945,7 @@ impl Store {
 
     // Leaving
 
-    /// The units with a usage or a path here (`U/`, `H/`): every one whose store holds
-    /// something. O(those); read at a start (spec/sync-set.md §3: what left while the node was
+    /// The units with a usage here (`U/`): every one whose store holds something. O(those); read at a start (spec/sync-set.md §3: what left while the node was
     /// down still holds its rows).
     pub fn held_ids(&self) -> Result<BTreeSet<Unit>> {
         self.lock().read(|t, _| {
@@ -1298,7 +1291,7 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64, says: &dyn Si
     let goal = part_total(t, env)?.saturating_sub(need);
     let mut acted = false;
     let mut from: Vec<u8> = Vec::new();
-    'unit_tids: while part_total(t, env)? > goal {
+    'units: while part_total(t, env)? > goal {
         let Some((k, _)) = t.scan_local(rows::BY_USE, &from, PAGE)?.into_iter().find(|(k, _)| rows::tail_sync(k).is_ok_and(|s| env.holding(&s) == Some(Holding::Kept))) else {
             break;
         };
@@ -1324,7 +1317,7 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64, says: &dyn Si
                     entries::remove(t, env, &s, &b, Removal::Untombed)?;
                     acted = true;
                     if part_total(t, env)? <= goal {
-                        break 'unit_tids;
+                        break 'units;
                     }
                 }
             }
