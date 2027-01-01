@@ -1189,6 +1189,43 @@ fn a_thing_named_again_after_a_lost_end_is_shared_anew_at_both() {
     }
 }
 
+// §4 Statements: wherever two that find what they share are cut off, the next connection shares each unit anew at both ends
+// or at neither. Else one reads the unit from its start and the other, which has it shared still, never asks for it again
+#[test]
+fn whenever_finding_is_cut_a_unit_is_shared_anew_at_both_or_neither() {
+    for lost in 0..14 {
+        for (more, role) in [(None, Read), (Some(0), Read), (Some(1), Read), (None, Sync)] {
+            let mut w = Nodes::new(2);
+            w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
+            w.writes(&[0], t(1), 2, (a(1), Some(role)));
+            // who is to store it wants it first, of a reader that keeps the unit for another store already
+            w.nodes[1].facts.strongs.insert(t(1));
+            if role == Sync {
+                w.nodes[0].facts.kept.insert(t(1));
+            }
+            if role == Read {
+                w.reads(0, 1, 1);
+            }
+            // the one naming more answers the other's list
+            if let Some(i) = more {
+                w.writes(&[i], t(2), 1, (a(0), Some(Writes)));
+                w.writes(&[i], t(2), 2, (a(1), Some(Read)));
+            }
+            let c = w.link(0, 1);
+            for i in 0..lost {
+                w.nodes.iter_mut().for_each(Node::settle);
+                if i % 2 == 0 { w.deliver(0, 1, c.0, c.1) } else { w.deliver(1, 0, c.1, c.0) };
+            }
+            w.cut(0, 1);
+            w.nodes.iter_mut().for_each(|n| n.moved.clear());
+            w.connect(0, 1);
+            assert_eq!(w.both(0, 1), [if role == Read { Unit::Thing(t(1)) } else { Unit::Kept(t(1)) }]);
+            let joined = |i: usize| w.nodes[i].moved.iter().filter_map(|m| if let Moved::Joined(_, s) = m { Some(*s) } else { None }).collect::<BTreeSet<Unit>>();
+            assert_eq!(joined(0), joined(1), "cut after {lost}, {more:?} names more, {role:?}");
+        }
+    }
+}
+
 // §4 Wanted, Statements: whatever message the connection ends after, with either side's memory lost or not, the
 // next finds the thing still wanted, and of one wanted no more nothing is left at the peer, which would hold its
 // kept unit for nobody

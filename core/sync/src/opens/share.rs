@@ -443,14 +443,22 @@ impl Opens {
         let Some(r) = self.record_on(conn) else { return };
         if finds {
             // what this side names no more is in no list: the end of a want above all
-            let gone = |n: &&UnitName| self.set.unit(n).is_none_or(|s| self.own(rid, &s).is_none());
-            let gone: Vec<UnitName> = r.owing.iter().filter(gone).copied().collect();
+            let (mut anew, mut gone) = (Vec::new(), Vec::new());
+            for n in &r.owing {
+                match self.set.unit(n).and_then(|s| Some((s, self.own(rid, &s)?))) {
+                    // the peer may share it still: shared anew at both ends (`state_due`), whoever lists
+                    Some((s, own)) if !r.members.contains_key(&s) => anew.extend([Named::new(*n, None), Named::new(*n, Some(own))]),
+                    Some(_) => {}
+                    None => gone.push(*n),
+                }
+            }
             for n in self.ends_between(ctx, conn) {
                 self.owe(rid, n);
             }
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.share.names.extend(gone);
             }
+            self.send_pages(ctx, conn, anew, false);
             return self.find(ctx, conn);
         }
         let units: Vec<Unit> = self.set.log.range(r.told + 1..).map(|x| *x.1).collect();
@@ -735,8 +743,9 @@ impl Opens {
                 let counts = !list || self.conns.get(&conn).is_some_and(|c| c.share.finding.is_some());
                 let mut answer = Vec::new();
                 if counts {
+                    let named: BTreeSet<UnitName> = p.units.iter().filter(|n| n.class.is_some()).map(|n| n.unit).collect();
                     for n in &p.units {
-                        self.peer_names(conn, rid, n, &mut answer, moved);
+                        self.peer_names(conn, rid, n, named.contains(&n.unit), &mut answer, moved);
                     }
                 }
                 let at = self.record_write(ctx, rid);
@@ -756,9 +765,9 @@ impl Opens {
         }
     }
 
-    /// One unit the peer names, or names no more: what it shares is computed again, and what this side names of
-    /// it goes in `answer`.
-    fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
+    /// One unit the peer names, or names no more (`named`: its page names it): what it shares is computed again, and
+    /// what this side names of it goes in `answer`.
+    fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, named: bool, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
         if n.class == Some(SourceClass::Wanted) && let Some(c) = self.conns.get_mut(&conn) {
             c.share.wanted.insert(n.unit);
         }
@@ -775,7 +784,7 @@ impl Opens {
         }
         let Some(class) = n.class else {
             // it may have come to hold T, and lack what gives this node its role there
-            if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid()) {
+            if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid().filter(|_| !named)) {
                 c.show.refused.insert(t);
             }
             return self.set_member(rid, s, None, moved);
