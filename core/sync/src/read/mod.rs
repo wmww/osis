@@ -587,12 +587,14 @@ impl Read {
         let by = &self.owed.by;
         self.owed.on.try_settle(&at, || {
             // its acts read: an act coming to be owed makes `at` due
-            by.get(&at);
-            Ok::<_, crate::types::Error>(g.connected(&at))
+            let units: BTreeSet<Unit> = by.get(&at).into_iter().flatten().filter(|k| owed::signed(k)).map(|k| k.0).collect();
+            let Some(conn) = g.connected(&at) else { return Ok(None) };
+            Ok::<_, crate::types::Error>(Some((conn, units.into_iter().filter(|s| !g.may_sign(conn, s)).collect())))
         })?;
-        let Some(conn) = self.owed.on.value(&at).flatten() else { return Ok(false) };
+        let Some((conn, unsigned)) = self.owed.on.value(&at).flatten() else { return Ok(false) };
         let state = &self.owed.state;
-        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(|k| state.get(*k).is_some_and(|st| *st != owed::State::Done && *st != owed::State::Sent(conn))).cloned().collect();
+        let may = |k: &&owed::Key| !(owed::signed(k) && unsigned.contains(&k.0));
+        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(may).filter(|k| state.get(*k).is_some_and(|st| *st != owed::State::Done && *st != owed::State::Sent(conn))).cloned().collect();
         let mut acted = false;
         for k in todo {
             osis_base::costs::count("read: acts", 1);
@@ -606,7 +608,7 @@ impl Read {
     /// Act `k` owed `at`, carried out on `conn`: where it stands after.
     fn carry(&mut self, g: &mut impl Ground, conn: ConnId, at: Source, k: &owed::Key) -> Result<owed::State> {
         let (s, c, a) = k;
-        // a Delete it cannot sign now goes nowhere: tried again on the next connection, as one refused
+        // one that goes nowhere is tried again on the next connection, as one refused
         let sent = |id: Option<crate::session::RequestId>, owed: &mut owed::Owed| {
             if let Some(id) = id {
                 owed.sent(conn, id, k.clone());

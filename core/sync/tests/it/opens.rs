@@ -141,7 +141,7 @@ impl Facts {
             };
             match self.role(x, acts) {
                 Some(Role::Sync) => drop(out.insert(Unit::Kept(*x), of(SourceClass::Store))),
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::Thing(*x), of(SourceClass::Wanted))),
+                None if !self.grants(x).keys().any(|a| acts.contains_key(a)) => drop(out.insert(Unit::Thing(*x), of(SourceClass::Wanted))),
                 // one whose role ended: held as it was until let go
                 role => {
                     if role.is_some() && self.kept.contains(x) {
@@ -1310,6 +1310,39 @@ fn a_wanted_thing_is_served_by_the_grants_alone() {
     w.nodes[0].settle();
     w.nodes[0].took(c0, says(Unit::Thing(x), Reader));
     assert_eq!(given(&w), Some(true));
+}
+
+// §4 Wanted: what this node passed over of a thing it wants, for a peer that had no role there, goes to it from the start once the
+// grants give it one, whether the peer is connected as they come or comes back after a restart
+#[test]
+fn a_wanted_thing_is_shared_anew_as_the_peer_comes_to_have_a_role() {
+    for away in [false, true] {
+        let x = Unit::Thing(t(1));
+        let mut w = Nodes::new(2);
+        w.reads(0, 1, 2);
+        w.writes(&[1], t(1), 1, (a(1), Some(Writes)));
+        w.writes(&[1], t(1), 2, (a(0), Some(Read)));
+        w.nodes[0].facts.strongs.insert(t(1));
+        w.connect(0, 1);
+        assert_eq!(w.shares(0, 1)[&x], (Reader, Wanted));
+        if away {
+            w.cut(0, 1);
+            w.restart(0);
+        }
+        w.nodes.iter_mut().for_each(|n| n.moved.clear());
+        w.writes(&[0], t(1), 1, (a(1), Some(Writes)));
+        w.nodes[0].settle();
+        if away {
+            w.connect(0, 1);
+        }
+        w.run();
+        assert_eq!(w.shares(0, 1)[&x], (Reader, Wanted));
+        assert!(w.both(0, 1).contains(&x));
+        for (i, n) in w.nodes.iter().enumerate() {
+            let ends = n.moved.iter().filter(|m| matches!(m, Moved::Left(_, s, _) | Moved::Gone(_, s) if *s == x)).count();
+            assert_eq!(ends, 1, "node {i}, away {away}: {:?}", n.moved);
+        }
+    }
 }
 
 // ---- §6 ----

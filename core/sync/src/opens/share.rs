@@ -301,9 +301,26 @@ impl Opens {
         s.actor().is_none_or(|a| self.reaches(rid, &a))
     }
 
-    /// `to_count`, read again.
+    /// Whether this side serves `rid`'s peer S, if the two share it (`Member::given`).
+    fn to_give(&self, rid: RecordId, s: &Unit) -> bool {
+        let role = |t| self.set.naming.get(&Unit::Thing(t)).zip(self.sides_of(rid)).is_some_and(|(n, x)| n.role(&x.peer).is_some());
+        s.tid().is_none_or(|t| !self.set.wanted(&t) || role(t))
+    }
+
+    /// `to_count` and `to_give`, read again.
+    ///
+    /// Invariant: what a peer was not given, its place in the log here has passed. So a unit that comes to be given is shared
+    /// anew, which has it read from the start.
     fn weigh(&mut self, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) {
-        let counts = self.to_count(rid, &s);
+        let (counts, given) = (self.to_count(rid, &s), self.to_give(rid, &s));
+        let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(&s)) else { return };
+        if given && !m.given {
+            self.owe(rid, s.tid().map_or(s, Unit::Thing).name());
+            return self.set_member(rid, s, None, moved);
+        }
+        if std::mem::replace(&mut m.given, given) != given {
+            self.dirty.entry(rid).or_default().members.insert(s);
+        }
         let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(&s)) else { return };
         if std::mem::replace(&mut m.counts, counts) == counts {
             return;
@@ -316,7 +333,11 @@ impl Opens {
     }
 
     pub(super) fn weigh_all(&mut self, rid: RecordId, moved: &mut Vec<Moved>) {
-        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| r.members.keys()).filter(|s| s.actor().is_some()).copied().collect();
+        // (as the records are read at a start, what this side names is not known yet: `start` weighs them after)
+        if !self.set.loaded {
+            return;
+        }
+        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| &r.members).filter(|(s, m)| s.actor().is_some() || m.own == SourceClass::Wanted).map(|x| *x.0).collect();
         of.into_iter().for_each(|s| self.weigh(rid, s, moved));
     }
 
@@ -327,10 +348,9 @@ impl Opens {
     /// share it says nothing of the peer.
     pub fn gives(&self, conn: ConnId, s: &Unit) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(Conn::rec) else { return false };
-        let role = |t| self.set.naming.get(&Unit::Thing(t)).zip(self.sides_of(rid)).is_some_and(|(n, x)| n.role(&x.peer).is_some());
         match s {
             Unit::Keys(a) => self.open_class(rid, a),
-            Unit::Thing(t) | Unit::Kept(t) => self.shares(rid, t) && (!self.set.wanted(t) || role(*t)),
+            Unit::Thing(t) | Unit::Kept(t) => self.shares(rid, t) && self.to_give(rid, s),
         }
     }
 
@@ -406,7 +426,8 @@ impl Opens {
                 c.share.due.insert(name);
             }
         }
-        for u in &open {
+        let wants = s.tid().filter(|t| self.set.wanted(t)).map(|t| [Unit::Thing(t), Unit::Kept(t)]);
+        for u in open.iter().chain(wants.iter().flatten()) {
             for rid in self.stamps.held.get(u).cloned().unwrap_or_default() {
                 self.weigh(rid, *u, moved);
             }
@@ -955,13 +976,13 @@ impl Opens {
     pub(super) fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<(SourceClass, SourceClass)>, moved: &mut Vec<Moved>) {
         let conn = self.on.get(&rid).copied();
         let Some(src) = self.source(rid) else { return };
-        let counts = self.to_count(rid, &s);
+        let (counts, given) = (self.to_count(rid, &s), self.to_give(rid, &s));
         let Some(r) = self.records.get_mut(&rid) else { return };
         if r.members.get(&s).map(|m| (m.class, m.own)) == now {
             return self.weigh(rid, s, moved);
         }
         let was = match now {
-            Some((class, own)) => r.members.insert(s, Member { class, own, counts }),
+            Some((class, own)) => r.members.insert(s, Member { class, own, counts, given }),
             None => r.members.remove(&s),
         };
         #[cfg(debug_assertions)]

@@ -187,6 +187,8 @@ pub trait Ground {
     /// The connection holding `at`'s record, once it runs: where what is owed there
     /// goes (`read/owed.rs`).
     fn connected(&mut self, at: &Source) -> Option<ConnId>;
+    /// Whether an actor of this side on `conn` may sign a Delete under S. Stamped.
+    fn may_sign(&mut self, conn: ConnId, s: &Unit) -> bool;
     /// Source `at` told on the connection it is on now that it is full for S (spec/sync-streams.md §4 Full).
     fn told_full(&mut self, at: &Source, s: &Unit) -> bool;
     /// Commit `c` is held here (applied or judged): one that is not is not judged (spec/sync-judgement.md

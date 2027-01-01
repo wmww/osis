@@ -167,6 +167,8 @@ struct Fake {
     first_syncing: Stamped<Unit, ()>,
     /// Bodies this node may not log under their unit (`Ground::may_log`).
     unloggable: Stamped<(Unit, CommitId), ()>,
+    /// Units of which no actor of this side on any connection may sign a Delete.
+    unsigned: Stamped<Unit, ()>,
     /// Blobs held with other parts than `{0}`, as a copy, or without bytes (`None`).
     blobs: Stamped<BlobId, Option<BlobInfo>>,
     /// Blobs holding a part dropped here for good (a purge).
@@ -435,6 +437,9 @@ impl Ground for Fake {
     }
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.conns.get(at).copied()
+    }
+    fn may_sign(&mut self, _: ConnId, s: &Unit) -> bool {
+        !self.unsigned.contains_key(s)
     }
     fn told_full(&mut self, at: &Source, s: &Unit) -> bool {
         self.conns.get(at).copied().is_some_and(|c| self.told_full.contains_key(&(c, *s)))
@@ -934,6 +939,21 @@ fn an_act_owed_goes_on_each_connection_until_answered() {
     assert_eq!(w.read.owed_pending(), 0);
     assert_eq!(on(&mut w, ConnId(300)), 0, "a Delete taken sent again");
     assert_eq!(w.deletes(), 5);
+}
+
+// spec/sync-opens.md §3 Said there: a Delete goes signed by an actor of this side on the connection alone; where none may sign it,
+// it goes as soon as one may, on the same connection, once.
+#[test]
+fn a_delete_waits_for_an_actor_that_may_sign_it() {
+    let (mut w, _) = two_shown();
+    w.g.unsigned.insert(S, ());
+    w.judge(S, cid(1), covered(cid(2)));
+    w.settle();
+    assert_eq!((w.deletes(), w.read.owed_pending()), (0, 1));
+    w.g.unsigned.remove(&S);
+    w.settle();
+    w.settle();
+    assert_eq!(w.deletes(), 1);
 }
 
 /// K showing cid(1) and cid(2) under S, this node a writer holding both; K's record on `KC`.

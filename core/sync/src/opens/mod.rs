@@ -46,6 +46,8 @@ pub struct Member {
     /// It counts for something (spec/sync-opens.md §4 Answering): a key unit only where this side may name the peer a thing beside
     /// it. One that does not goes with the connection.
     pub counts: bool,
+    /// This side serves it, as all but a wanted thing of which the grants held here give the peer no role.
+    pub given: bool,
 }
 
 /// A change of what a connection shares: the driver hands each to every module that follows it.
@@ -330,7 +332,8 @@ struct Read {
     /// Per (connection, unit), and per (source, unit), as the member comes, changes or goes.
     members: Stamps,
     record_members: Stamps,
-    /// Per source as a connection takes or lets go its record; per name as whom this node shows there may move.
+    /// Per source as a connection takes or lets go its record; per name as whom this node shows there may move; per connection as
+    /// the sides there turn.
     connected: Stamps,
     /// Per unit as the records sharing it move; fed with each (unit, source) that comes or changes class.
     sources: Stamps,
@@ -605,6 +608,7 @@ impl Opens {
 
     /// This node's side on `conn`: whom it may sign as there.
     pub fn own_side(&self, conn: ConnId) -> Option<&osis_engine::sync::Roles> {
+        self.stamps.connected.read(&("side", conn));
         self.conns.get(&conn).map(|c| &c.sides.own)
     }
 
@@ -876,6 +880,7 @@ impl Opens {
             self.stamps.connected.wrote(&("at", name), true);
         }
         if turned {
+            self.stamps.connected.wrote(&("side", conn), true);
             self.stamps.peers.wrote("conns", true);
             if let Some(rid) = rec {
                 self.asked_again(rid);

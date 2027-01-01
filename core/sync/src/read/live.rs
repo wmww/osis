@@ -453,6 +453,9 @@ impl Ground for Live<'_, '_> {
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.opens.agreed_on(*at)
     }
+    fn may_sign(&mut self, conn: ConnId, s: &Unit) -> bool {
+        self.opens.own_side(conn).is_some_and(|side| self.signs(s, Some(side)).is_some())
+    }
     fn told_full(&mut self, at: &Source, s: &Unit) -> bool {
         self.connected(at).is_some_and(|c| self.streams.known().full(c, s))
     }

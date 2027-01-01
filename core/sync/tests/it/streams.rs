@@ -236,7 +236,7 @@ impl Shared for Open {
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader, counts: true }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, counts: true, given: true }
 }
 
 struct Side {
@@ -3365,7 +3365,7 @@ fn a_wanter_is_served_the_grants_alone() {
     let (mut p, k) = Pair::kept();
     let (role, x) = (p.a.takes(&k, 400, None), p.a.stamped(&k, 500, true));
     p.b.hold(k, Holding::Wanted);
-    let (as_server, as_wanter) = (Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true }, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true });
+    let (as_server, as_wanter) = (Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true, given: true }, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true, given: true });
     p.a.join_as(p.now, C, k, as_server);
     p.b.join_as(p.now, C, k, as_wanter);
     p.run();
@@ -3375,7 +3375,7 @@ fn a_wanter_is_served_the_grants_alone() {
         side.leave(p.now, k);
         side.hold(k, Holding::Kept);
     }
-    let m = Member { class: SourceClass::Store, own: SourceClass::Store, counts: true };
+    let m = Member { class: SourceClass::Store, own: SourceClass::Store, counts: true, given: true };
     p.a.join_as(p.now, C, k, m);
     p.b.join_as(p.now, C, k, m);
     p.run();
@@ -3389,8 +3389,8 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     let (mut p, k) = Pair::kept();
     let role = p.a.takes(&k, 400, None);
     p.a.hold(k, Holding::Wanted);
-    p.a.join_as(p.now, C, k, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true });
-    p.b.join_as(p.now, C, k, Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true });
+    p.a.join_as(p.now, C, k, Member { class: SourceClass::Store, own: SourceClass::Wanted, counts: true, given: true });
+    p.b.join_as(p.now, C, k, Member { class: SourceClass::Wanted, own: SourceClass::Store, counts: true, given: true });
     let y = p.b.takes(&k, 401, None);
     p.run();
     let pushed = p.a.takes(&k, 402, None);

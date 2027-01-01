@@ -6,7 +6,8 @@
 //! is not done: a request once taken (a Delete answered 0; refused, it goes on the next
 //! connection), anything else once carried out (a logging
 //! again; a Fetch, whose answer is streams', goes on each connection while the body
-//! is still missing there). A restart judges every body again.
+//! is still missing there). A Delete waits while no actor of this side there may sign it, and goes once one may. A
+//! restart judges every body again.
 //!
 //! Bound: an act is owed exactly while some judgement's value holds it (added and removed with
 //! the value), so the acts per source are what its `known` rows and S's must-hold bodies give,
@@ -25,6 +26,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// One act owed: under S, for a body (`Some`) or a piece, freed link or certificate blob.
 pub(crate) type Key = (Unit, Option<BodyId>, Act);
 
+/// Whether `k` is a Delete, which an actor signs.
+pub(crate) fn signed(k: &Key) -> bool {
+    matches!(k.2, Act::Delete { .. } | Act::DeleteFreed { .. })
+}
+
 /// Where an owed act stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
@@ -42,8 +48,9 @@ pub(crate) struct Owed {
     pub state: BTreeMap<Key, State>,
     /// Per connection, the requests out and the act each answers.
     out: BTreeMap<ConnId, BTreeMap<RequestId, Key>>,
-    /// Per source owed something, the connection its acts go on: a take, a release or an agreement makes it due.
-    pub on: Effects<Source, Option<ConnId>>,
+    /// Per source owed something, the connection its acts go on, and the units of which a Delete may not be signed there: a take,
+    /// a release, an agreement or a grant to an actor of this side makes it due.
+    pub on: Effects<Source, Option<(ConnId, BTreeSet<Unit>)>>,
 }
 
 impl Default for Owed {

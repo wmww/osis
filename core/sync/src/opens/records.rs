@@ -120,8 +120,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
     decode_core(&t.record_get_wide_row(id, OPENS, b"")?.ok_or_else(corrupt)?, &mut r)?;
     r.pos = pos(t, id)?;
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
-        let [class, own] = v.as_slice() else { return Err(corrupt()) };
-        r.members.insert(s, Member { class: of_byte(&CLASSES, *class)?, own: of_byte(&CLASSES, *own)?, counts: true });
+        let [class, own, given] = v.as_slice() else { return Err(corrupt()) };
+        r.members.insert(s, Member { class: of_byte(&CLASSES, *class)?, own: of_byte(&CLASSES, *own)?, counts: true, given: *given != 0 });
     }
     for (k, _) in t.record_wide_rows(id, OWING)? {
         r.owing.insert(name_of(&k)?);
@@ -154,7 +154,7 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         None => t.record_remove_row(id, tag, s, b"").map(drop),
     };
     for s in d.members {
-        unit(t, MEMBER, &s, r.members.get(&s).map(|m| vec![byte_of(&CLASSES, &m.class), byte_of(&CLASSES, &m.own)]))?;
+        unit(t, MEMBER, &s, r.members.get(&s).map(|m| vec![byte_of(&CLASSES, &m.class), byte_of(&CLASSES, &m.own), u8::from(m.given)]))?;
     }
     for x in d.shown {
         unit(t, SHOWN, &Unit::Thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
