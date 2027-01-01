@@ -7,7 +7,7 @@ use osis_blob::{Prefix, clear_prefix};
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(p) = Prefix::parse(data) {
-        assert_eq!(&p.to_bytes()[..], &data[..p.len()]);
+        assert!(data.starts_with(&p.to_bytes()));
     }
     let _ = clear_prefix(data);
     if let Ok(p) = osis_crypto::unpad(data) {
