@@ -273,7 +273,7 @@ join   := [unit, Opt(cursor)]
 at     := [incarnation, count]
 named  := [unit, class]
 outcome := [0, value] | [1, code, detail*]
-payload := [0, value] | [1] | [2, value]
+payload := [0, value] | [1]
 event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [4, blob_id, code] | [6]
 ```
 Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
@@ -323,14 +323,14 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   - A Reply whose message exceeds it is replaced by `[1, 5]`.
   - A delivery whose Notify would exceed its Sub's, or for which the connection has no room, is sent as `[1]`.
 - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
-- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 8, text]`. Every row answers as the actor its session runs as (spec/sync-transport.md §6 A client's roles). One marked **main** is for a main session alone: a client session is told `[1, 3, node root, admin]`. The forms of a path, scope, place, write op and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a page is `[[item*], more]`, `more` set where items lie past it.
+- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 8, text]`. Every row answers as the actor its session runs as (spec/sync-transport.md §6 A client's roles). One marked **main** is for a main session alone: a client session is told `[1, 3, node root, admin]`. What the rows name: Forms, below.
 
   | method | row | args -> value |
   |---|---|---|
   | 0 | whoami | `[] -> [actor, node, root]`: the actor the session acts as, the node's own, and its node root |
   | 1 | get | `[tid, ak, path] -> Opt(value)`, untyped |
   | 2 | aspects | `[tid] -> [ak*]` |
-  | 5 | backlinks | `[tid, Opt(ak), Opt(after), limit] -> page` of `[thing, ak, strong]`: the references to it in current values (spec/data-model.md §8), in order past `after`, those of `ak` alone where given; only from things the session's actor may read |
+  | 5 | backlinks | `[tid, Opt(ak), Opt(after), limit] -> page` of `[thing, ak, strong]`: the references to it in current values (spec/data-model.md §8), in order past `after`, one such, those of `ak` alone where given; only from things the session's actor may read |
   | 7 | role | `[tid] -> Opt(role)`, the session's actor's |
   | 10 | write | `[nonce, Opt(acts_as), [schema*], [[ak, Opt(index)]*], [op*]] -> Opt(commit id)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses); `index` the schema the client writes the aspect by, a value of the type `schema` of schema/meta.osis, which the node then writes it by (none: untyped, or a core aspect); at most `MAX_WRITE_OPS` ops, aspects and schemas |
   | 13 | revert | `[commit id] -> []`: whether it can be reverted; the revert itself is a write's op |
@@ -363,6 +363,30 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | `[6, tid, ak]` the fires of a signal | `[]` | the outcome of a commit, each that reads otherwise |
 
   A watch reads rows that are reads alone: 1, 2, 5, 7, 16, 21, 22, 33, 37, 41 and 44.
+- **Forms**:
+
+  ```
+  page   := [[item*], more]
+  grant  := [role, may_grant, history]
+  path   := [step*]
+  step   := [0, field id] | [1, case id] | [2, key] | [3, index] | [4, element]
+  scope  := [0, tid] | [1, [[tid, ak]*]] | [2, commit_id]
+  start  := [0] | [1] | [2, place] | [3, place]
+  place  := [ts, commit_id]
+  commit := [place, author, [actor*], Opt(reverts), in_effect, [[tid, ak, body, Opt(place)]*]]
+  body   := [0, Opt(value)] | [1] | [2, Opt(actor)] | [3]
+  op     := [0, record] | [1, commit_id] | [2, tid, key, [path, change]] | [3, tid, key, value, Opt(commit_id)]
+          | [4, tid, key, purge_by] | [5, tid, key] | [6, tid, key, commit_id] | [7, tid, key, Opt(time)] | [8, tid, key, bool]
+  change := [0, value] | [1] | [2, value] | [3, value] | [4, number] | [5, at, [item*]] | [6, at, len]
+          | [7, at, len, to] | [8, base, new]
+  ```
+  - **Page**: `more` is set where items lie past it, in the order asked for.
+  - **Path**: from an aspect's value down to a part of it, `[]` being all of it: into a struct's field, an enum's case, a map's entry by its key, a list's item by its index, a set's element by its value (in a read alone; a write names one in its change).
+  - **Scope**: a thing's durable value aspects; these aspects, a signal among them for its fires; or one commit, followed by each that replaced a fire of it, none for one that is such a replacement itself. **Start**: from the newest, going older; from the oldest, going newer; before a place, going older; after one, going newer. Places are in order of `ts`, then commit ID.
+  - **Commit**: `[actor*]` is who wrote it as its author, from the actor one step behind the author on, as far as the session's actor may see (spec/commits.md §1 Inner author). `in_effect` is false while a revert of it is in effect.
+    - Of a **body**: 0 the value written, none where the part wrote no whole value; 1 too large to read; 2 purged, by that actor where it is known; 3 not received yet. Where a part's fire was replaced, the body is the last replacement's and `Opt(place)` its place.
+  - **Op** of a write, `key` the index of its aspect in the write's list of these: 0 a new thing by its creation record (§3); 1 a revert, alone in its write; 2 a change to a value aspect at a path; 3 a fire of a signal, in place of the fire named; 4 to 8 set of the aspect's delta in this write, or ask: who may purge it; a purge of the aspect; a purge of that commit's deltas on it; when it expires, none for never; whether it is purged on replace.
+  - **Change** (spec/crdt.md §5, §9): 0 set; 1 remove the aspect; 2 add to a set; 3 remove a set's element or a map's key; 4 contribute to a counter, max or min; 5 insert items into a list, or strings into a text, before index `at`; 6 delete `len` from `at`; 7 move `len` from `at` to where they begin at index `to` of what is left; 8 the edit that makes `new` of `base`, applied to what is there now.
 - **Outcome error codes**:
 
   | code | meaning | detail |

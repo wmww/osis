@@ -9,7 +9,7 @@ mod serve;
 
 pub(crate) use serve::{Port, Served, answer_all, serve};
 
-/// The method table (notes/client-port.md §2): each row's arguments and result. A method not
+/// The method table (spec/wire.md §11.2 Client port): each row's arguments and result. A method not
 /// listed is answered `Invalid`. Every row runs as the session's actor (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `Reads::forward`), but `WRITE`, which carries a nonce.
@@ -83,7 +83,7 @@ pub mod method {
     }
 }
 
-/// The Sub filters (notes/client-port.md §2).
+/// The Sub filters (spec/wire.md §11.2 Client port).
 pub mod filter {
     /// `[0]`: a watch. It reads nothing yet (`method::WATCH_READ`); the Reply `[]`. Each Notify `[[key, outcome]*]`: what
     /// of it reads otherwise, all of one moment.
@@ -97,7 +97,7 @@ pub mod filter {
     pub const FIRES: u64 = 6;
 }
 
-/// Ops of one thin client's write (notes/client-port.md §2 Decoder limits): a write's
+/// Ops of one thin client's write (spec/wire.md §2 Protocol version 1 limits): a write's
 /// cost at the node, which serves its clients one request at a time, is bounded by it.
 /// Restrictive (an app splits a larger write into several commits). At 0 nothing is written
 /// through a node; at infinity one client's write stalls every other client of the node for as

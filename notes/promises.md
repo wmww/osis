@@ -102,4 +102,4 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node. Untested but for aspects of a wrong shape.
-- [spec-defines] **The spec defines the implementation**: holds except client-port-not-in-spec. Not testable: checked by the conformance vectors and by the models built from the spec alone.
+- [spec-defines] **The spec defines the implementation**: holds. Not testable: checked by the conformance vectors and by the models built from the spec alone.

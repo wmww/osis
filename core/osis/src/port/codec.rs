@@ -1,4 +1,4 @@
-//! The client port's values (notes/client-port.md §2): how the method table's arguments and
+//! The client port's values (spec/wire.md §11.2 Forms): how the method table's arguments and
 //! results, write ops, read results, origins and commits travel as untyped `Value`s, and how an
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides.

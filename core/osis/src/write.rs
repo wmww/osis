@@ -236,7 +236,7 @@ impl<'d> Write<'d> {
         out
     }
 
-    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[Opt(actor), [schema*], [[ak, Opt(schema
+    /// The write as the client port carries it (`WRITE`, spec/wire.md §11.2): `[Opt(actor), [schema*], [[ak, Opt(schema
     /// index)]*], [op*]]`, the nonce put before it as it is sent. Of a schema, what its keys of this write need.
     fn wire(self) -> Vec<Value> {
         use crate::port::codec::Form;

@@ -213,7 +213,7 @@ fn a_thin_client_leaves_its_own_role() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// notes/client-port.md, Decoder limits: a write through a node carries at most `MAX_WRITE_OPS`
+// spec/wire.md §2 Protocol version 1 limits: a write through a node carries at most `MAX_WRITE_OPS`
 // (1024) ops.
 #[test]
 fn a_write_through_a_node_is_bounded_notes_client_port() {

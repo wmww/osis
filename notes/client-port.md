@@ -22,13 +22,12 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Every node on a network serves its own user's programs** at a socket named by its store (`Login::Store`), with no option: there is no boundary within a user, who could as well open the files.
 
 ## 2. Wire
+Every row, with the forms of what it takes and gives: spec/wire.md §11.2. Here is why they are so.
 - **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending. What of its schema the write's aspects need goes with it, as the node writes by it (a counter is no number, a text no string), and keeps none.
-- **Reply allowance**: the client says how large a reply it takes, and a larger value is `TooLarge`.
 - **Subscriptions as pushes**: where a push does not fit, the subscription lapses, the client subscribes again and asks for each row by itself. The node keeps a digest of each answer told, never the answer.
 - **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.
 - **Commits**: a page is cut to what one reply carries. A client's actor gets only the parts it may read.
 - **The row that waits** (`redeem`) is a subscription, never a call: the port serves everyone and must not block.
-- **Decoder limits**: `MAX_WRITE_OPS`.
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
 ## 3. Clients' actors

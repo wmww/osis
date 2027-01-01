@@ -1,7 +1,7 @@
 //! Client-port messages (spec/wire.md §11.2 kinds 24-29; notes/client-port.md §2): API calls and
 //! subscriptions on the same connection as sync. The protocol carries `args`, results, filters
 //! and deliveries as opaque values, each at most `MAX_VALUE_DEPTH` deep; their meaning is the
-//! method table's (notes/client-port.md). Here: the reply outcome, the Notify payload, the API
+//! method table's (spec/wire.md §11.2 Client port). Here: the reply outcome, the Notify payload, the API
 //! error codes.
 
 use crate::Error;
@@ -58,15 +58,12 @@ impl Outcome {
     }
 }
 
-/// A Notify payload: `[0, delivery] | [1] | [2, source]`.
+/// A Notify payload: `[0, delivery] | [1]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payload {
     Delivery { value: Value },
     /// The subscription ended at the node (its id is free again); subscribe again.
     Lapsed,
-    /// A delivery above the subscription's `max_reply`: what changed, to be read by path or
-    /// `stream_read`.
-    TooLarge { source: Value },
 }
 
 impl Payload {
@@ -74,7 +71,6 @@ impl Payload {
         Value::List(match self {
             Payload::Delivery { value } => vec![Value::uint(0), value.clone()],
             Payload::Lapsed => vec![Value::uint(1)],
-            Payload::TooLarge { source } => vec![Value::uint(2), source.clone()],
         })
     }
 
@@ -82,7 +78,6 @@ impl Payload {
         dec::tuple(v, "notify payload", |f| match f.uint()? {
             0 => Ok(Payload::Delivery { value: value(f.next()?)? }),
             1 => Ok(Payload::Lapsed),
-            2 => Ok(Payload::TooLarge { source: value(f.next()?)? }),
             _ => Err(Error::Malformed("notify payload")),
         })
     }
