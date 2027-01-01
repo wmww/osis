@@ -5,7 +5,7 @@
 
 use super::{Conn, Ctx, Due, Member, Moved, Naming, Opens, Sides, Told};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
-use osis_base::memo::Stamped;
+use osis_base::memo::{Stamped, StampedSet, Stamps};
 use osis_base::{ActorId, CommitId, Role, Tid};
 use osis_engine::sync::By;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
@@ -20,8 +20,8 @@ pub(super) struct Set {
     /// The things and actors of `naming`, by address: each as its thing unit or key unit.
     named: BTreeMap<[u8; 32], Unit>,
     /// The units each actor has a role on, and those of the side of each.
-    by_actor: BTreeMap<By, BTreeSet<Unit>>,
-    by_side: BTreeMap<ActorId, BTreeSet<Unit>>,
+    by_actor: Stamped<By, BTreeSet<Unit>>,
+    by_side: Stamped<ActorId, BTreeSet<Unit>>,
     /// The things wanted.
     wants: BTreeSet<Tid>,
     /// The key units.
@@ -31,24 +31,19 @@ pub(super) struct Set {
     log: BTreeMap<u64, Unit>,
     end: u64,
     /// Per actor, the units of things that name it or whose own it is.
-    beside: BTreeMap<ActorId, BTreeSet<Unit>>,
+    beside: Stamped<ActorId, BTreeSet<Unit>>,
     loaded: bool,
 }
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), named: BTreeMap::new(), by_actor: BTreeMap::new(), by_side: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, beside: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), named: BTreeMap::new(), by_actor: Stamped::new("opens: by actor"), by_side: Stamped::new("opens: by side"), wants: BTreeSet::new(), open: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, beside: Stamped::new("opens: beside"), loaded: false }
     }
 }
 
 impl Set {
     pub(super) fn end(&self) -> u64 {
         self.end
-    }
-
-    /// Reads S's naming, for a judgement that follows it.
-    pub(super) fn read(&self, s: &Unit) {
-        let _ = self.naming.get(s);
     }
 
     /// The namings of T's units.
@@ -87,12 +82,10 @@ impl Set {
             Some(n) => self.naming.insert(s, n.clone()),
             None => self.naming.remove(&s),
         };
-        fn reindex<K: Ord + Copy>(ix: &mut BTreeMap<K, BTreeSet<Unit>>, s: Unit, was: &Option<Naming>, now: &Option<Naming>, of: impl Fn(&Naming) -> BTreeSet<K>) {
+        fn reindex<K: Ord + Copy + std::hash::Hash>(ix: &mut Stamped<K, BTreeSet<Unit>>, s: Unit, was: &Option<Naming>, now: &Option<Naming>, of: impl Fn(&Naming) -> BTreeSet<K>) {
             let [was, now] = [was, now].map(|n| n.as_ref().map(&of).unwrap_or_default());
-            was.difference(&now).for_each(|x| drop_from(ix, x, &s));
-            for x in now.difference(&was) {
-                ix.entry(*x).or_default().insert(s);
-            }
+            was.difference(&now).for_each(|x| _ = ix.mark(*x, s, false));
+            now.difference(&was).for_each(|x| _ = ix.mark(*x, s, true));
         }
         reindex(&mut self.by_actor, s, &was, &now, |n| n.to.keys().copied().collect());
         reindex(&mut self.by_side, s, &was, &now, |n| n.names.iter().chain(n.wanted_as.iter().flatten()).copied().collect());
@@ -120,15 +113,6 @@ impl Set {
 /// The key units that go beside a unit named as `n`.
 fn beside(n: Option<&Naming>) -> impl Iterator<Item = Unit> + '_ {
     n.into_iter().flat_map(|n| n.names.union(&n.behind)).map(|a| Unit::Keys(*a))
-}
-
-pub(super) fn drop_from<K: Ord, V: Ord>(ix: &mut BTreeMap<K, BTreeSet<V>>, k: &K, v: &V) {
-    if let Some(x) = ix.get_mut(k) {
-        x.remove(v);
-        if x.is_empty() {
-            ix.remove(k);
-        }
-    }
 }
 
 /// A unit's name as its kind byte and address.
@@ -215,20 +199,19 @@ pub(super) struct Sharing {
     pub(super) answers: u64,
     find: Find,
     /// What is to be judged and stated.
-    pub(super) due: BTreeSet<UnitName>,
+    pub(super) due: StampedSet<UnitName>,
     /// The two sides at the last statement: where the connection has others, whatever turns on them is due too.
     stated_as: Arc<Sides>,
     /// The page that settles went.
     settled: bool,
 }
 
-impl Default for Sharing {
-    fn default() -> Sharing {
-        Sharing { pages: VecDeque::new(), answers: 0, find: Find::No(BTreeSet::new()), due: BTreeSet::new(), stated_as: Arc::default(), settled: false }
-    }
-}
-
 impl Sharing {
+    /// `unsaid`: `Opens::unsaid`.
+    pub(super) fn new(unsaid: &Stamps) -> Sharing {
+        Sharing { pages: VecDeque::new(), answers: 0, find: Find::No(BTreeSet::new()), due: StampedSet::on(unsaid), stated_as: Arc::default(), settled: false }
+    }
+
     pub(super) fn idle(&self) -> bool {
         self.pages.is_empty() && self.due.is_empty()
     }
@@ -313,21 +296,18 @@ impl Opens {
     /// anew, which has it read from the start.
     fn weigh(&mut self, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) {
         let (counts, given) = (self.to_count(rid, &s), self.to_give(rid, &s));
-        let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(&s)) else { return };
-        if given && !m.given {
+        let Some(was) = self.records.get(&rid).and_then(|r| r.members.get(&s)).copied() else { return };
+        if given && !was.given {
             self.owe(rid, s.tid().map_or(s, Unit::Thing).name());
             return self.set_member(rid, s, None, moved);
         }
-        if std::mem::replace(&mut m.given, given) != given {
-            self.dirty.entry(rid).or_default().members.insert(s);
+        if let Some(mut r) = self.records.get_mut(&rid) {
+            r.members.insert(s, Member { given, counts, ..was });
         }
-        let Some(m) = self.records.get_mut(&rid).and_then(|r| r.members.get_mut(&s)) else { return };
-        if std::mem::replace(&mut m.counts, counts) == counts {
-            return;
+        if was.given != given {
+            self.dirty(rid).members.insert(s);
         }
-        self.stamps.peers.wrote(&s, true);
-        if let Some(src) = self.source(rid) {
-            self.stamps.record_members.wrote(&(src, s), true);
+        if was.counts != counts && self.source(rid).is_some() {
             moved.push(Moved::Counts(self.on.get(&rid).copied(), s));
         }
     }
@@ -337,7 +317,7 @@ impl Opens {
         if !self.set.loaded {
             return;
         }
-        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| &r.members).filter(|(s, m)| s.actor().is_some() || m.own == SourceClass::Wanted).map(|x| *x.0).collect();
+        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| r.members.iter()).filter(|(s, m)| s.actor().is_some() || m.own == SourceClass::Wanted).map(|x| *x.0).collect();
         of.into_iter().for_each(|s| self.weigh(rid, s, moved));
     }
 
@@ -420,15 +400,15 @@ impl Opens {
         }
         let open: BTreeSet<Unit> = beside(was.as_ref()).chain(beside(now.as_ref())).filter(|u| self.set.open.contains(u)).collect();
         let (name, beside): (UnitName, Vec<UnitName>) = (s.name(), open.iter().map(Unit::name).collect());
-        for c in self.conns.values_mut() {
-            c.share.due.extend(&beside);
+        for mut c in self.conns.values_mut() {
+            c.share.due.extend(beside.iter().copied());
             if s.actor().is_some() || named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.sides) {
                 c.share.due.insert(name);
             }
         }
         let wants = s.tid().filter(|t| self.set.wanted(t)).map(|t| [Unit::Thing(t), Unit::Kept(t)]);
         for u in open.iter().chain(wants.iter().flatten()) {
-            for rid in self.stamps.held.get(u).cloned().unwrap_or_default() {
+            for rid in self.held.get(u).cloned().unwrap_or_default() {
                 self.weigh(rid, *u, moved);
             }
         }
@@ -439,7 +419,7 @@ impl Opens {
         let wanted = s.tid().filter(|_| was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted));
         let on: Vec<Unit> = wanted.map_or(vec![s], |t| vec![Unit::Thing(t), Unit::Kept(t)]);
         for u in on {
-            for rid in self.stamps.held.get(&u).cloned().unwrap_or_default() {
+            for rid in self.held.get(&u).cloned().unwrap_or_default() {
                 let Some(m) = self.records.get(&rid).and_then(|r| r.members.get(&u)).copied() else { continue };
                 if wanted.is_some() && m.own != SourceClass::Wanted {
                     continue;
@@ -459,11 +439,11 @@ impl Opens {
     /// The peer of `rid` is owed a statement of `name` whatever it knows of it: stated once its connection
     /// runs, again until answered.
     pub(super) fn owe(&mut self, rid: RecordId, name: UnitName) {
-        if let Some(r) = self.records.get_mut(&rid) {
+        if let Some(mut r) = self.records.get_mut(&rid) {
             r.owing.insert(name);
-            self.dirty(rid).owing.insert(name);
+            self.dirty.entry(rid).or_default().owing.insert(name);
         }
-        if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
+        if let Some(mut c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
             c.share.due.insert(name);
         }
     }
@@ -476,12 +456,12 @@ impl Opens {
         let Some(r) = self.record_on(conn) else { return };
         let finds = r.told.is_none();
         let unheard: Vec<Tid> = r.shown.iter().filter(|x| *x.1 == super::show::UNHEARD).map(|x| *x.0).collect();
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.show.refused.extend(unheard);
         }
         self.pass_on(conn, finds);
         // what the peer holds of a key unit whose statement it did not answer is unknown: it is stated anew
-        if let Some(r) = self.records.get_mut(&rid) {
+        if let Some(mut r) = self.records.get_mut(&rid) {
             let lost: Vec<UnitName> = r.open.intersection(&r.owing).copied().collect();
             for n in lost {
                 r.open.remove(&n);
@@ -491,14 +471,15 @@ impl Opens {
         let Some(r) = self.record_on(conn) else { return };
         if let Some((at, told_as)) = &r.told {
             let moved = self.set.log.range(at + 1..).map(|x| x.1.name());
-            let share = Sharing { due: moved.chain(r.owing.iter().copied()).collect(), stated_as: told_as.clone(), ..Sharing::default() };
-            if let Some(c) = self.conns.get_mut(&conn) {
-                c.share = share;
+            let (due, stated_as): (Vec<UnitName>, _) = (moved.chain(r.owing.iter().copied()).collect(), told_as.clone());
+            if let Some(mut c) = self.conns.get_mut(&conn) {
+                c.share = Sharing { stated_as, ..Sharing::new(&self.unsaid) };
+                c.share.due.extend(due);
             }
             return self.all_open(conn);
         }
         let (mut anew, mut gone) = (Vec::new(), Vec::new());
-        for n in &r.owing {
+        for n in r.owing.iter() {
             match self.set.unit(n).and_then(|s| Some((s, self.own(rid, &s)?))) {
                 // the peer may share it still: shared anew at both ends (`state_due`), whoever lists
                 Some((s, own)) if !r.members.contains_key(&s) => anew.extend([Named::new(*n, None), Named::new(*n, Some(own))]),
@@ -510,7 +491,7 @@ impl Opens {
         for n in self.ends_between(ctx, conn) {
             self.owe(rid, n);
         }
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.share.due.extend(gone);
         }
         self.send_pages(ctx, conn, anew, false);
@@ -531,7 +512,7 @@ impl Opens {
         let Some(r) = self.record_on(conn) else { return };
         // what the lists left out reaches some too (§4 Finding)
         let open: Vec<UnitName> = r.open.iter().copied().chain(self.set.open.iter().map(Unit::name)).collect();
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.share.due.extend(open);
         }
     }
@@ -550,10 +531,10 @@ impl Opens {
         let n = finding.own.len() as u64;
         // wanted things and the actors shown are in no list; stated first, the peer takes none for refused
         let wants: Vec<Named> = self.set.wants.iter().map(|t| Unit::Thing(*t)).chain(c.actors().map(Unit::Keys)).filter_map(|s| Some(Named::new(s.name(), Some(self.own(rid, &s)?)))).collect();
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             (c.share.find, c.share.stated_as) = (Find::Under(finding), c.sides.clone());
         }
-        if self.records.get_mut(&rid).is_some_and(|r| r.told.take().is_some()) {
+        if self.records.get_mut(&rid).is_some_and(|mut r| r.told.take().is_some()) {
             self.dirty(rid).core = true;
         }
         self.send_pages(ctx, conn, wants, false);
@@ -563,7 +544,8 @@ impl Opens {
     /// The peer's size, which it gives once: of two sides naming as many, the one of the lower challenge lists.
     fn sized(&mut self, ctx: &mut Ctx, conn: ConnId, n: u64) {
         self.find(ctx, conn);
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut edit) = self.conns.get_mut(&conn) else { return };
+        let c = &mut *edit;
         let Find::Under(f @ Finding { size: None, .. }) = &mut c.share.find else { return };
         f.size = Some(n);
         c.share.answers += 1;
@@ -572,6 +554,7 @@ impl Opens {
             return;
         }
         let names = f.own.iter().filter_map(|s| Some(Named::new(s.name(), Some(named_to(self.set.naming.get(s), s, &c.sides)?)))).collect();
+        drop(edit);
         self.send_pages(ctx, conn, names, true);
     }
 
@@ -596,7 +579,7 @@ impl Opens {
         let last = pages.len().saturating_sub(1);
         for (i, names) in pages.into_iter().enumerate() {
             for n in &names {
-                let Some(r) = self.records.get_mut(&rid) else { return };
+                let Some(mut r) = self.records.get_mut(&rid) else { return };
                 let d = self.dirty.entry(rid).or_default();
                 if r.owing.insert(n.unit) {
                     d.owing.insert(n.unit);
@@ -620,7 +603,7 @@ impl Opens {
     fn send(&mut self, ctx: &mut Ctx, conn: ConnId, rid: RecordId, kind: UnitsKind, more: bool, page: Sent) {
         let at = self.record_write(ctx, rid);
         ctx.wire.push(conn, Msg::Units { kind, n: 0, units: page.names.clone(), more, at });
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.share.pages.push_back(page);
         }
     }
@@ -631,16 +614,18 @@ impl Opens {
         if !self.agreed(conn) || self.record_on(conn).is_none_or(|r| r.told.is_none()) {
             return;
         }
-        let Some((c, rid)) = self.conns.get_mut(&conn).and_then(|c| c.rec().map(|r| (c, r))) else { return };
+        let Some((mut c, rid)) = self.conns.get_mut(&conn).and_then(|c| c.rec().map(|r| (c, r))) else { return };
         let turned = !Arc::ptr_eq(&c.share.stated_as, &c.sides);
         if c.share.due.is_empty() && c.share.settled && !turned {
             return;
         }
-        let mut due = std::mem::take(&mut c.share.due);
+        let mut due = c.share.due.take();
         let sides = c.sides.clone();
         let was = std::mem::replace(&mut c.share.stated_as, sides.clone());
+        let shown: Vec<ActorId> = c.actors().collect();
+        drop(c);
         if turned {
-            due.extend(c.actors().map(|a| Unit::Keys(a).name()));
+            due.extend(shown.into_iter().map(|a| Unit::Keys(a).name()));
             due.extend(self.turned(&was, &sides));
         }
         let (mut gone, mut named) = (Vec::new(), Vec::new());
@@ -657,7 +642,7 @@ impl Opens {
                 }
                 if was || owing {
                     gone.push(Named::new(name, None));
-                    if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.and_then(|s| s.tid())) {
+                    if let (Some(mut c), Some(t)) = (self.conns.get_mut(&conn), s.and_then(|s| s.tid())) {
                         c.show.ended.insert(t);
                     }
                 }
@@ -676,7 +661,7 @@ impl Opens {
         // the write that ended a role goes before the statement that its thing is named no more
         self.show_ended(ctx, conn);
         gone.extend(named);
-        let settles = self.conns.get_mut(&conn).is_some_and(|c| !std::mem::replace(&mut c.share.settled, true));
+        let settles = self.conns.get(&conn).is_some_and(|c| !c.share.settled);
         // Invariant (security): the peer states what it has to as it runs, ahead of its answer to this; one that gives
         // none is waited for no longer than it may stall
         match settles && gone.is_empty() {
@@ -684,13 +669,15 @@ impl Opens {
             false => self.send_pages(ctx, conn, gone, false),
         }
         let ack = (self.set.end, sides);
-        match self.conns.get_mut(&conn).and_then(|c| c.share.pages.back_mut()) {
-            Some(p) => {
-                p.settles |= settles;
-                p.ack = Some(ack);
-            }
-            None => self.told(rid, ack),
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
+        c.share.settled = true;
+        if let Some(p) = c.share.pages.back_mut() {
+            p.settles |= settles;
+            p.ack = Some(ack);
+            return;
         }
+        drop(c);
+        self.told(rid, ack);
     }
 
     /// The units this side names otherwise to a peer as the two sides went from `was` to `now`, with the key units beside them.
@@ -711,7 +698,7 @@ impl Opens {
         if !r.members.keys().any(by_role) {
             return;
         }
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.asked = c.shown.clone();
         }
         self.offer_records(ctx, conn);
@@ -719,11 +706,11 @@ impl Opens {
 
     /// The peer was told up to `now`, unless the two are to find what they share first.
     fn told(&mut self, rid: RecordId, now: Told) {
-        if let Some(told) = self.records.get_mut(&rid).and_then(|r| r.told.as_mut())
-            && *told != now
+        if let Some(mut r) = self.records.get_mut(&rid)
+            && let Some(told) = r.told.as_mut().filter(|t| **t != now)
         {
             *told = now;
-            self.dirty(rid).core = true;
+            self.dirty.entry(rid).or_default().core = true;
         }
     }
 
@@ -751,7 +738,7 @@ impl Opens {
                 ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Answer, n: 0, units: answer, more: false, at });
                 // Invariant: only what the peer owes is progress: names it states unasked, or a list longer than the
                 // size it gave, keep nobody waiting on it (spec/sync-streams.md §1 Stall)
-                if list && let Some(c) = self.conns.get_mut(&conn) && let Find::Under(f) = &mut c.share.find {
+                if list && let Some(mut c) = self.conns.get_mut(&conn) && let Find::Under(f) = &mut c.share.find {
                     f.listed += p.units.len() as u64;
                     if !p.units.is_empty() && f.size.is_some_and(|n| f.listed <= n) {
                         c.share.answers += 1;
@@ -767,7 +754,7 @@ impl Opens {
     /// One unit the peer names, or names no more (`named`: its page names it): what it shares is computed again, and
     /// what this side names of it goes in `answer`.
     fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, named: bool, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
-        if n.class == Some(SourceClass::Wanted) && let Some(c) = self.conns.get_mut(&conn) && let Find::No(wanted) | Find::Under(Finding { wanted, .. }) = &mut c.share.find {
+        if n.class == Some(SourceClass::Wanted) && let Some(mut c) = self.conns.get_mut(&conn) && let Find::No(wanted) | Find::Under(Finding { wanted, .. }) = &mut c.share.find {
             wanted.insert(n.unit);
         }
         self.asks(rid, n.unit, n.class);
@@ -783,19 +770,19 @@ impl Opens {
         }
         let Some(class) = n.class else {
             // it may have come to hold T, and lack what gives this node its role there
-            if let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid().filter(|_| !named)) {
+            if let (Some(mut c), Some(t)) = (self.conns.get_mut(&conn), s.tid().filter(|_| !named)) {
                 c.show.refused.insert(t);
             }
             return self.set_member(rid, s, None, moved);
         };
         // the answer names it
-        if s.actor().is_some() && self.own(rid, &s).is_some() && self.records.get_mut(&rid).is_some_and(|r| r.open.insert(n.unit)) {
+        if s.actor().is_some() && self.own(rid, &s).is_some() && self.records.get_mut(&rid).is_some_and(|mut r| r.open.insert(n.unit)) {
             self.dirty(rid).open.insert(n.unit);
         }
         match self.fitting(rid, s, class) {
             Some((u, own)) => {
                 self.set_member(rid, u, Some((class, own)), moved);
-                if let Some(Find::Under(f)) = self.conns.get_mut(&conn).map(|c| &mut c.share.find) {
+                if let Some(mut c) = self.conns.get_mut(&conn) && let Find::Under(f) = &mut c.share.find {
                     f.seen.insert(u);
                 }
                 let as_wanted = s.tid().filter(|_| own == SourceClass::Wanted).map(Unit::Thing);
@@ -804,10 +791,8 @@ impl Opens {
             None => {
                 self.set_member(rid, s, None, moved);
                 let role = |t| self.sides_of(rid).and_then(|x| self.set.naming.get(&Unit::Thing(t))?.role(&x.peer));
-                if let Some(t) = s.tid().filter(|t| role(*t) < Some(Role::Read))
-                    && let Some(c) = self.conns.get_mut(&conn)
-                {
-                    c.show.ended.insert(t);
+                if let Some(t) = s.tid().filter(|t| role(*t) < Some(Role::Read)) {
+                    self.conns.get_mut(&conn).into_iter().for_each(|mut c| _ = c.show.ended.insert(t));
                     self.passes(conn, &t);
                 }
             }
@@ -822,27 +807,24 @@ impl Opens {
             true => class == Some(SourceClass::Open),
             false => matches!(class, Some(SourceClass::Store | SourceClass::Wanted)),
         };
-        let Some(r) = self.records.get_mut(&rid) else { return };
+        let Some(mut r) = self.records.get_mut(&rid) else { return };
         if !(if on { r.asks.insert(name) } else { r.asks.remove(&name) }) {
             return;
         }
         let address = split(&name).1;
         let any = r.asks.iter().any(|n| split(n).1 == address);
+        drop(r);
         self.dirty(rid).asks.insert(name);
-        match any {
-            true => drop(self.askers.entry(address).or_default().insert(rid)),
-            false => drop_from(&mut self.askers, &address, &rid),
-        }
+        self.askers.mark(address, rid, any);
         match self.set.at(&address) {
             // what this side names of it may turn on it
             Some(Unit::Keys(_)) => {
-                if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
+                if let Some(mut c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
                     c.share.due.insert(name);
                 }
             }
             Some(Unit::Thing(t) | Unit::Kept(t)) => {
                 self.founds_due.insert(t);
-                [Unit::Thing(t), Unit::Kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
             }
             None => {}
         }
@@ -850,7 +832,7 @@ impl Opens {
 
     /// What `rid`'s peer asks for is looked at again: its record is in memory again, or its role may have moved.
     pub(super) fn asked_again(&mut self, rid: RecordId) {
-        let asks = self.records.get(&rid).into_iter().flat_map(|r| &r.asks);
+        let asks = self.records.get(&rid).into_iter().flat_map(|r| r.asks.iter());
         self.founds_due.extend(asks.filter_map(|n| self.set.unit(n)?.tid()).collect::<Vec<_>>());
     }
 
@@ -866,23 +848,21 @@ impl Opens {
 
     /// The answer to the oldest page out.
     fn page_answered(&mut self, conn: ConnId, answer: Vec<Named>, moved: &mut Vec<Moved>) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         let (Some(mut page), Some(rid)) = (c.share.pages.pop_front(), c.rec()) else { return };
         c.share.answers += u64::from(page.shows.is_empty() && page.ends.is_empty());
-        if page.settles {
-            self.stamps.peers.wrote("conns", true);
-        }
         let later: BTreeSet<UnitName> = c.share.pages.iter().flat_map(|p| p.names.iter().map(|n| n.unit)).collect();
+        drop(c);
         let mut said: BTreeMap<[u8; 32], Vec<Named>> = BTreeMap::new();
         for n in answer {
             said.entry(split(&n.unit).1).or_default().push(n);
         }
         for n in &page.names {
             if !later.contains(&n.unit)
-                && let Some(r) = self.records.get_mut(&rid)
+                && let Some(mut r) = self.records.get_mut(&rid)
                 && r.owing.remove(&n.unit)
             {
-                self.dirty(rid).owing.insert(n.unit);
+                self.dirty.entry(rid).or_default().owing.insert(n.unit);
             }
             let (kind, address) = split(&n.unit);
             let theirs = said.get(&address).map(Vec::as_slice).unwrap_or_default();
@@ -910,7 +890,6 @@ impl Opens {
                 }
                 continue;
             }
-            self.stamps.peers.wrote(&s, true);
             // Invariant: what this side named no more was shared no more as it said so. If it is shared again, the peer
             // named it since, which the answer to the earlier word does not speak of
             if n.class.is_none() {
@@ -920,7 +899,7 @@ impl Opens {
             let own = self.own(rid, &s);
             let now = own.zip(class).filter(|(o, c)| fits(&s, *o, *c)).map(|(own, class)| (class, own));
             if own.is_some() && now.is_none() && class.is_none()
-                && let (Some(c), Some(t)) = (self.conns.get_mut(&conn), s.tid())
+                && let (Some(mut c), Some(t)) = (self.conns.get_mut(&conn), s.tid())
             {
                 c.show.refused.insert(t);
             }
@@ -940,7 +919,7 @@ impl Opens {
 
     /// What the two share is found (`listed`: the peer listed): from here each change alone is stated.
     fn found_shared(&mut self, conn: ConnId, listed: bool, moved: &mut Vec<Moved>) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         let (Some(rid), Find::Under(Finding { own, upto, seen, wanted, .. })) = (c.rec(), std::mem::replace(&mut c.share.find, Find::Done)) else { return };
         c.share.answers += 1;
         let as_of = c.share.stated_as.clone();
@@ -954,19 +933,20 @@ impl Opens {
             }
         }
         c.share.due.extend(self.set.log.range(upto + 1..).map(|x| x.1.name()));
+        drop(c);
         // it said all it wants ahead of its size: a want it had before and did not say is over
-        let over: Vec<UnitName> = self.records.get(&rid).into_iter().flat_map(|r| &r.asks).filter(|n| split(n).0 == 0 && !wanted.contains(n)).copied().collect();
+        let over: Vec<UnitName> = self.records.get(&rid).into_iter().flat_map(|r| r.asks.iter()).filter(|n| split(n).0 == 0 && !wanted.contains(n)).copied().collect();
         over.into_iter().for_each(|n| self.asks(rid, n, None));
-        if let Some(r) = self.records.get_mut(&rid) {
+        let mut gone: Vec<Unit> = Vec::new();
+        if let Some(mut r) = self.records.get_mut(&rid) {
             r.told = Some((upto, as_of));
             let stale = |(s, m): &(&Unit, &Member)| listed && s.actor().is_none() && m.own != SourceClass::Wanted && m.class != SourceClass::Wanted && !seen.contains(s);
-            let stale: Vec<Unit> = r.members.iter().filter(stale).map(|x| *x.0).collect();
-            self.dirty(rid).core = true;
-            for s in stale {
-                self.set_member(rid, s, None, moved);
-            }
+            gone = r.members.iter().filter(stale).map(|x| *x.0).collect();
+            self.dirty.entry(rid).or_default().core = true;
         }
-        self.stamps.peers.wrote("conns", true);
+        for s in gone {
+            self.set_member(rid, s, None, moved);
+        }
         self.all_open(conn);
     }
 
@@ -977,24 +957,24 @@ impl Opens {
         let conn = self.on.get(&rid).copied();
         let Some(src) = self.source(rid) else { return };
         let (counts, given) = (self.to_count(rid, &s), self.to_give(rid, &s));
-        let Some(r) = self.records.get_mut(&rid) else { return };
+        let Some(mut r) = self.records.get_mut(&rid) else { return };
         if r.members.get(&s).map(|m| (m.class, m.own)) == now {
+            drop(r);
             return self.weigh(rid, s, moved);
         }
         let was = match now {
             Some((class, own)) => r.members.insert(s, Member { class, own, counts, given }),
             None => r.members.remove(&s),
         };
+        drop(r);
         #[cfg(debug_assertions)]
         osis_base::trace::note(|| format!("opens: {s:?} on {conn:?}: {was:?} -> {now:?}"));
         self.dirty(rid).members.insert(s);
-        self.stamps.record_members.wrote(&(src, s), now.is_some());
-        self.stamps.peers.wrote(&s, true);
         if was.is_none() != now.is_none() {
             self.share_index(s, rid, now.is_some());
         } else {
             // its holding rests on this side's class there (`leave`), whether a connection holds the record or none
-            self.stamps.sources.wrote_added(&(s, src), true, true);
+            self.sources.wrote_added(&(s, src), true, true);
         }
         if let Unit::Kept(t) = s {
             self.founds_due.insert(t);
@@ -1005,7 +985,6 @@ impl Opens {
             }
             return;
         };
-        self.stamps.members.wrote(&(conn, s), now.is_some());
         if was.is_some() {
             moved.push(Moved::Left(conn, s, src));
         }
@@ -1039,6 +1018,6 @@ impl Opens {
     /// What founded a kept unit may have gone with a connection or record.
     pub(super) fn found_again(&mut self) {
         self.founds_due.extend(self.founded.iter().copied());
-        self.founds_due.extend(self.stamps.held.keys().filter_map(|s| if let Unit::Kept(t) = s { Some(*t) } else { None }));
+        self.founds_due.extend(self.held.keys().filter_map(|s| if let Unit::Kept(t) = s { Some(*t) } else { None }));
     }
 }

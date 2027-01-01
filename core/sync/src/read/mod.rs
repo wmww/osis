@@ -365,7 +365,7 @@ impl Read {
                             self.toward.want((s, c, at));
                         }
                     }
-                    set_in(&mut self.roles, &s, &c, now.role && !now.idle);
+                    self.roles.mark(s, c, now.role && !now.idle);
                     if let Some(w) = now.wait {
                         wait_pass(&mut self.waits, s, w);
                     }
@@ -736,17 +736,6 @@ impl Read {
             (Act::Fetch { .. } | Act::Want { .. } | Act::Delete { .. } | Act::Again { .. } | Act::DeleteFreed { .. }, _) | (_, None) => {}
         }
         Ok(())
-    }
-}
-
-/// Body `c` in or out of `set`'s bodies of S.
-fn set_in(set: &mut Stamped<Unit, BTreeSet<BodyId>>, s: &Unit, c: &BodyId, on: bool) {
-    if set.get(s).is_some_and(|r| r.contains(c)) != on {
-        set.update(*s, |r| {
-            let mut r = r.unwrap_or_default();
-            if on { r.insert(*c) } else { r.remove(c) };
-            Some(r).filter(|r| !r.is_empty())
-        });
     }
 }
 

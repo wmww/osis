@@ -240,10 +240,8 @@ pub(super) struct Pulling {
     /// them may have changed (spec/sync-streams.md §4 Bodies: announced again, an event 5 of
     /// their member, the member's rejoin): per unit (the same blob announced under another unit
     /// is another entry).
-    /// Bound: the rows the source shows. Written per unit to `failed_at` (`Streams::shows_wanted`
-    /// reads them).
-    failed: BTreeSet<(Unit, BlobId)>,
-    failed_at: Stamps,
+    /// Bound: the rows the source shows.
+    failed: StampedSet<(Unit, BlobId)>,
     /// Entries this source was told are refused for their stamp, until announced again.
     unstamped: BTreeSet<(Unit, BlobId)>,
     retry_at: Option<Mono>,
@@ -277,7 +275,8 @@ impl Pulling {
         self.eph_next = true;
     }
 
-    fn new(src: Source, cursor: Option<Cursor>, failed_at: Stamps) -> Pulling {
+    /// `failed`: `Wants::failed`.
+    fn new(src: Source, cursor: Option<Cursor>, failed: &Stamps) -> Pulling {
         Pulling {
             src,
             out: None,
@@ -294,8 +293,7 @@ impl Pulling {
             fetches: BTreeMap::new(),
             queue: Queue::default(),
             arrivals: 0,
-            failed: BTreeSet::new(),
-            failed_at,
+            failed: StampedSet::on(failed),
             unstamped: BTreeSet::new(),
             retry_at: None,
             inline: INLINE_LIMIT,
@@ -370,17 +368,13 @@ impl Pulling {
 
     /// This source answered entry `b` of S none (or wrong or bad bytes).
     fn fail(&mut self, s: Unit, b: BlobId) {
-        if self.failed.insert((s, b)) {
-            self.failed_at.wrote(&s, true);
-        }
+        self.failed.insert((s, b));
     }
 
     /// What this source serves of entry `b` of S may have changed: asked there again.
     fn lift(&mut self, s: Unit, b: BlobId) {
         self.unstamped.remove(&(s, b));
-        if self.failed.remove(&(s, b)) {
-            self.failed_at.wrote(&s, true);
-        }
+        self.failed.remove(&(s, b));
     }
 
     /// What this source gave of blob `b` under any unit that was no good then is asked there again: under these units.
@@ -398,9 +392,7 @@ impl Pulling {
 
     /// This source's marks go with it (its connection ended).
     pub(super) fn forget_failed(&mut self) {
-        for (s, _) in std::mem::take(&mut self.failed) {
-            self.failed_at.wrote(&s, true);
-        }
+        self.failed.take();
     }
 
     /// Lifts S's marks of what this source answered with nothing (what it serves S changed):
@@ -559,7 +551,7 @@ impl Streams {
     pub(super) fn joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
-        self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor, self.wants.failed_at()));
+        self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor, &self.wants.failed));
         self.held_on(s, conn, Some(src));
         // one that left in this step: its listing replaces what it showed
         self.gone.remove(&(src, s));
@@ -575,7 +567,9 @@ impl Streams {
     pub(super) fn taken(&mut self, ctx: &mut Ctx, conn: ConnId, rid: RecordId) {
         let src = Source::Record(rid);
         let cursor = self.place(ctx.store, src).cursor.clone();
-        self.pull.insert(conn, Pulling::new(src, cursor, self.wants.failed_at()));
+        if let Some(mut was) = self.pull.insert(conn, Pulling::new(src, cursor, &self.wants.failed)) {
+            was.forget_failed();
+        }
         let members: Vec<Unit> = ctx.shared.members(conn).keys().copied().collect();
         for s in members {
             self.held_on(s, conn, Some(src));
@@ -1615,7 +1609,7 @@ mod tests {
     // wake goes with its hold. Failed with every unanswered ask holding its delivery.
     #[test]
     fn an_unanswered_ask_holds_its_delivery_for_the_stall_time_at_most() {
-        let mut p = Pulling::new(Source::Conn(crate::types::ConnId(1)), None, Stamps::default());
+        let mut p = Pulling::new(Source::Conn(crate::types::ConnId(1)), None, &Stamps::default());
         let t0 = Mono(1_000);
         p.fetches.insert(1, (Vec::new(), 0, Some((7, t0))));
         p.wants.insert(2, (Vec::new(), Some((8, t0.after(10)))));

@@ -64,12 +64,12 @@ pub(super) struct Wants {
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
-    /// Per S, the keys whose want is not `No`, stamped per S (as are the sources' marks of what
-    /// they answered none, `Pulling::failed`): what a delete or a logging again at a source waits
+    /// Per S, the keys whose want is not `No`: what a delete or a logging again at a source waits
     /// for while that source shows one it has not answered none (`Streams::shows_wanted`). Bound:
     /// as `fx`.
-    wanted: BTreeMap<Unit, BTreeSet<BlobId>>,
-    wanted_at: Stamps,
+    wanted: Stamped<Unit, BTreeSet<BlobId>>,
+    /// The stamps of what each source answered none (`Pulling::failed`).
+    pub(super) failed: Stamps,
     /// The role commits given and refused here, each with the grants that lacked a write (`Opening::Refused`): wanted by
     /// nothing until one comes on one of them. In memory: a start tries each once more. Bound: as `fx`.
     ///
@@ -95,7 +95,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted"), refused: Stamped::new("streams: role commits refused"), by_grant: BTreeMap::new(), grants: None, pieces: None }
+        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: Stamped::new("streams: wanted"), failed: Stamps::named("streams: answered none"), refused: Stamped::new("streams: role commits refused"), by_grant: BTreeMap::new(), grants: None, pieces: None }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -105,11 +105,6 @@ impl Wants {
         }
     }
 
-    /// The stamps a source's marks of what it answered none are written to, per S.
-    pub(super) fn failed_at(&self) -> Stamps {
-        self.wanted_at.clone()
-    }
-
     /// Entry `b` of S is to be placed again (failed at a source, or its connection went).
     pub(super) fn again(&mut self, s: Unit, b: BlobId) {
         self.retry.insert((s, b));
@@ -117,32 +112,12 @@ impl Wants {
 
     /// Whether role entry `b` of S is to come.
     pub(super) fn role(&mut self, s: Unit, b: BlobId, on: bool) {
-        if self.roles.get(&s).is_some_and(|x| x.contains(&b)) == on {
-            return;
-        }
-        self.roles.update(s, |x| {
-            let mut x = x.unwrap_or_default();
-            if on { x.insert(b) } else { x.remove(&b) };
-            Some(x).filter(|x| !x.is_empty())
-        });
+        self.roles.mark(s, b, on);
     }
 
     /// The want of entry `b` of S is now `v`.
     fn note(&mut self, s: Unit, b: BlobId, v: Want) {
-        let moved = match v {
-            Want::No | Want::Wait | Want::Refused => {
-                let set = self.wanted.get_mut(&s);
-                let was = set.is_some_and(|x| x.remove(&b));
-                if self.wanted.get(&s).is_some_and(BTreeSet::is_empty) {
-                    self.wanted.remove(&s);
-                }
-                was
-            }
-            _ => self.wanted.entry(s).or_default().insert(b),
-        };
-        if moved {
-            self.wanted_at.wrote(&s, true);
-        }
+        self.wanted.mark(s, b, matches!(v, Want::Take | Want::Fetch(_)));
     }
 
     /// From before anything is opened, so that no write is missed.
@@ -339,7 +314,6 @@ impl Streams {
     /// Invariant: no source holds a delete or a logging again toward it by showing an entry it
     /// does not give (answered none, wrong or bad bytes): the wait lasts one fetch from it.
     pub fn shows_wanted(&self, at: crate::store::Source, s: &Unit) -> bool {
-        self.wants.wanted_at.read(s);
         let failed = |b: &BlobId| self.pull.iter().any(|(c, p)| (p.src == at || crate::store::Source::Conn(*c) == at) && p.failed(s, b));
         self.wants.wanted.get(s).is_some_and(|bs| bs.iter().any(|b| self.known.knows(at, s, b) && !failed(b)))
     }

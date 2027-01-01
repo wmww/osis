@@ -112,10 +112,10 @@ fn name_of(k: &[u8]) -> Res<UnitName> {
     Ok(UnitName(k.try_into().map_err(|_| corrupt())?))
 }
 
-/// Record `id` as its rows hold it: none once it is gone. O(what it shares).
-pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>> {
+/// Record `id` as its rows hold it: none once it is gone. `unsaid`: `Opens::unsaid`. O(what it shares).
+pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, unsaid: &osis_base::memo::Stamps) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, ..Record::default() };
+    let mut r = Record::new(rec.r, None, unsaid);
     decode_core(&t.record_get_wide_row(id, OPENS, b"")?.ok_or_else(corrupt)?, &mut r)?;
     r.pos = pos(t, id)?;
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
@@ -158,7 +158,7 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     for x in d.shown {
         unit(t, SHOWN, &Unit::Thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;
     }
-    for (tag, moved, now) in [(OWING, d.owing, &r.owing), (OPEN, d.open, &r.open), (ASKED, d.asks, &r.asks)] {
+    for (tag, moved, now) in [(OWING, d.owing, &*r.owing), (OPEN, d.open, &r.open), (ASKED, d.asks, &*r.asks)] {
         for n in moved {
             match now.contains(&n) {
                 true => t.record_put_wide_row(id, tag, &n.0, Vec::new())?,

@@ -477,7 +477,7 @@ fn bytes_once_per_node() {
     assert!(st.kept_bytes(&b).unwrap().is_some(), "the engine still holds it");
     {
         let mut tx = door.begin();
-        tx.release(&b, false).unwrap();
+        tx.release(&b).unwrap();
         tx.commit().unwrap();
     }
     assert!(st.kept_bytes(&b).unwrap().is_none());
@@ -511,7 +511,7 @@ fn ephemeral_entries_live_in_memory() {
     {
         // released by a transaction working on durable data: it goes from memory all the same
         let mut tx = door.begin();
-        tx.release(&b, false).unwrap();
+        tx.release(&b).unwrap();
         tx.commit().unwrap();
     }
     assert!(st.kept_bytes(&b).unwrap().is_none(), "released from memory");

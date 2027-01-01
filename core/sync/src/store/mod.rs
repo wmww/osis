@@ -37,7 +37,7 @@ use crate::types::{Cursor, Entry, Position, RecordId, Result, Unit};
 use entries::Removal;
 use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
-use osis_base::memo::{Clock, Effects};
+use osis_base::memo::{Clock, Effects, Stamped};
 use osis_base::{BlobId, Time};
 use osis_engine::sync::{Caps, Holding, StampKey};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp};
@@ -128,7 +128,7 @@ impl Stand {
 /// What the operations of one transaction see and change beside its rows.
 pub(crate) struct Env<'a> {
     pub now: Time,
-    pub holdings: &'a BTreeMap<Unit, Holding>,
+    pub holdings: &'a Stamped<Unit, Holding>,
     pub caps: &'a Caps,
     pub policy: &'a Policy,
     pub mem: &'a mut Memory,
@@ -205,7 +205,7 @@ pub(crate) struct Inner {
     /// The engine's transaction, open between its blob calls.
     open: Option<Suspended>,
     now: Time,
-    holdings: BTreeMap<Unit, Holding>,
+    holdings: Stamped<Unit, Holding>,
     /// The units of `holdings` by their names on the wire (spec/wire.md §8): a peer naming one
     /// this node does not sync is answered as for a unit not held.
     names: BTreeMap<crate::types::UnitName, Unit>,
@@ -215,7 +215,7 @@ pub(crate) struct Inner {
     total: Option<Total>,
     /// The units kept in a blind store that are full (spec/sync-streams.md §4 Full), per part (`true`: memory):
     /// what it refused for room (rows `R/`, loaded at open).
-    room: BTreeMap<(Unit, bool), Refused>,
+    room: Stamped<(Unit, bool), Refused>,
     /// Each key of `room` followed: whether that part's caps now have room for that least entry, every
     /// entry refused expired, or S is no longer kept in a blind store; due only once what that reads
     /// moves (`room_fits`).
@@ -251,7 +251,6 @@ impl Inner {
         }
         self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need, r.shared, r.expires].map(u64::to_be_bytes).concat(), Shred::No)?))?;
         self.room.insert((*s, memory), r);
-        self.mem.stamps.wrote(&RoomNeed(s, memory), true);
         self.room_fx.want((*s, memory));
         Ok(())
     }
@@ -323,7 +322,6 @@ impl Inner {
     }
 
     fn holding(&self, s: &Unit) -> Option<Holding> {
-        self.mem.syncs.read(s);
         self.holdings.get(s).copied()
     }
 }
@@ -373,16 +371,16 @@ impl Store {
     /// (`osis_store::Store::create_parts`).
     pub fn open(store: osis_store::Store, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), total: None, room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), clock: Clock::default(), failed: false };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: Stamped::new("store: units synced"), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), total: None, room: Stamped::new("store: full"), room_fx: Effects::new(ROOM_JUDGED), clock: Clock::default(), failed: false };
         // what it synced before the start (`set_holdings`): `leave` judges each again
         for (k, v) in inner.read(|t, _| Ok(t.scan_local(rows::SYNCS, b"", usize::MAX)?))? {
             let s = rows::tail_sync(&k)?;
             inner.holdings.insert(s, rows::holding_of(&v)?);
             inner.names.insert(s.name(), s);
         }
-        inner.room = inner.read(|t, _| room_rows(t))?;
-        for k in inner.room.keys() {
-            inner.room_fx.want(*k);
+        for (k, r) in inner.read(|t, _| room_rows(t))? {
+            inner.room.insert(k, r);
+            inner.room_fx.want(k);
         }
         Ok(Store(Arc::new(Mutex::new(inner))))
     }
@@ -542,9 +540,8 @@ impl Store {
     /// The units this node syncs, whole (a stamped read of all of them).
     pub fn syncs(&self) -> BTreeMap<Unit, Holding> {
         let g = self.lock();
-        g.mem.syncs.read_all();
         osis_base::costs::count("store: units listed", g.holdings.len() as u64);
-        g.holdings.clone()
+        g.holdings.iter().map(|(s, h)| (*s, *h)).collect()
     }
 
     /// How many units this node syncs (no stamped read).
@@ -673,6 +670,12 @@ impl Store {
     /// (`rows::BlobRow`), so read through `blob_bytes`.
     pub fn kept_bytes(&self, b: &BlobId) -> Result<Option<Vec<u8>>> {
         let [d, m] = self.lock().each(|t, _| Ok(t.get_blob(b)?))?;
+        Ok(d.or(m))
+    }
+
+    /// What holds blob `b`'s prefix salt, of bytes kept here (`osis_blob::prefix_salt`).
+    pub fn kept_head(&self, b: &BlobId) -> Result<Option<Vec<u8>>> {
+        let [d, m] = self.lock().each(|t, _| Ok(t.read_blob(b, 0, osis_blob::SALT_END)?))?;
         Ok(d.or(m))
     }
 
@@ -1317,10 +1320,6 @@ const CAPS: &str = "caps";
 /// (`entries::put_usage`, `set_holdings`): what the durable total's room reads.
 pub(crate) const KEPT_FIXED: &str = "kept fixed";
 
-/// The stamp key of a full key's least need (`Inner::wait_room`).
-#[derive(Hash)]
-struct RoomNeed<'a>(&'a Unit, bool);
-
 /// S is full no longer (spec/sync-streams.md §4 Full): its `R/` rows go in one transaction with a `N/` mark
 /// while it is held, so it is pulled from the start at every source (`anew_feed`).
 fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
@@ -1343,11 +1342,12 @@ fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
 fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>, says: &dyn Sides) -> Result<BTreeSet<Unit>> {
     let mut ended = BTreeSet::new();
     for k in fx.due() {
-        let Some(r) = g.room.get(&k).copied() else {
+        if !g.room.contains_key(&k) {
             fx.unwant(&k);
             continue;
-        };
+        }
         let fits = || {
+            let Some(r) = g.room.get(&k).copied() else { return Ok(false) };
             // every entry it refused expired: none of them is left anywhere to take
             if r.expires != u64::MAX && g.clock.reached(r.expires) {
                 return Ok(true);
@@ -1367,8 +1367,6 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>, says: &dyn S
 /// total less the bytes no give-way frees (read by its stamp, the count kept, not read by key); the memory total
 /// whole (every byte in memory gives way). The sides of a fork give way to an entry on none. Stamped reads only.
 fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, r: Refused, says: &dyn Sides) -> Result<bool> {
-    env.mem.syncs.read(s);
-    env.mem.stamps.read(&RoomNeed(s, t.is_memory()));
     env.mem.stamps.read(&CAPS);
     if env.holding(s) != Some(Holding::Kept) {
         return Ok(true);

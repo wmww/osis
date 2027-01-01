@@ -37,7 +37,7 @@ pub(crate) struct Memory {
     /// Every unit whose class here moved, or a source of which may hold what was refused for room
     /// (`Store::anew_feed`): a `Feed<Unit>` over it tells streams to fetch S anew.
     pub anew: Stamps,
-    /// The units this node syncs (`Store::set_holdings`), each moved one fed: a
+    /// Every unit that this node came to sync, syncs otherwise, or no more (`Store::set_holdings`): a
     /// `Feed<Unit>` over it is a module's cursor of what to follow anew (`set::SyncsFollow`).
     pub syncs: Stamps,
     /// Every blob no entry names any more, durable or in memory: a `Feed<BlobId>` over it tells

@@ -8,7 +8,7 @@ A node's state is a function of the commits it holds, and the engine builds that
 ## Proposals, by value for cost
 **1. Split `Core` by owner and lifetime**, after the purge build. The rule: notes/engine.md, Where state lives. Left: `Core::vouches` goes to flows/; the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into. What keeps parts entangled, worst first:
 - *Every function takes the whole `Tx`, `Core` or `Engine`.* Writes have owners, reads have none.
-- *The walk is brought up to date by hand*: whoever changes what a commit counts for calls `touch_commit`, from 10 files, and debug asserts alone find a missed call. One function per change of a verdict, in `engine/filing.rs`.
+- *The walk is brought up to date by hand*: whoever changes what a commit counts for calls `touch_commit`, from 8 files, and debug asserts alone find a missed call. One function per change of a verdict, in `engine/filing.rs`. Not by following `validity::reading` per commit (`memo::Effects`): that keeps every read of every held commit, and perm must be up to date at any read partway through a transaction.
 - *Forgetting a commit or a thing is a list of calls into every module* (`apply/unindex.rs`, `retention/needed.rs`), in an order that matters.
 - *The end's order*: what a table may read depends on which settle ran before it. One driver: issues/verdict-remnants.md.
 - *`waits/` is separate things*: what is missing, what opens again, and `waits/held.rs`, which joins passes to lost access.
@@ -25,7 +25,9 @@ The faults of "a judgement not made again" were each closed by moving a value in
 | `set_kept_at_readers` | sync pushes `founding`'s changes; the engine unfollows rows by hand | a stamped set sync writes, a table over it |
 | the dial entry (`passes_in_flight`, `pass_ended`, `refresh_dial`) | on a changed set; a refused write waits for a later pass's end | a verdict: owed while missing and writable |
 | `Engine::take_relays` | drained once; a failed send loses signals | leave: issues/ephemeral-signals.md |
-| bare `Stamps` beside a plain map in `opens/mod.rs`, `engine/held.rs` | a write can go unstamped | a stamped container |
+| `held::Perms` | stamps what perm says an update changed (`Changed`), so a read whose inputs that leaves out stands for good | perm says it by what each of its queries reads, held to a fresh answer in perm's own tests |
+| `tree_refs::Reaches`, `blobs::Cipher` | bare `Stamps`, each behind one type | leave: a count and a store, no map |
+| sync store `Memory::stamps`: caps, and the bytes no give-way frees (`room_fits`) | written at each change | a stamped cell each, if another judgement comes to read them |
 
 And of "an absence read as an answer":
 | site | now | after |

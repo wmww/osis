@@ -4,6 +4,7 @@
 use osis_base::{ActorId, CommitId, Role, Tid, Value};
 use osis_blob::{Certificates, Unit};
 use osis_crypto::{ActingSecret, NodeRng, Secret32, SeededRng, ActingSecrets};
+use osis_base::memo::{Memo, unrecorded};
 use osis_engine::sync::{By, Roles};
 use osis_proto::msg::Flow;
 use osis_proto::{Id, Msg, Proof, SourceClass, UnitsKind};
@@ -12,8 +13,9 @@ use osis_sync::Store;
 use osis_sync::opens::holds::{OwnEnd, Seen, Shown};
 use osis_sync::opens::{Bind, Ctx, Due, Holds, Moved, Name, Naming, Opens, Party, Sides, Wire};
 use osis_sync::session::{Binding, Incoming, To};
+use osis_sync::store::Source;
 use osis_sync::types::ConnId;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 /// What a thing's write says: whose role, and what it is from then on.
 type Write = (ActorId, Option<Role>);
@@ -324,6 +326,65 @@ struct Node {
     store: Store,
     ends: Ends,
     moved: Vec<Moved>,
+    kept: Kept,
+}
+
+/// What other modules' judgements read of opens (`Opens`, What other modules read).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Asks {
+    Waited(Unit),
+    Naming(Unit),
+    Leavers(Unit),
+    Holding(Unit),
+    Sources(Unit),
+    Sourced(Unit),
+    Member(Unit, Source),
+    On(Source),
+    Side(ConnId),
+    Lacks(Name),
+    PassedOn(Tid, CommitId),
+    EndOut(Tid, CommitId),
+}
+
+/// Each answer kept as a judgement keeps it: after each step it is as read afresh (notes/engine.md, Derived values).
+struct Kept {
+    memo: Memo<Asks, String>,
+    asked: HashSet<Asks>,
+}
+
+impl Kept {
+    fn read(o: &Opens, x: &Asks) -> String {
+        match x {
+            Asks::Waited(s) => format!("{:?}", o.waited(s)),
+            Asks::Naming(s) => format!("{:?}", o.naming(s)),
+            Asks::Leavers(s) => format!("{:?}", o.leavers(s)),
+            Asks::Holding(s) => format!("{:?}", o.records_holding(s)),
+            Asks::Sources(s) => format!("{:?}", o.sources_of(s)),
+            Asks::Sourced(s) => format!("{:?}", o.has_sources(s)),
+            Asks::Member(s, at) => format!("{:?}", o.member_at(*at, s)),
+            Asks::On(at) => format!("{:?} {:?}", o.conn_of(*at), o.agreed_on(*at)),
+            Asks::Side(c) => format!("{:?}", o.own_side(*c)),
+            Asks::Lacks(n) => format!("{:?}", o.lacks(n, &BTreeSet::new(), |p| [*p].into())),
+            Asks::PassedOn(x, w) => format!("{:?}", o.passed_on(x, &[*w].into())),
+            Asks::EndOut(x, w) => format!("{:?}", o.end_out(x, &[*w].into())),
+        }
+    }
+
+    fn check(&mut self, o: &Opens, facts: &Facts, conns: impl Iterator<Item = ConnId>) {
+        let units: BTreeSet<Unit> = facts.was.units.keys().copied().chain(o.shared()).chain(facts.strongs.iter().flat_map(|x| [Unit::Thing(*x), Unit::Kept(*x)])).collect();
+        for s in units {
+            self.asked.extend([Asks::Waited(s), Asks::Naming(s), Asks::Leavers(s), Asks::Holding(s), Asks::Sources(s), Asks::Sourced(s)]);
+            for at in unrecorded(|| o.sources_of(&s)) {
+                self.asked.extend([Asks::Member(s, at), Asks::On(at)]);
+            }
+        }
+        self.asked.extend(conns.flat_map(|c| [Asks::Side(c), Asks::On(Source::Conn(c))]));
+        self.asked.extend(facts.seeks.values().map(|n| Asks::Lacks(*n)));
+        self.asked.extend(facts.was.lost.iter().flat_map(|(x, n)| [Asks::PassedOn(*x, commit(*n)), Asks::EndOut(*x, commit(*n))]));
+        for x in &self.asked {
+            assert_eq!(self.memo.get(x, || Kept::read(o, x)), Kept::read(o, x), "node {}: {x:?} kept, and as it is", facts.me);
+        }
+    }
 }
 
 impl Node {
@@ -342,6 +403,7 @@ impl Node {
             self.with(|o, cx, m| o.settle(cx, m)).unwrap();
         }
         self.opens.flush(&mut self.store).unwrap();
+        self.kept.check(&self.opens, &self.facts, self.ends.conns.keys().copied());
     }
 
     fn took(&mut self, c: ConnId, m: Incoming) {
@@ -377,7 +439,7 @@ impl Nodes {
     fn new(n: usize) -> Nodes {
         let node = |i| {
             let store = Store::open(crate::harness::alone(&MemoryBackend::new(), &MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
-            Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new() }
+            Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new(), kept: Kept { memo: Memo::new("test opens"), asked: HashSet::new() } }
         };
         Nodes { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new(), rank: 0, found: BTreeMap::new() }
     }

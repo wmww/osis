@@ -65,11 +65,7 @@ impl Owed {
         let Some(at) = k.2.toward() else { return };
         if !self.state.contains_key(&k) {
             self.state.insert(k.clone(), State::Waiting);
-            self.by.update(at, |m| {
-                let mut m = m.unwrap_or_default();
-                m.insert(k);
-                Some(m)
-            });
+            self.by.mark(at, k, true);
         }
         self.on.want(at);
     }
@@ -80,14 +76,8 @@ impl Owed {
         if self.state.remove(k).is_none() {
             return;
         }
-        let mut empty = false;
-        self.by.update(at, |m| {
-            let mut m = m.unwrap_or_default();
-            m.remove(k);
-            empty = m.is_empty();
-            (!empty).then_some(m)
-        });
-        if empty {
+        self.by.mark(at, k.clone(), false);
+        if !self.by.contains_key(&at) {
             self.on.unwant(&at);
         }
     }

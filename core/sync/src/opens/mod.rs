@@ -28,7 +28,7 @@ use crate::session::{Binding, Incoming, Sessions};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cx, RecordId, Result, SourceClass, Unit, UnitName};
 use holds::{Claim, Seen, Shown};
-use osis_base::memo::{Stamped, Stamps};
+use osis_base::memo::{Faced, Stamped, StampedSet, Stamps};
 use osis_base::{ActorId, SignedBy, Tid};
 use osis_crypto::NodeRng;
 use osis_crypto::kdf::{connection_order, node_name, pair_key, resume_tag, resumed_tag, seek_tag};
@@ -164,7 +164,7 @@ type Told = (u64, Arc<Sides>);
 
 /// What is kept of a peer (spec/sync-opens.md §5). One of nobody serves a connection on which either side's proof did
 /// not stand as it began, or a link's actor was shown, and goes with it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct Record {
     r: [u8; 32],
     of: Option<Of>,
@@ -172,15 +172,15 @@ struct Record {
     sides: Arc<Sides>,
     /// What the peer was told: none until the two found what they share, and each change alone is stated from then on.
     told: Option<Told>,
-    members: BTreeMap<Unit, Member>,
+    members: Stamped<Unit, Member>,
     /// Names stated, or owed as gone, whose answer was not read: what the peer holds of each is unknown.
-    owing: BTreeSet<UnitName>,
+    owing: StampedSet<UnitName>,
     /// The key units this side names the peer, as last stated.
     open: BTreeSet<UnitName>,
     /// The units the peer last stated it keeps in a blind store, or wants, or names open, whatever this node
     /// makes of it: what a reader holds a kept unit for may come before it reads the thing, and a key unit beside a
     /// thing it wants is named in answer alone.
-    asks: BTreeSet<UnitName>,
+    asks: StampedSet<UnitName>,
     /// Per thing the peer refused, a digest of the grants it was last shown.
     shown: BTreeMap<Tid, [u8; 32]>,
     pos: RecPos,
@@ -235,12 +235,39 @@ struct Conn {
 }
 
 impl Record {
+    /// One sharing nothing yet. `unsaid`: `Opens::unsaid`.
+    fn new(r: [u8; 32], of: Option<Of>, unsaid: &Stamps) -> Record {
+        Record { r, of, sides: Arc::default(), told: None, members: Stamped::new("opens: members"), owing: StampedSet::on(unsaid), open: BTreeSet::new(), asks: StampedSet::default(), shown: BTreeMap::new(), pos: RecPos::default() }
+    }
+
     fn kept(&self) -> bool {
         self.of.is_some()
     }
+
+    /// What a judgement rests on beside its stamped parts and whom it is of, which never changes.
+    fn face(&self) -> Arc<Sides> {
+        self.sides.clone()
+    }
+}
+
+/// What a judgement rests on of a connection (`Conn::face`) beside what its `share` has to state and `show` to pass on.
+#[derive(Debug, PartialEq)]
+struct Face {
+    rec: Option<RecordId>,
+    /// It runs, took its record, is over.
+    stands: [bool; 3],
+    proved: bool,
+    sides: Arc<Sides>,
+    own: Option<ActorId>,
+    peer: Option<(ActorId, Name)>,
+    heard: bool,
 }
 
 impl Conn {
+    fn face(&self) -> Face {
+        Face { rec: self.rec(), stands: [self.runs(), self.took(), self.phase == Phase::Over], proved: self.standing != Standing::No, sides: self.sides.clone(), own: self.own(), peer: self.peer(), heard: self.share.heard() }
+    }
+
     fn own(&self) -> Option<ActorId> {
         self.shown.as_ref().map(|by| by.actor)
     }
@@ -291,16 +318,25 @@ impl Conn {
 #[derive(Clone, Debug)]
 pub struct Opens {
     /// The records in memory: each a connection holds, and each sharing something.
-    records: BTreeMap<RecordId, Record>,
+    records: Faced<RecordId, Record, Arc<Sides>>,
     dirty: BTreeMap<RecordId, records::Dirty>,
     /// A local fault this step met: it fails the step.
     fault: Option<crate::types::Error>,
     budget: u64,
-    conns: BTreeMap<ConnId, Conn>,
+    conns: Faced<ConnId, Conn, Face>,
+    /// The connections to whoever goes by each name.
+    named: Stamped<Name, BTreeSet<ConnId>>,
     /// The actor of each name a peer went by, as a proof of it stood.
     met: Stamped<Name, ActorId>,
     /// The connection holding each record.
-    on: BTreeMap<RecordId, ConnId>,
+    on: Stamped<RecordId, ConnId>,
+    /// The records in memory sharing each unit, and the units any shares: a reader of those alone moves only as that turns.
+    held: Stamped<Unit, BTreeSet<RecordId>>,
+    sourced: StampedSet<Unit>,
+    /// Fed each (unit, source) that comes, or changes class.
+    sources: Stamps,
+    /// The stamps of what is to be stated on any connection or answered of any record (`Sharing::due`, `Record::owing`), by name.
+    unsaid: Stamps,
     set: share::Set,
     pass: show::Passing,
     /// Other records of a pair one connection took: they go at `flush`.
@@ -315,37 +351,24 @@ pub struct Opens {
     founded: BTreeSet<Tid>,
     founds_due: BTreeSet<Tid>,
     /// The records in memory whose peer asks for a unit of each address (`Record::asks`).
-    askers: BTreeMap<[u8; 32], BTreeSet<RecordId>>,
-    stamps: Read,
-}
-
-/// What other modules' judgements read, stamped as it moves.
-#[derive(Clone, Debug)]
-struct Read {
-    /// Per unit as whom is waited for on it may move; `"conns"` as a connection comes to run or stops.
-    peers: Stamps,
-    /// Per (connection, unit), and per (source, unit), as the member comes, changes or goes.
-    members: Stamps,
-    record_members: Stamps,
-    /// Per source as a connection takes or lets go its record; per name as whom this node shows there may move; per connection as
-    /// the sides there turn.
-    connected: Stamps,
-    /// Per unit as the records sharing it move; fed with each (unit, source) that comes or changes class.
-    sources: Stamps,
-    /// The records in memory sharing each unit.
-    held: BTreeMap<Unit, BTreeSet<RecordId>>,
+    askers: Stamped<[u8; 32], BTreeSet<RecordId>>,
 }
 
 impl Default for Opens {
     fn default() -> Opens {
         Opens {
-            records: BTreeMap::new(),
+            records: Faced::new("opens: records", Record::face),
             dirty: BTreeMap::new(),
             fault: None,
             budget: osis_store::RECORD_BUDGET,
-            conns: BTreeMap::new(),
+            conns: Faced::new("opens: connections", Conn::face),
+            named: Stamped::new("opens: connections by name"),
             met: Stamped::new("opens: met"),
-            on: BTreeMap::new(),
+            on: Stamped::new("opens: connected"),
+            held: Stamped::new("opens: shared by"),
+            sourced: StampedSet::default(),
+            sources: Stamps::named("opens: sources"),
+            unsaid: Stamps::named("opens: to be said"),
             set: share::Set::default(),
             pass: show::Passing::default(),
             dropped: BTreeSet::new(),
@@ -355,15 +378,7 @@ impl Default for Opens {
             started: false,
             founded: BTreeSet::new(),
             founds_due: BTreeSet::new(),
-            askers: BTreeMap::new(),
-            stamps: Read {
-                peers: Stamps::named("opens: peers"),
-                members: Stamps::named("opens: members"),
-                record_members: Stamps::named("opens: record members"),
-                connected: Stamps::named("opens: connected"),
-                sources: Stamps::named("opens: sources"),
-                held: BTreeMap::new(),
-            },
+            askers: Stamped::new("opens: askers"),
         }
     }
 }
@@ -399,7 +414,7 @@ impl Opens {
 
     /// Keeps `m` until `conn` runs (`released`), within what a peer may have in flight unanswered.
     pub fn hold(&mut self, wire: &mut dyn Wire, conn: ConnId, m: Incoming) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         let size = match &m {
             Incoming::Request(_, m) | Incoming::Reply(_, _, m) | Incoming::Push(m) => m.encode().len(),
             Incoming::Greeted => 0,
@@ -413,7 +428,7 @@ impl Opens {
 
     /// The next message held for `conn`, once it runs.
     pub fn released(&mut self, conn: ConnId) -> Option<Incoming> {
-        let c = self.conns.get_mut(&conn).filter(|c| c.runs())?;
+        let mut c = self.conns.get_mut(&conn).filter(|c| c.runs())?;
         let m = c.held.pop_front();
         if c.held.is_empty() {
             c.held_bytes = 0;
@@ -446,15 +461,16 @@ impl Opens {
             },
             Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::UNSUPPORTED }),
             Incoming::Reply(_, _, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at, moved),
-            Incoming::Reply(_, _, Msg::Error { .. }) => match self.conns.get_mut(&conn) {
+            Incoming::Reply(_, _, Msg::Error { .. }) => match self.conns.get(&conn).map(|c| &c.phase) {
                 None => ctx.wire.close(conn, "the exchange refused"),
-                Some(c) => match c.phase {
-                    // to the Resume: no record
-                    Phase::Resuming { ran: None, .. } => self.no_record(ctx, conn),
-                    // and it goes on as it ran
-                    Phase::Resuming { ran: Some(id), .. } => c.phase = Phase::Running(id),
-                    _ => {}
-                },
+                // to the Resume: no record
+                Some(Phase::Resuming { ran: None, .. }) => self.no_record(ctx, conn),
+                // and it goes on as it ran
+                Some(Phase::Resuming { ran: Some(id), .. }) => {
+                    let id = *id;
+                    self.conns.get_mut(&conn).into_iter().for_each(|mut c| c.phase = Phase::Running(id));
+                }
+                Some(_) => {}
             },
             Incoming::Reply(..) => {}
             Incoming::Push(Msg::Units { kind, n, units, more, at }) => self.units(ctx, conn, share::Page { kind, n, units, more, at }, moved),
@@ -515,14 +531,10 @@ impl Opens {
     /// A connection ended: its record keeps what it shared.
     pub fn closed(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         self.release(conn, moved);
-        if let Some(c) = self.conns.remove(&conn) {
-            if let Some((name, _)) = &c.peer {
-                self.stamps.connected.wrote(&("at", *name), true);
-            }
-            self.pass.closed(&c);
+        if let Some((name, _)) = self.conns.remove(&conn).and_then(|c| c.peer) {
+            self.named.mark(name, conn, false);
         }
         self.ended.push(conn);
-        self.stamps.peers.wrote("conns", true);
         self.found_again();
     }
 
@@ -530,19 +542,16 @@ impl Opens {
 
     /// What `conn` shares.
     pub fn members(&self, conn: ConnId) -> &BTreeMap<Unit, Member> {
-        self.stamps.members.read_all();
         self.record_on(conn).map_or(&NO_MEMBERS, |r| &r.members)
     }
 
     pub fn member(&self, conn: ConnId, s: &Unit) -> Option<&Member> {
-        self.stamps.members.read(&(conn, *s));
         self.record_on(conn)?.members.get(s)
     }
 
     /// Unit S as the record at `src` shares it, whatever connection holds it. A connection holding a kept record is no
     /// source of its own.
     pub fn member_at(&self, src: Source, s: &Unit) -> Option<&Member> {
-        self.stamps.record_members.read(&(src, *s));
         let id = match src {
             Source::Record(id) => id,
             Source::Conn(c) => self.conns.get(&c)?.rec().filter(|id| self.records.get(id).is_some_and(|r| !r.kept()))?,
@@ -552,12 +561,11 @@ impl Opens {
 
     /// The sources of S, connected now or not.
     pub fn sources_of(&self, s: &Unit) -> Vec<Source> {
-        self.stamps.sources.read(s);
         let of = |id: &RecordId| match self.records.get(id)?.kept() {
             true => Some(Source::Record(*id)),
             false => self.on.get(id).map(|c| Source::Conn(*c)),
         };
-        self.stamps.held.get(s).into_iter().flatten().filter_map(of).collect()
+        self.held.get(s).into_iter().flatten().filter_map(of).collect()
     }
 
     /// The sources of S connected now, where S counts, by connection.
@@ -567,26 +575,24 @@ impl Opens {
 
     /// Every unit a record in memory shares.
     pub fn shared(&self) -> Vec<Unit> {
-        self.stamps.held.keys().copied().collect()
+        self.sourced.iter().copied().collect()
     }
 
     /// Whether S has a source: moves only as that turns.
     pub fn has_sources(&self, s: &Unit) -> bool {
-        self.stamps.sources.read(&("any", *s));
-        self.stamps.held.contains_key(s)
+        self.sourced.contains(s)
     }
 
     /// A cursor over the (unit, source) pairs that come to be, or whose classes move, from now on.
     pub fn sources_feed(&self) -> osis_base::memo::Feed<(Unit, Source)> {
-        self.stamps.sources.feed()
+        self.sources.feed()
     }
 
-    /// The connection holding the record at `src`.
+    /// The connection holding the record at `src`. One holding a kept record is no source of its own.
     pub fn conn_of(&self, src: Source) -> Option<ConnId> {
-        self.stamps.connected.read(&src);
         match src {
             Source::Record(id) => self.on.get(&id).copied(),
-            Source::Conn(c) => self.conns.get(&c).and_then(Conn::rec).map(|_| c),
+            Source::Conn(c) => self.record_on(c).filter(|r| !r.kept()).map(|_| c),
         }
     }
 
@@ -613,7 +619,6 @@ impl Opens {
 
     /// This node's side on `conn`: whom it may sign as there.
     pub fn own_side(&self, conn: ConnId) -> Option<&osis_engine::sync::Roles> {
-        self.stamps.connected.read(&("side", conn));
         self.conns.get(&conn).map(|c| &c.sides.own)
     }
 
@@ -622,8 +627,8 @@ impl Opens {
     /// Invariant (security): one that dialed in counts only where its proof stands, as a name is of one actor: else anybody who was
     /// found by that one would keep this node from dialing it.
     fn shown_at(&self, name: &Name) -> BTreeSet<ActorId> {
-        self.stamps.connected.read(&("at", *name));
-        self.conns.values().filter(|c| c.phase != Phase::Over && (c.bind.dialer || c.standing != Standing::No) && c.peer().is_some_and(|p| p.1 == *name)).filter_map(Conn::own).collect()
+        let at = self.named.get(name).into_iter().flatten().filter_map(|c| self.conns.get(c));
+        at.filter(|c| c.phase != Phase::Over && (c.bind.dialer || c.standing != Standing::No)).filter_map(Conn::own).collect()
     }
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
@@ -668,17 +673,13 @@ impl Opens {
 
     /// The kept records sharing S: whom a complete pass of S waits for (spec/sync-status.md §1).
     pub fn records_holding(&self, s: &Unit) -> BTreeSet<RecordId> {
-        self.stamps.peers.read(s);
-        self.stamps.held.get(s).into_iter().flatten().filter(|id| self.records.get(*id).is_some_and(|r| r.kept() && r.members.get(s).is_some_and(|m| m.counts))).copied().collect()
+        self.held.get(s).into_iter().flatten().filter(|id| self.records.get(*id).is_some_and(|r| r.kept() && r.members.get(s).is_some_and(|m| m.counts))).copied().collect()
     }
 
     /// Whether a peer is to be waited for on S (spec/sync-set.md §3): one sharing it, connected or by its
     /// record, that the grants held here still give a role; or one connected that named it, or was
     /// named it and did not answer yet, or did not state yet what it shares, which its stall bounds.
     pub fn waited(&self, s: &Unit) -> bool {
-        self.stamps.peers.read(s);
-        self.stamps.peers.read("conns");
-        self.set.read(s);
         let unfound = |c: &Conn| c.phase != Phase::Over && !c.share.heard();
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
         // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
@@ -687,14 +688,11 @@ impl Opens {
             let kept = Unit::Kept(t);
             self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(|id| named(&t, &kept, id))
         });
-        self.stamps.held.get(s).into_iter().flatten().any(|id| self.serves(*id, s)) || asked() || self.conns.values().any(unfound) || self.naming(s)
+        self.held.get(s).into_iter().flatten().any(|id| self.serves(*id, s)) || asked() || self.conns.values().any(unfound) || self.naming(s)
     }
 
     /// Whether this side names S to a connected peer whose answer was not read: it may share it.
     pub fn naming(&self, s: &Unit) -> bool {
-        self.stamps.peers.read(s);
-        self.stamps.peers.read("conns");
-        self.set.read(s);
         let name = s.name();
         let names = |c: &Conn| c.rec().is_some_and(|r| (c.share.due.contains(&name) || self.records.get(&r).is_some_and(|x| x.owing.contains(&name))) && self.own(r, s).is_some() && s.actor().is_none_or(|a| self.reaches(r, &a)));
         self.conns.values().any(names)
@@ -706,10 +704,7 @@ impl Opens {
         if s.actor().is_some() {
             return Vec::new();
         }
-        self.stamps.peers.read(s);
-        self.stamps.peers.read("conns");
-        self.set.read(s);
-        self.stamps.held.get(s).into_iter().flatten().filter(|id| !self.serves(**id, s)).filter_map(|id| self.on.get(id).copied()).collect()
+        self.held.get(s).into_iter().flatten().filter(|id| !self.serves(**id, s)).filter_map(|id| self.on.get(id).copied()).collect()
     }
 
     /// Moves at every change that could make a peer share something (§1 Redial).
@@ -735,13 +730,13 @@ impl Opens {
     /// Tests only: the records in memory.
     #[doc(hidden)]
     pub fn records_in_memory(&self) -> usize {
-        self.records.len()
+        self.records.keys().count()
     }
 
     /// Tests only: the records an index names that are not in memory. Invariant: none.
     #[doc(hidden)]
     pub fn records_indexed_gone(&self) -> usize {
-        self.stamps.held.values().flatten().collect::<BTreeSet<_>>().into_iter().filter(|id| !self.records.contains_key(*id)).count()
+        self.held.values().flatten().collect::<BTreeSet<_>>().into_iter().filter(|id| !self.records.contains_key(*id)).count()
     }
 
     /// Tests only: `RECORD_BUDGET` as this node keeps it.
@@ -830,20 +825,24 @@ impl Opens {
     }
 
     fn join(&mut self, conn: ConnId, bind: Bind, shown: Option<SignedBy>, peer: Option<(Name, Vec<Claim>)>) {
-        let (held, share, show) = Default::default();
+        let (held, share, show) = (VecDeque::new(), share::Sharing::new(&self.unsaid), show::Shows::default());
+        if let Some((name, _)) = &peer {
+            self.named.mark(*name, conn, true);
+        }
         self.conns.insert(conn, Conn { bind, shown, link: false, peer, standing: Standing::No, phase: Phase::Waiting, sides: Arc::default(), held, held_bytes: 0, share, show, asked: None });
-        self.stamps.peers.wrote("conns", true);
     }
 
     /// The peer's proof: the dialer's first, or either's again as its actor's keys changed.
     fn proved(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, key: &[u8; 32], proof: Proof, moved: &mut Vec<Moved>) {
         let name = node_name(key, &proof.by.actor);
-        let Some(c) = self.conns.get_mut(&conn) else { return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED }) };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED }) };
         if c.peer().is_some_and(|p| p != (proof.by.actor, name)) {
             return ctx.wire.close(conn, "a second actor shown");
         }
         let stood = c.peer.take().and_then(|(_, mut claims)| claims.pop()).filter(|_| c.standing == Standing::Yes);
         c.peer = Some((name, [Claim::new(proof, c.bind.binding, c.bind.dialer)].into_iter().chain(stood).collect()));
+        drop(c);
+        self.named.mark(name, conn, true);
         ctx.wire.answer(conn, id, Msg::Ok { id });
         self.look(ctx, conn, moved);
     }
@@ -863,7 +862,7 @@ impl Opens {
         if !stands && self.lapses(ctx, conn) {
             return;
         }
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         if let Some((_, claims)) = c.peer.as_mut().filter(|_| latest) {
             claims.truncate(1);
         }
@@ -874,22 +873,13 @@ impl Opens {
             c.sides = sides;
         }
         let (own, peer, dialer, rec) = (c.own(), c.peer(), c.bind.dialer, c.rec());
-        if let Some(src) = rec.filter(|_| matches!(was, Standing::Replaced(_))).and_then(|r| self.source(r)) {
-            self.stamps.connected.wrote(&src, true);
+        drop(c);
+        if let Some((actor, name)) = peer.filter(|_| stands) {
+            self.met.insert(name, actor);
         }
-        if let Some((actor, name)) = peer {
-            if stands && self.met.get(&name) != Some(&actor) {
-                self.met.insert(name, actor);
-            }
-            self.stamps.connected.wrote(&("at", name), true);
-        }
-        if turned {
-            self.stamps.connected.wrote(&("side", conn), true);
-            self.stamps.peers.wrote("conns", true);
-            if let Some(rid) = rec {
-                self.asked_again(rid);
-                self.weigh_all(rid, moved);
-            }
+        if let Some(rid) = rec.filter(|_| turned) {
+            self.asked_again(rid);
+            self.weigh_all(rid, moved);
         }
         if dialer && own.is_none() {
             self.show_whom(ctx, conn, moved);
@@ -920,12 +910,8 @@ impl Opens {
             ctx.wire.push(conn, Msg::Ended { address: show::address(Unit::Keys(by.actor)), shown });
         }
         self.send_receipt(ctx, conn, Vec::new(), Vec::new());
-        let src = self.source_of(conn);
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.standing = Standing::Replaced(c.share.pages.len());
-        }
-        if let Some(src) = src {
-            self.stamps.connected.wrote(&src, true);
         }
         true
     }
@@ -936,7 +922,7 @@ impl Opens {
         let Some(proof) = ctx.holds.prove(&own, &b.binding, !b.dialer) else { return false };
         // (a listener proves its new keys while the dialer has shown nobody yet; only a dialer shows the public)
         let name_key = ctx.holds.name_key(&own, &to.map(|p| p.1).unwrap_or_default());
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.shown = Some(proof.by.clone());
         }
         ctx.wire.request(conn, Msg::Prove { id: 0, name_key, proof });
@@ -952,7 +938,7 @@ impl Opens {
         let pick = asked.or_else(|| if stands { ctx.holds.meets_as(&peer).into_iter().find(|a| !on.contains(a)).map(|a| (a, false)) } else { None });
         match pick {
             Some((own, link)) if self.show_as(ctx, conn, own) => {
-                if let Some(c) = self.conns.get_mut(&conn) {
+                if let Some(mut c) = self.conns.get_mut(&conn) {
                     c.link = link;
                 }
                 moved.push(Moved::Showed(conn, name, own));
@@ -975,11 +961,10 @@ impl Opens {
     fn look_at_record(&mut self, ctx: &mut Ctx, id: RecordId, moved: &mut Vec<Moved>) {
         let Some((own, peer, _)) = self.records.get(&id).and_then(|r| r.of) else { return };
         let sides = ctx.holds.seen(Party::Record(id), Some(Shown { own: Some(own), peer: Some(peer), claims: Vec::new(), record: true })).sides;
-        if let Some(r) = self.records.get_mut(&id) {
+        if let Some(mut r) = self.records.get_mut(&id) {
             r.sides = sides;
         }
         if !self.on.contains_key(&id) {
-            self.stamps.peers.wrote("conns", true);
             self.asked_again(id);
             self.weigh_all(id, moved);
         }
@@ -996,7 +981,7 @@ impl Opens {
         let (d, l) = bind.challenges();
         let tags = listed.iter().map(|(id, r)| (resume_tag(r, &bind.binding.listener_key, d, l), self.rec_pos(ctx, *id).peer)).collect();
         let nonce = random(ctx.holds.rng());
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             let ran = c.rec();
             c.phase = Phase::Resuming { nonce, listed, ran };
         }
@@ -1021,7 +1006,7 @@ impl Opens {
     fn new_record(&mut self, ctx: &mut Ctx, r: [u8; 32], of: Option<Of>) -> RecordId {
         let made = of.map(|of| ctx.store.with_tx(|t| t.record_create(r, &digest(&of)))).transpose();
         let id = self.ok(made).flatten().unwrap_or_else(|| random(ctx.holds.rng()));
-        self.records.insert(id, Record { r, of, ..Record::default() });
+        self.records.insert(id, Record::new(r, of, &self.unsaid));
         if of.is_some() {
             self.dirty(id).core = true;
         }
@@ -1029,7 +1014,7 @@ impl Opens {
     }
 
     fn agree(&mut self, conn: ConnId, id: RecordId) {
-        if let Some(c) = self.conns.get_mut(&conn) {
+        if let Some(mut c) = self.conns.get_mut(&conn) {
             c.phase = Phase::Agreed(id);
         }
     }
@@ -1069,7 +1054,7 @@ impl Opens {
         // what the peer sent before it answered is of what the two shared until then, but for what it says of roles, which it
         // says once
         self.release(conn, moved);
-        for m in self.conns.get_mut(&conn).map(|c| { c.held_bytes = 0; std::mem::take(&mut c.held) }).unwrap_or_default() {
+        for m in self.conns.get_mut(&conn).map(|mut c| { c.held_bytes = 0; std::mem::take(&mut c.held) }).unwrap_or_default() {
             match m {
                 Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED }),
                 Incoming::Push(Msg::Ended { address, shown }) => self.told_ended(ctx, conn, &address, &shown),
@@ -1100,7 +1085,7 @@ impl Opens {
         if self.records.contains_key(&id) {
             return true;
         }
-        let read = ctx.store.with_read(|t| records::load(t, &id));
+        let read = ctx.store.with_read(|t| records::load(t, &id, &self.unsaid));
         let Some(r) = self.ok(read).flatten() else { return false };
         self.insert_record(ctx, id, r);
         true
@@ -1108,8 +1093,8 @@ impl Opens {
 
     fn insert_record(&mut self, ctx: &mut Ctx, id: RecordId, r: Record) {
         let units: Vec<Unit> = r.members.keys().copied().collect();
-        for n in &r.asks {
-            self.askers.entry(share::split(n).1).or_default().insert(id);
+        for n in r.asks.iter() {
+            self.askers.mark(share::split(n).1, id, true);
         }
         self.records.insert(id, r);
         for s in units {
@@ -1128,7 +1113,7 @@ impl Opens {
             let mut out = Vec::new();
             for rec in t.records_all()? {
                 if !t.record_tag_rows(&rec.id, crate::store::rows::tag::MEMBER)?.is_empty() {
-                    out.extend(records::load(t, &rec.id)?.map(|r| (rec.id, r)));
+                    out.extend(records::load(t, &rec.id, &self.unsaid)?.map(|r| (rec.id, r)));
                 }
             }
             Ok(out)
@@ -1176,25 +1161,16 @@ impl Opens {
                 self.set_member(id, *s, None, moved);
             }
         }
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         c.phase = Phase::Running(id);
+        drop(c);
         self.on.insert(id, conn);
         self.weigh_all(id, moved);
         let Some(kept) = self.records.get(&id).map(|r| r.of) else { return };
         if kept.is_some() {
             self.dirty(id).used = true;
-        }
-        if let Some(src) = self.source(id) {
-            self.stamps.connected.wrote(&src, true);
-        }
-        if kept.is_some() {
             moved.push(Moved::Taken(conn, id));
         }
-        for s in &units {
-            self.stamps.members.wrote(&(conn, *s), true);
-            self.stamps.peers.wrote(s, true);
-        }
-        self.stamps.peers.wrote("conns", true);
         if let Some(of) = kept {
             let read = ctx.store.with_read(|t| t.records_of(&digest(&of)));
             let others: Vec<RecordId> = self.ok(read).unwrap_or_default().into_iter().map(|r| r.id).filter(|o| *o != id && !self.on.contains_key(o)).collect();
@@ -1220,21 +1196,16 @@ impl Opens {
             }
             return;
         };
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let Some(mut c) = self.conns.get_mut(&conn) else { return };
         let Some(rid) = c.rec() else { return };
         c.phase = Phase::Waiting;
-        c.share = share::Sharing::default();
+        c.share = share::Sharing::new(&self.unsaid);
+        drop(c);
         let Some(r) = self.records.get(&rid) else { return };
-        for s in r.members.keys() {
-            self.stamps.members.wrote(&(conn, *s), false);
-            self.stamps.peers.wrote(s, true);
-            if let Source::Conn(_) = src {
-                self.stamps.record_members.wrote(&(src, *s), false);
-                moved.push(Moved::Left(conn, *s, src));
-            }
+        if let Source::Conn(_) = src {
+            moved.extend(r.members.keys().map(|s| Moved::Left(conn, *s, src)));
         }
         self.on.remove(&rid);
-        self.stamps.connected.wrote(&src, false);
         moved.push(Moved::Released(conn));
         match src {
             Source::Record(rid) => {
@@ -1260,11 +1231,8 @@ impl Opens {
         let stays = if conn.accepted() == other.accepted() { conn > other } else { c.bind.pair_order(&rec.r) < theirs };
         let loser = if stays { other } else { conn };
         self.release(loser, moved);
-        if let Some(k) = self.conns.get_mut(&loser) {
+        if let Some(mut k) = self.conns.get_mut(&loser) {
             k.phase = Phase::Over;
-            if let Some((name, _)) = &k.peer {
-                self.stamps.connected.wrote(&("at", *name), true);
-            }
         }
         ctx.wire.close(loser, "one connection per pair");
         (!stays).then_some(held)
@@ -1281,47 +1249,26 @@ impl Opens {
 
     /// Record `id` leaves memory.
     fn forget_record(&mut self, id: RecordId) {
-        let src = self.source(id);
         let Some(r) = self.records.remove(&id) else { return };
         self.unloaded.push(id);
-        for n in &r.asks {
-            share::drop_from(&mut self.askers, &share::split(n).1, &id);
+        for n in r.asks.iter() {
+            self.askers.mark(share::split(n).1, id, false);
         }
         for s in r.members.keys() {
             self.share_index(*s, id, false);
-            if let Some(src) = src {
-                self.stamps.record_members.wrote(&(src, *s), false);
-            }
         }
         self.found_again();
     }
 
     /// Record `id` in memory shares S, or no more.
     fn share_index(&mut self, s: Unit, id: RecordId, on: bool) {
-        let st = &mut self.stamps;
-        let was = st.held.get(&s).map_or(0, BTreeSet::len);
-        match on {
-            true => drop(st.held.entry(s).or_default().insert(id)),
-            false => {
-                if let Some(x) = st.held.get_mut(&s) {
-                    x.remove(&id);
-                    if x.is_empty() {
-                        st.held.remove(&s);
-                    }
-                }
-            }
-        }
-        let now = self.stamps.held.get(&s).map_or(0, BTreeSet::len);
-        if (was == 0) != (now == 0) {
-            self.stamps.sources.wrote(&("any", s), true);
-        }
-        if was != now {
-            self.stamps.sources.wrote(&s, true);
-            self.stamps.peers.wrote(&s, true);
-        }
+        self.held.mark(s, id, on);
+        match self.held.contains_key(&s) {
+            true => self.sourced.insert(s),
+            false => self.sourced.remove(&s),
+        };
         if let Some(src) = self.source(id).filter(|_| on) {
-            self.stamps.record_members.wrote(&(src, s), true);
-            self.stamps.sources.wrote_added(&(s, src), true, true);
+            self.sources.wrote_added(&(s, src), true, true);
         }
     }
 
@@ -1369,7 +1316,7 @@ impl Opens {
     /// lost is found at Resume.
     fn record_write(&mut self, ctx: &mut Ctx, rid: RecordId) -> Option<RecordAt> {
         let fresh = !self.drawn.contains(&rid);
-        let r = self.records.get_mut(&rid).filter(|r| r.kept())?;
+        let mut r = self.records.get_mut(&rid).filter(|r| r.kept())?;
         if fresh {
             let was = r.pos.own.take();
             r.pos.own = Some(RecordAt { inc: random(ctx.holds.rng()), count: was.map_or(0, |o| o.count) });
@@ -1378,17 +1325,17 @@ impl Opens {
             r.pos.ends.drain(..extra);
             self.drawn.insert(rid);
         }
-        let own = self.records.get_mut(&rid)?.pos.own.as_mut()?;
+        let own = r.pos.own.as_mut()?;
         own.count += 1;
         let at = *own;
-        self.dirty(rid).pos = true;
+        self.dirty.entry(rid).or_default().pos = true;
         Some(at)
     }
 
     fn peer_gave(&mut self, rid: RecordId, at: RecordAt) {
-        if let Some(r) = self.records.get_mut(&rid).filter(|r| r.kept() && r.pos.peer != Some(at)) {
+        if let Some(mut r) = self.records.get_mut(&rid).filter(|r| r.kept() && r.pos.peer != Some(at)) {
             r.pos.peer = Some(at);
-            self.dirty(rid).pos = true;
+            self.dirty.entry(rid).or_default().pos = true;
         }
     }
 
