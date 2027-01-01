@@ -34,7 +34,7 @@ pub(crate) struct Work {
     pub(crate) own_made: u64,
     /// The things its own commits made or wrote, each held at its end
     /// (spec/sync-set.md §2 Writing, Minting a thing).
-    pub(crate) wrote_on: Vector<Tid>,
+    pub(crate) wrote_on: Vector<(Tid, bool)>,
     /// The commits on durable signal aspects `edits::settle` refolds besides those the changed
     /// commits name: a keep bound passed with no meta changing (`edits::time_passed`).
     pub(crate) refold: OrdSet<(Tid, Ak, CommitId)>,

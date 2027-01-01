@@ -832,7 +832,7 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
     // transaction's end
-    let unheld: Vec<Tid> = m.creates.keys().copied().chain(m.aspects.keys().map(|k| k.0).filter(|t| !tx.core.ix.closure.holds(t))).collect();
+    let unheld: Vec<(Tid, bool)> = m.creates.keys().map(|t| (*t, true)).chain(m.aspects.keys().map(|k| (k.0, false)).filter(|(t, _)| !tx.core.ix.closure.holds(t) && !m.creates.contains_key(t))).collect();
     tx.core.work.wrote_on.extend(unheld);
     for (&t, rec) in &m.creates {
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();

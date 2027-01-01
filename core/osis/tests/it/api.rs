@@ -912,7 +912,7 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
         read(move |r| r.at(t, untyped("t:big.0")).get()),
         read(move |r| r.at(t, untyped("t:none.0")).get()),
         read(move |r| r.aspects(t)),
-        read(move |r| r.backlinks(o, None, None)),
+        read(move |r| r.backlinks(o, None, None, usize::MAX)),
         read(move |r| r.history(&osis::Scope::Thing(t), osis::Start::Newest, 10)),
         read(move |r| r.role(t)),
     ];
@@ -1057,4 +1057,22 @@ fn reads_wait_for_no_writer() {
         assert_eq!((read.0, read.1), (Some(Value::Int(1)), Some(Role::Admin)));
     });
     assert_eq!(db.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(2)));
+}
+
+// notes/api-design.md, statement 7: a write on a thing that nothing here holds any more is told as one on a thing not here, as it
+// reads from then on, and not as a mistake of the writer's.
+#[test]
+fn a_write_on_what_was_let_go_is_on_no_thing_here() {
+    let db = db(1);
+    let mut w = db.write();
+    let t = w.create(db.actor(), None).unwrap();
+    w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
+    w.at(t, osis::core::NAME).set(&"here".to_string()).unwrap();
+    w.commit().unwrap();
+    let mut w = db.write();
+    w.at(db.node_root(), osis::core::HOLDS).path::<osis::Strong>(osis::Path::root().elem(&osis::Strong(t))).remove().unwrap();
+    w.commit().unwrap();
+    let mut w = db.write();
+    w.at(t, osis::core::NAME).set(&"gone".to_string()).unwrap();
+    assert_eq!(w.commit().unwrap_err(), Error::UnknownThing(t));
 }

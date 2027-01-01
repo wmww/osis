@@ -621,12 +621,13 @@ fn strong_in_closure(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
 }
 
 /// The things this transaction's own commits made or wrote are in the node closure at its end, or it
-/// is refused (spec/sync-set.md §2 Writing, Minting a thing).
+/// is refused (spec/sync-set.md §2 Writing, Minting a thing): one only written is gone from here, as a thing deleted elsewhere is.
 pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
     let written = std::mem::take(&mut tx.core.work.wrote_on);
-    let outside = |t: &&Tid| tx.core.created(t).is_some() && !tx.core.ix.closure.holds(t);
+    let outside = |(t, _): &&(Tid, bool)| tx.core.created(t).is_some() && !tx.core.ix.closure.holds(t);
     match written.iter().find(outside) {
-        Some(t) => Err(crate::error::Error::NotHeld(*t)),
+        Some((t, true)) => Err(crate::error::Error::NotHeld(*t)),
+        Some((t, false)) => Err(crate::error::Error::UnknownThing(*t)),
         None => Ok(()),
     }
 }
