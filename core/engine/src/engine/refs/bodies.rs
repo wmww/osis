@@ -1,6 +1,6 @@
 //! The references of held bodies (notes/engine-refs.md, Bodies). A body counts while it is held and valid: a durable
-//! signal's as what is there now, as it has no state, and any body the setting governs as history, on a thing whose newest
-//! held valid setting has `history_holds_targets` (spec/data-model.md §8 Held history).
+//! signal's as what is there now, as it has no state, and any durable body as history, on a thing whose newest held valid
+//! setting has `history_holds_targets` (spec/data-model.md §8 Held history).
 //!
 //! Which bodies count is a verdict per commit (`judge`), and `Bodies` keeps what each one counted holds: the one record of
 //! what the index was given for it, so it is taken off again whatever became of the body. `settle` brings both to the
@@ -82,9 +82,7 @@ fn judge(j: &mut Judge<'_, '_>, c: &CommitId) -> Result<Vec<Counted>> {
         if a.ak.ephemeral() || !m.holds(ai) || !m.valid_at(ai) {
             continue;
         }
-        let governed = osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none();
-        let Ok(holds) = Cutoff::get_in(&mut &*st, |s| &s.history_holds, &a.tid, |s, t| holds_history(s, t));
-        let history = governed && holds;
+        let Ok(history) = Cutoff::get_in(&mut &*st, |s| &s.history_holds, &a.tid, |s, t| holds_history(s, t));
         if history || a.ak.signal() {
             let leftover = if m.stripped(ai) { j.local(&records::leftover_key(&a.tid, &a.ak, c, ai))?.map(|b| osis_base::hash::hash(&b)) } else { None };
             out.push(Counted { ai, leftover, history });
@@ -101,7 +99,8 @@ fn read(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Vec<(Value, u64)>> {
     crate::apply::each_held_piece(tx, c, ai, &mut |_, f| {
         f.each_value(&mut |v| v.each_reference_or_link(&mut |r| *refs.entry(r.clone()).or_default() += 1));
         Ok(())
-    })?;
+    })?
+    .ok_or(Error::Corrupt("a held body missing"))?;
     Ok(refs.into_iter().collect())
 }
 

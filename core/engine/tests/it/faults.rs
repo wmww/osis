@@ -158,7 +158,7 @@ impl Sweep {
             w.advance(1_000);
         }
         let mut b = Mutation::new();
-        b.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
+        b.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() }), history_holds_targets: true, ..Default::default() }).unwrap();
         fill(&mut b, t, 0, 60);
         w.nodes[0].commit(b).unwrap();
         w.tell();

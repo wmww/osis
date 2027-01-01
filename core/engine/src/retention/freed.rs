@@ -51,13 +51,16 @@ fn piece_of(dedup: Option<&osis_crypto::Secret32>, bytes: &[u8], link: &Link) ->
     osis_blob::open(bytes, &osis_crypto::Secret32::from_bytes(link.key)).is_ok_and(|(p, _)| *p.salt() == osis_crypto::piece_salt(d, &link.key))
 }
 
-/// One freed link of a thing.
+/// One freed blob of a thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Freed {
     pub tid: Tid,
-    pub link: Link,
-    /// Known to be a chunk (a level-1 node's child): judged without its bytes.
-    leaf: bool,
+    blob: BlobId,
+    /// Each freed link to it, by what it opens (`large::opens`), with whether it is known to be a chunk (a level-1 node's
+    /// child): judged without its bytes. Judged freed: the one it was walked by.
+    ///
+    /// Invariant: a link that opens nothing keeps none from going by another to the same blob.
+    links: Vec<(Link, bool)>,
     /// Judged freed: walked, its bytes gone here, its key gone.
     judged: bool,
     memory: bool,
@@ -65,14 +68,25 @@ pub struct Freed {
 
 impl Freed {
     fn new(tid: Tid, link: Link, leaf: bool, memory: bool) -> Freed {
-        Freed { tid, link, leaf, judged: false, memory }
+        Freed { tid, blob: link.blob, links: vec![(link, leaf)], judged: false, memory }
     }
 
     fn row(&self) -> (BlobId, Tid) {
-        (self.link.blob, self.tid)
+        (self.blob, self.tid)
+    }
+
+    /// The piece salt every delete of it names, once judged freed.
+    pub(crate) fn salt(&self) -> Option<[u8; 16]> {
+        self.links.first().filter(|_| self.judged).map(|x| x.0.salt)
+    }
+
+    /// The link it goes by, and whether that is a chunk's: the one by which `bytes`, held, are a piece of the thing of `dedup`; of
+    /// a blob not held, a chunk's.
+    fn goes_by(&self, dedup: &osis_crypto::Secret32, bytes: Option<&[u8]>) -> Option<(Link, bool)> {
+        self.links.iter().find(|(l, leaf)| bytes.map_or(*leaf, |b| piece_of(Some(dedup), b, l))).copied()
     }
 }
-rec!(Freed { tid, link, leaf, judged, memory });
+rec!(Freed { tid, blob, links, judged, memory });
 
 /// The freed links, by (blob, thing). By thing: the reach table's subjects (`tree_refs::settle`).
 /// A link's blob key goes shredded with its row (spec/history.md §8: a dropped body's keys go).
@@ -151,8 +165,7 @@ pub(crate) fn part_links(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Vec
 }
 
 /// Part `ai` of `c` drops (or its delta goes, held on as its leftover): the links it holds join
-/// its thing's freed set first, judged at the transaction's end. A link already in the set stays
-/// as it is.
+/// its thing's freed set first, judged at the transaction's end.
 pub(crate) fn free_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let Some(a) = m.header.aspects.get(ai) else { return Ok(()) };
@@ -163,10 +176,15 @@ pub(crate) fn free_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
     Ok(())
 }
 
-/// Adds `f` unless its piece is in the set already.
+/// Adds `f`, to the row of its blob where that is not judged freed already.
 fn add(tx: &mut Tx<'_>, f: Freed) {
-    if !tx.core.ix.freed.rows.contains_key(&f.row()) {
-        put(tx, Arc::new(f));
+    let Some(mut row) = tx.core.ix.freed.rows.get(&f.row()).map(|r| (**r).clone()) else { return put(tx, Arc::new(f)) };
+    let had = row.links.len();
+    row.links.extend(f.links);
+    let mut seen = BTreeSet::new();
+    row.links.retain(|(l, leaf)| seen.insert((crate::engine::large::opens(l), *leaf)));
+    if !row.judged && row.links.len() > had {
+        put(tx, Arc::new(row));
     }
 }
 
@@ -222,11 +240,11 @@ fn judge(j: &mut Judge<'_, '_>, k: &(BlobId, Tid)) -> Fate {
         return Fate::Freed;
     }
     match j.blob(b) {
-        Ok(Some(bytes)) if piece_of(Some(&d), &bytes, &f.link) => Fate::Walk,
+        Ok(Some(bytes)) if f.goes_by(&d, Some(&bytes)).is_some() => Fate::Walk,
         Ok(Some(_)) => Fate::Leaves,
         // a chunk not held is judged without its bytes: what deletes it names this thing's piece
         // salt, which another thing's blob does not bear
-        Ok(None) if f.leaf => Fate::Walk,
+        Ok(None) if f.goes_by(&d, None).is_some() => Fate::Walk,
         Ok(None) | Err(_) => Fate::Waits,
     }
 }
@@ -286,19 +304,22 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
     osis_base::costs::count("freed: walked", 1);
     let t = f.tid;
     let Some(d) = tx.core.dedup(&t) else { return Ok(()) };
-    if let Some(bytes) = tx.blobs.get(&f.link.blob)? {
-        if !f.leaf
-            && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&f.link), &bytes)
+    let bytes = tx.blobs.get(&f.blob)?;
+    let Some((mut link, leaf)) = f.goes_by(&d, bytes.as_deref()) else { return Ok(()) };
+    if let Some(bytes) = bytes {
+        if !leaf
+            && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&link), &bytes)
         {
             for link in links {
                 add(tx, Freed::new(t, link, leaf, f.memory));
             }
         }
-        tx.blobs.release(&f.link.blob, f.memory)?;
+        tx.blobs.release(&f.blob, f.memory)?;
     }
     f.judged = true;
-    f.link.salt = osis_crypto::piece_salt(&d, &f.link.key);
-    f.link.key = [0; 32];
+    link.salt = osis_crypto::piece_salt(&d, &link.key);
+    link.key = [0; 32];
+    f.links = vec![(link, leaf)];
     let f = Arc::new(f);
     put(tx, f.clone());
     tx.core.ix.freed.freed.insert(f.row(), f);

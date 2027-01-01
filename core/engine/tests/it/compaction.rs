@@ -193,6 +193,37 @@ fn the_pieces_an_edit_replaced_go() {
     assert!(second.iter().all(|b| !p.engine.holds_blob(b).unwrap()));
 }
 
+// §1 Freed links: a link that opens nothing keeps no piece from going by another to the same blob, whichever body held it.
+#[test]
+fn a_false_link_beside_a_true_one_keeps_no_piece() {
+    let (mut nodes, t) = two(Role::Read);
+    let p = &mut nodes[0];
+    let any = ak("x:file.0");
+    let set = |p: &mut Peer, v: &Value| {
+        p.clock.advance(1_000);
+        let mut m = Mutation::new();
+        m.set(t, &any, v).unwrap();
+        p.commit(m).unwrap().unwrap()
+    };
+    let first = set(p, &Value::Bytes(bytes(1)));
+    let all = trees(p, t);
+    let Some(Value::Link(l)) = p.engine.get(&t, &any).unwrap() else { panic!("a link") };
+    let lies = |k: u8| Value::link(osis_base::Link { key: [k; 32], ..*l });
+    let second = set(p, &Value::List(vec![lies(0), Value::Link(l.clone()), lies(255)]));
+    let third = set(p, &Value::List(vec![lies(1)]));
+    // the one that holds both last
+    for c in [first, third, second] {
+        assert_eq!(freed(p), BTreeSet::new());
+        assert!(all.iter().all(|b| p.engine.holds_blob(b).unwrap()));
+        p.clock.advance(1_000);
+        let mut m = Mutation::new();
+        m.purge_commit(c, t, any.clone());
+        p.commit(m).unwrap();
+    }
+    assert_eq!(freed(p), all);
+    assert!(all.iter().all(|b| !p.engine.holds_blob(b).unwrap()));
+}
+
 // §1 Freed links, spec/crypto.md §5 piece salt: a thing's links free that thing's pieces alone: whoever links another
 // thing's value there, as it is or forged to pass for this thing's, has nothing of it freed here, nor at peers.
 #[test]

@@ -25,4 +25,4 @@
 **Which blobs are linked** (`engine/tree_refs.rs`): the roots of a state's trees are the large values its rows say it holds. Those of a body are read from its bytes: they include its pages and values no read shows, which are its own to keep, and every held body has them, counted here or not.
 
 ## History holds
-Where a thing's setting has `history_holds_targets`, every strong in a held body of its kept aspects holds its target, as long as the body is held (spec/data-model.md §8). The rule is about held bodies, not the exact history promised: ending the hold at the history bound would make the closure depend on when a schedule fired. A purge, or turning the flag off, ends it at once.
+Where a thing's setting has `history_holds_targets`, every strong in a held body of its durable aspects holds its target, as long as the body is held (spec/data-model.md §8). The rule is about held bodies, not the exact history promised: ending the hold at the history bound would make the closure depend on when a schedule fired. A purge, or turning the flag off, ends it at once.

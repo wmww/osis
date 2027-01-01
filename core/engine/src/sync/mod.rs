@@ -256,7 +256,7 @@ impl Engine {
     /// is the piece salt `t` gives it, which whoever has bytes of `b` checks them for: one that does not bear it is no piece
     /// of `t` (spec/sync-compaction.md §1 Freed links).
     pub fn freed_link(&self, b: &BlobId, t: &Tid) -> Option<[u8; 16]> {
-        self.core.ix.freed.freed().get(&(*b, *t)).map(|f| f.link.salt)
+        self.core.ix.freed.freed().get(&(*b, *t)).and_then(|f| f.salt())
     }
 
     /// The thing holding this node's settings (spec/sync-set.md §1): its node root's `settings^.0`, while it writes

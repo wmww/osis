@@ -39,7 +39,7 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's row lasts `TOMBSTONE_LIFETIME`.
-- **Counted bodies** (notes/engine-refs.md): a row of about 100 B per held fire of a durable signal, and per held body of a thing whose history holds its targets, and what each references.
+- **Counted bodies** (notes/engine-refs.md): a row of about 80 B per held fire of a durable signal, and per held body of a thing whose history holds its targets, beside about 4 KB a small commit, and what each references. One that references nothing has it too: it says the body was read, so an open reads none.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
 - **Whom an entry at a blind store counts to** (`store::rows::Charge`): some 200 B beside each, and a sum per key that stamped; they go with the entry and its tombstone.
 - **What `osis-chat` has shown** (notes/chat.md): about 100 B for each of the newest 512 messages shown of a chat, on the node root, until the chat is left.

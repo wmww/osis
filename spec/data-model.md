@@ -113,7 +113,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 - **What counts**: a thing's references are those in the current value of each of its aspects as an untyped read returns it, by the kind written, whether or not a schema types them, and at any depth: map keys, set elements, an unknown tag's content, a chunked value once its chunks are held.
   - An ephemeral aspect counts while the node holds its value.
   - A gone write (spec/crdt.md §4.7) never counts.
-- **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3): each reference in a held valid body, live or replaced, a snapshot's and a fire's included, of a durable aspect the setting governs, while the node holds that body.
+- **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3): each reference in a held valid body, live or replaced, a snapshot's and a fire's included, of a durable aspect, while the node holds that body.
 - **Backlinks** of a thing are the references to it in the current values and held fires of the things the node holds and may read, each with its kind, thing and AK. Held history adds none.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references, and `tag.0` marks it as one users see.
 
