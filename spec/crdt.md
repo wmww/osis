@@ -329,7 +329,7 @@ Text is a sequence of immutable chars; a list element holds a fragment. Text rem
 A deleted element keeps its record (dot, `pos`, flag or element reset) until a reset prunes its writes.
 
 **Live**:
-- A list element is live iff `created` is held and above `R_elem` and its content is present (§4.3). Else it is **deleted**.
+- A list element is live iff `created` is held and above `R_elem` and its content does not read absent (§4.4). Else it is **deleted**.
 - A text element is live iff `created` is held and either no flag write wins and the creation's char is held, or the winning flag write is an undelete carrying its char. It shows that char. An undelete without its char hides the element as a delete does, and one newer than a reset that pruned the creation shows nothing.
 
 **Join**: union by dot, then prune.

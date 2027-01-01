@@ -195,32 +195,6 @@ proptest! {
         prop_assert_eq!(read_str(&a.state), model.iter().collect::<String>());
     }
 
-    /// spec/history.md §14 Undo: list insert, delete (re-insert), move and nested edits undo.
-    #[test]
-    fn list_undo_restores(seed in any::<u64>()) {
-        let ty = list_ty();
-        let view = TyView(ty.clone());
-        let mut r = crate::testutil::rng(seed | 1);
-        let mut a = Replica::new(1);
-        let v = value(&random_value(&mut r, &ty, 0));
-        a.commit(1, &[op(Op::Set(v))], &view);
-        for k in 0..3 {
-            let o = random_list_op(&mut r, &a.state, &ty);
-            a.commit(2 + k, &[o], &view);
-        }
-        let before = a.state.clone();
-        let o = random_list_op(&mut r, &a.state, &ty);
-        let Some((d, src, range)) = a.commit(10, &[o], &view) else { return Ok(()) };
-        let u = Undone { delta: &d, source: &src, range };
-        let mut w = Writer::new(ts(11 << 16), node(1), a.lo);
-        let full = undo(&mut w, &u, &a.state, &before, &view).unwrap();
-        prop_assert!(crate::undo::restores(&u) || w.copied().is_empty());
-        if let Some(ud) = full {
-            a.state.join(ud);
-        }
-        prop_assert_eq!(a.state.read(), before.read());
-    }
-
     /// §9: the structural diff reaches the value, text and list, from random states.
     #[test]
     fn seq_diff_reaches_value(seed in any::<u64>()) {
@@ -618,29 +592,6 @@ fn move_undo_keeps_sibling_order() {
     // the undoing node, once it receives the insert
     alone.join(x);
     assert_eq!(read_str(&alone), "xeab");
-}
-
-/// A random list op: insert, delete, move, or a nested field set through `PathSeg::Index`.
-fn random_list_op(r: &mut Rng, st: &Fragment, ty: &Ty) -> PathOp {
-    let Ty::List(et) = ty else { panic!() };
-    let n = match st.read() {
-        Some(Value::List(l)) => l.len(),
-        _ => 0,
-    };
-    let o = match r.below(4) {
-        0 => Op::Insert { at: r.below(n + 1), items: vec![value(&random_value(r, et, 1))] },
-        1 if n > 0 => Op::Delete { at: r.below(n), len: 1 },
-        2 if n > 1 => {
-            let at = r.below(n);
-            Op::Move { at, len: 1, to: r.below(n) }
-        }
-        3 if n > 0 => {
-            let i = r.below(n);
-            return PathOp { path: vec![PathSeg::Index(i), PathSeg::Field(1 + r.below(2) as u64)], op: Op::Set(Value::Int(r.below(5) as i64)) };
-        }
-        _ => Op::Insert { at: 0, items: vec![value(&random_value(r, et, 1))] },
-    };
-    op(o)
 }
 
 /// §5.7 Ops: create equals the model's write for write; move and insert likewise.

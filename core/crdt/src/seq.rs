@@ -820,12 +820,12 @@ pub(crate) fn is_visible(e: &SeqElem, text: bool) -> bool {
         return e.char().is_some();
     }
     // a list element is live while its creation is held and above the element's reset, and its
-    // content is present (§5.7 Live): a write newer than the reset never shows the element again
+    // content reads (§5.7 Live): a write newer than the reset never shows the element again
     let Some((c, _)) = &e.created else { return false };
     if e.reset().is_some_and(|r| *c <= r) {
         return false;
     }
-    matches!(&e.content, SeqContent::Frag(f) if f.present())
+    matches!(&e.content, SeqContent::Frag(f) if f.reads())
 }
 
 /// The read of a present sequence: string or list (§5.7 Read, §6).
@@ -860,38 +860,26 @@ pub(crate) fn read(s: &Seq) -> Option<Value> {
 
 
 /// `Fragment::filter_by` of a sequence, element by element.
-pub(crate) fn filter_by(s: &mut Seq, t: &Seq, keep: crate::lifecycle::Keep) {
+pub(crate) fn filter_by(s: &mut Seq, ts: &[&Seq], keep: crate::lifecycle::Keep) {
     let text = s.text;
-    let missing = keep == crate::lifecycle::Keep::NotHeld;
     let elems = crate::seq_span::expand(std::mem::take(s.elems_mut()));
     let mut out = Elems::new();
-    let tr = t.covered();
-    let st = |x: &Option<(Stamp, Anchor)>| x.as_ref().map(|x| x.0.clone());
+    let covered: Vec<Covered<'_>> = ts.iter().map(|t| t.covered()).collect();
     for (d, mut el) in elems {
-        let Some(te) = tr.elem(&d) else {
-            if missing {
-                out.insert(d, el);
-            }
-            continue;
-        };
-        if !keep.stays(el.created.is_some() && st(&el.created) == st(&te.created)) {
+        let ts: Vec<std::borrow::Cow<'_, SeqElem>> = covered.iter().filter_map(|t| t.elem(&d)).collect();
+        if !keep.stays(el.created.as_ref().is_some_and(|(s, _)| ts.iter().any(|t| t.created.as_ref().is_some_and(|x| x.0 == *s)))) {
             el.created = None;
         }
-        el.pos.retain(|p| keep.stays(te.pos.iter().any(|q| q.0 == p.0)));
-        if !keep.stays(el.deleted.is_some() && el.deleted.as_ref().map(|x| &x.0) == te.deleted.as_ref().map(|x| &x.0)) {
+        el.pos.retain(|p| keep.stays(ts.iter().any(|t| t.pos.iter().any(|q| q.0 == p.0))));
+        if !keep.stays(el.deleted.as_ref().is_some_and(|(s, _)| ts.iter().any(|t| t.deleted.as_ref().is_some_and(|x| x.0 == *s)))) {
             el.deleted = None;
             el.undel = None;
         }
         if let SeqContent::Frag(f) = &mut el.content {
-            match &te.content {
-                SeqContent::Frag(tf) => {
-                    f.filter_by(tf, keep);
-                    if f.is_empty() {
-                        el.content = SeqContent::None;
-                    }
-                }
-                _ if missing => {}
-                _ => el.content = SeqContent::None,
+            let theirs: Vec<&Fragment> = ts.iter().filter_map(|t| if let SeqContent::Frag(x) = &t.content { Some(&**x) } else { None }).collect();
+            f.filter_by(&theirs, keep);
+            if f.is_empty() {
+                el.content = SeqContent::None;
             }
         }
         content_rule(&mut el, text);

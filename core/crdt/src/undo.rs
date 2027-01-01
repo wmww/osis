@@ -47,11 +47,17 @@ fn chosen(b: Option<&Fragment>) -> Option<Fragment> {
     b.map(Fragment::chosen)
 }
 
+/// Whether the position before the commit (`b`) read anything. An enum without its case holds others' hidden writes and
+/// reads absent (§5.4). A bag is judged by presence alone: `before` may hold a part of its contributions.
+fn was_there(b: Option<&Fragment>) -> bool {
+    b.is_some_and(|f| f.present() && !matches!(f.chosen_slot(), crate::SlotRef::Frag(Fragment::Enum(e)) if e.case.is_none()))
+}
+
 /// Whether the undo makes position `o` absent again: a composite or the aspect root, absent
 /// before (`b`) below a position present before (`up`), whose current read (`s`) is what the
 /// undone commit made it.
 fn absent_before(o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>, up: bool, root: bool) -> bool {
-    if !up || b.is_some_and(Fragment::present) || !(root || !matches!(o, Fragment::Register(_))) {
+    if !up || was_there(b) || !(root || !matches!(o, Fragment::Register(_))) {
         return false;
     }
     let mut after = b.cloned().unwrap_or_default();
@@ -73,7 +79,7 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
     if absent_before(o, s, b, up, root) {
         return remove(w, o.encoding()).map(Some);
     }
-    let here = b.is_some_and(Fragment::present);
+    let here = was_there(b);
     let slot = present_slot(s, o.encoding());
     let slot = slot.as_deref();
     let out = match o {

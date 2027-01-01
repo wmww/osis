@@ -215,7 +215,8 @@ impl<S: Sink> Walk<'_, S> {
                 let mut frags = recs.iter().filter_map(|e| e.frag.as_deref());
                 let Some(x) = frags.next() else { return false };
                 let mut j = std::borrow::Cow::Borrowed(x);
-                frags.for_each(|z| _ = j.to_mut().join(z.clone()));
+                // a union is enough: the dots inside are joined as the walk meets them
+                frags.for_each(|z| j.to_mut().join_into(z.clone(), None, &mut crate::Changes::raw()));
                 w.inside(&j)
             });
             if stop {

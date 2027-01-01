@@ -7,6 +7,7 @@ use crate::error::Error;
 use crate::paging::Step;
 use crate::seq::{self, Seq, SeqContent, SeqElem};
 use crate::stamp::{Dot, Stamp};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 impl Fragment {
@@ -32,153 +33,130 @@ impl Fragment {
         });
     }
 
-    /// Keeps only the writes `j` holds a copy of, at the same position and stamp: the join of a
-    /// map dot's records against one record, which takes its writes as their join of copies
-    /// (§5.6). The result is for a prune, which gives it canonical form.
-    pub(crate) fn restrict(&mut self, j: &Fragment) {
-        self.filter_by(j, Keep::Held);
-    }
-
-    /// Drops the writes `j` holds at the same position and stamp, any copy: a map record against
-    /// its dot's records with greater keys, where those writes sit (§5.6).
-    pub(crate) fn without(&mut self, j: &Fragment) {
-        self.filter_by(j, Keep::NotHeld);
-    }
-
+    /// Keeps of this fragment the writes some of `js` holds a copy of, at the same position and stamp, or those none
+    /// does (`Keep`): how the records of a map dot share their writes (§5.6, `state::settle_dot`). The result is for a
+    /// prune, which gives it canonical form, or a filter itself.
+    ///
     /// A `Slots` position's writes are its register slot's and each slot's own: a slot's
     /// embedding of the register is the register's writes (§7), so it is left out here and
-    /// stays or goes with them (embedded again into the result).
-    pub(crate) fn filter_by(&mut self, j: &Fragment, keep: Keep) {
-        if let Fragment::Slots(_) = self {
-            let Fragment::Slots(Slots { reg, slots }) = std::mem::take(self) else { return };
-            let slots: BTreeMap<_, _> = slots
-                .into_iter()
-                .map(|(k, mut f)| {
-                    if let Some(e) = reg.as_ref().and_then(|r| embedding(r, k)) {
-                        f.filter_slot(&e, Keep::NotHeld);
-                    }
-                    f.filter_slot(j, keep);
-                    (k, f)
-                })
-                .collect();
-            let reg = reg.and_then(|r| {
-                let mut f = Fragment::Register(r);
-                f.filter_slot(j, keep);
-                match f {
-                    Fragment::Register(r) => Some(r),
-                    _ => None,
-                }
-            });
-            *self = crate::state::prune_slots(reg, slots, None, &mut Changes::new());
-            return;
+    /// stays or goes with them (a prune embeds them again).
+    pub(crate) fn filter_by(&mut self, js: &[&Fragment], keep: Keep) {
+        let Fragment::Slots(Slots { reg, slots }) = self else { return self.filter_slot(js, keep) };
+        for (k, f) in slots.iter_mut() {
+            if let Some(e) = reg.as_ref().and_then(|r| embedding(r, *k)) {
+                f.filter_slot(&[&e], Keep::NotHeld);
+            }
+            f.filter_slot(js, keep);
         }
-        self.filter_slot(j, keep);
+        if let Some(r) = reg {
+            let mut f = Fragment::Register(std::mem::take(r));
+            f.filter_slot(js, keep);
+            if let Fragment::Register(x) = f {
+                *r = x;
+            }
+        }
     }
 
-    /// `filter_by` of one slot, against `j`'s slot of its encoding or else the embedding of
-    /// `j`'s register (§7).
-    fn filter_slot(&mut self, j: &Fragment, keep: Keep) {
+    /// `filter_by` of one slot, against the slot of its encoding in each of `js` or else the embedding of its
+    /// register (§7).
+    fn filter_slot(&mut self, js: &[&Fragment], keep: Keep) {
         let enc = self.encoding();
-        let t = match j.slot(enc) {
-            Some(t) => Some(t.to_fragment()),
-            None => match j {
-                Fragment::Register(r) | Fragment::Slots(Slots { reg: Some(r), .. }) => embedding(r, enc),
-                _ => None,
-            },
-        };
-        let Some(t) = t else {
-            if keep == Keep::Held {
-                *self = Fragment::empty(enc).unwrap_or_default();
-            }
-            return;
-        };
-        if let (Some(m), Some(tm)) = (self.meta_mut(), t.meta()) {
-            if !keep.stays(m.reset.is_some() && m.reset == tm.reset) {
-                m.reset = None;
-            }
-            if !keep.stays(m.w.is_some() && m.w == tm.w) {
-                m.w = None;
-            }
+        let ts: Vec<Cow<'_, Fragment>> = js
+            .iter()
+            .filter_map(|j| match j.slot(enc) {
+                Some(crate::SlotRef::Frag(t)) => Some(Cow::Borrowed(t)),
+                Some(t) => Some(Cow::Owned(t.to_fragment())),
+                None => match j {
+                    Fragment::Register(r) | Fragment::Slots(Slots { reg: Some(r), .. }) => embedding(r, enc).map(Cow::Owned),
+                    _ => None,
+                },
+            })
+            .collect();
+        /// Whether write `w` stays: one of `theirs` is a copy of it.
+        fn stays<W: PartialEq>(keep: Keep, w: Option<&W>, mut theirs: impl Iterator<Item = Option<W>>) -> bool {
+            keep.stays(w.is_some_and(|w| theirs.any(|t| t.as_ref() == Some(w))))
         }
-        let missing = keep == Keep::NotHeld;
-        let sub = |f: &mut Option<Box<Fragment>>, t: Option<&Fragment>| match (f.as_mut(), t) {
-            (Some(x), Some(t)) => {
-                x.filter_by(t, keep);
+        fn sub(f: &mut Option<Box<Fragment>>, ts: &[&Fragment], keep: Keep) {
+            if let Some(x) = f {
+                x.filter_by(ts, keep);
                 if x.is_empty() {
                     *f = None;
                 }
             }
-            (_, None) if missing => {}
-            _ => *f = None,
-        };
-        let elems = |es: &mut BTreeMap<Dot, Elem>, te: &BTreeMap<Dot, Elem>| {
+        }
+        fn elems(es: &mut BTreeMap<Dot, Elem>, ts: &[&BTreeMap<Dot, Elem>], keep: Keep) {
             es.retain(|d, el| {
-                let Some(t) = te.get(d) else { return missing };
-                if !keep.stays(el.reset.is_some() && el.reset == t.reset) {
+                let ts: Vec<&Elem> = ts.iter().filter_map(|t| t.get(d)).collect();
+                if !stays(keep, el.reset.as_ref(), ts.iter().map(|t| t.reset.clone())) {
                     el.reset = None;
                 }
-                sub(&mut el.frag, t.frag.as_deref());
+                sub(&mut el.frag, &ts.iter().filter_map(|t| t.frag.as_deref()).collect::<Vec<_>>(), keep);
                 el.holds()
             });
-        };
-        let children = |c: &mut BTreeMap<u64, Fragment>, tc: &BTreeMap<u64, Fragment>| {
+        }
+        fn children(c: &mut BTreeMap<u64, Fragment>, ts: &[&BTreeMap<u64, Fragment>], keep: Keep) {
             c.retain(|k, f| {
-                let Some(t) = tc.get(k) else { return missing };
-                f.filter_by(t, keep);
+                f.filter_by(&ts.iter().filter_map(|t| t.get(k)).collect::<Vec<_>>(), keep);
                 !f.is_empty()
             });
-        };
-        match (&mut *self, &t) {
-            (Fragment::Register(r), Fragment::Register(tr)) => {
-                if !keep.stays(r.reset.is_some() && r.reset == tr.reset) {
+        }
+        /// What `f` takes of each of `ts`, all of one encoding.
+        fn each<'t, T: ?Sized>(ts: &'t [Cow<'_, Fragment>], f: impl Fn(&'t Fragment) -> Option<&'t T>) -> Vec<&'t T> {
+            ts.iter().filter_map(|t| f(t)).collect()
+        }
+        if let Some(m) = self.meta_mut() {
+            let metas = || ts.iter().filter_map(|t| t.meta());
+            if !stays(keep, m.reset.as_ref(), metas().map(|t| t.reset.clone())) {
+                m.reset = None;
+            }
+            if !stays(keep, m.w.as_ref(), metas().map(|t| t.w.clone())) {
+                m.w = None;
+            }
+        }
+        match &mut *self {
+            Fragment::Register(r) => {
+                let rs = each(&ts, |t| if let Fragment::Register(x) = t { Some(x) } else { None });
+                if !stays(keep, r.reset.as_ref(), rs.iter().map(|t| t.reset.clone())) {
                     r.reset = None;
                 }
-                let held = r.write.is_some() && r.write.as_ref().map(|w| &w.stamp) == tr.write.as_ref().map(|w| &w.stamp);
-                if !keep.stays(held) {
+                if !stays(keep, r.write.as_ref().map(|w| &w.stamp), rs.iter().map(|t| t.write.as_ref().map(|w| w.stamp.clone()))) {
                     r.write = None;
                 }
             }
-            (Fragment::Bag(Bag { elems: es, .. }), Fragment::Bag(Bag { elems: te, .. })) => elems(es, te),
-            (Fragment::Set(a), Fragment::Set(b)) => elems(&mut a.elems, &b.elems),
-            (Fragment::Struct(a), Fragment::Struct(b)) => children(&mut a.fields, &b.fields),
-            (Fragment::Enum(a), Fragment::Enum(b)) => {
-                let held = a.case.is_some() && a.case.as_ref().map(|c| &c.stamp) == b.case.as_ref().map(|c| &c.stamp);
-                if !keep.stays(held) {
+            Fragment::Bag(Bag { elems: es, .. }) | Fragment::Set(crate::fragment::Set { elems: es, .. }) => {
+                elems(es, &each(&ts, |t| if let Fragment::Bag(Bag { elems, .. }) | Fragment::Set(crate::fragment::Set { elems, .. }) = t { Some(elems) } else { None }), keep)
+            }
+            Fragment::Struct(a) => children(&mut a.fields, &each(&ts, |t| if let Fragment::Struct(x) = t { Some(&x.fields) } else { None }), keep),
+            Fragment::Enum(a) => {
+                let es = each(&ts, |t| if let Fragment::Enum(x) = t { Some(x) } else { None });
+                if !stays(keep, a.case.as_ref().map(|c| &c.stamp), es.iter().map(|t| t.case.as_ref().map(|c| c.stamp.clone()))) {
                     a.case = None;
                 }
-                children(&mut a.payloads, &b.payloads);
+                children(&mut a.payloads, &es.iter().map(|t| &t.payloads).collect::<Vec<_>>(), keep);
             }
-            (Fragment::Map(a), Fragment::Map(b)) => {
-                // a map entry is its dot, whichever of the dot's records holds a copy (§4.8 Which
-                // write): `b`'s records of a dot, joined, against each of `a`'s
-                let mut by_dot: BTreeMap<&Dot, Entry> = BTreeMap::new();
-                for (id, en) in &b.entries {
-                    let t = by_dot.entry(&id.dot).or_insert_with(|| Entry { reset: None, frag: None, created: None });
-                    t.reset = crate::stamp::max_opt(t.reset.take(), en.reset.clone());
-                    t.created = crate::stamp::max_opt(t.created.take(), en.created.clone());
-                    if let Some(f) = en.frag.as_deref() {
-                        match &mut t.frag {
-                            Some(x) => x.join_into(f.clone(), None, &mut Changes::new()),
-                            None => t.frag = Some(Box::new(f.clone())),
-                        }
-                    }
-                }
+            Fragment::Map(a) => {
+                let ms = each(&ts, |t| if let Fragment::Map(x) = t { Some(x) } else { None });
+                // a map entry is its dot, whichever of the dot's records holds a copy (§4.8 Which write); entries come
+                // dot by dot
+                let mut at: Option<(Dot, Vec<&Entry>)> = None;
                 a.entries.retain(|id, en| {
-                    let Some(t) = by_dot.get(&id.dot) else { return missing };
-                    if !keep.stays(en.reset.is_some() && en.reset == t.reset) {
+                    if at.as_ref().is_none_or(|(d, _)| *d != id.dot) {
+                        at = Some((id.dot.clone(), ms.iter().flat_map(|m| m.of_dot(&id.dot)).map(|(_, en)| en).collect()));
+                    }
+                    let recs = at.as_ref().map_or(&[][..], |x| &x.1);
+                    if !stays(keep, en.reset.as_ref(), recs.iter().map(|t| t.reset.clone())) {
                         en.reset = None;
                     }
-                    if !keep.stays(en.created.is_some() && en.created == t.created) {
+                    if !stays(keep, en.created.as_ref(), recs.iter().map(|t| t.created.clone())) {
                         en.created = None;
                     }
-                    sub(&mut en.frag, t.frag.as_deref());
+                    sub(&mut en.frag, &recs.iter().filter_map(|t| t.frag.as_deref()).collect::<Vec<_>>(), keep);
                     en.holds()
                 });
                 a.reindex();
             }
-            (Fragment::Seq(a), Fragment::Seq(b)) if a.text == b.text => seq::filter_by(a, b, keep),
-            (x, _) if keep == Keep::Held => *x = Fragment::empty(enc).unwrap_or_default(),
-            _ => {}
+            Fragment::Seq(a) => seq::filter_by(a, &each(&ts, |t| if let Fragment::Seq(x) = t { Some(x) } else { None }), keep),
+            Fragment::Slots(_) => {}
         }
     }
 

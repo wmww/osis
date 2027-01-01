@@ -35,6 +35,7 @@
 **Map entries**
 - **A map entry is identified by its dot and key together.** With the dot alone, what a removal removed would depend on which bodies a node holds.
 - One key may have several records, made concurrently. A write to the key goes into all of them, so removing one record takes exactly what its remover saw. Cost: such writes are repeated per record until the key is removed.
+- **One dot under two keys** is a lie, as an entry is created once. Its records are joined as one union per level of maps (`state::settle_dot`), never each and then together: that doubled the work with each level, so 500 bytes held a reader for seconds and 2 KB for good. Left: issues/one-dot-under-many-keys.md.
 
 **Sets, bags, enums**
 - Payloads are filed per enum case. Otherwise an edit of case A's payload beside a switch to B would flip the value back to A half written.
@@ -65,6 +66,7 @@ All converge.
 - While a text aspect moves between encodings, each save by an old app that only knows registers wipes concurrent older text edits.
 - A changed list entry the diff does not pair becomes a delete and an insert, losing concurrent edits to it. Apps that edit list entries concurrently use path ops.
 - Undo steps back through repeated edits of one position without judging which are in effect: a later edit by anyone to an equal value is overwritten.
+- Undoing the first write of a struct's plain field leaves the value (issues/undo-keeps-a-first-field.md).
 - Un-merge restores what an invalid write replaced only from bodies still held somewhere.
 - Forged copies of one write join by a fixed order, so every node agrees on the forger's pick. That is no more than writing a new value.
 
@@ -88,7 +90,7 @@ Each module's doc describes it. What they do not say:
 - Chunk trees cap the visits a read makes, since a hostile tree may repeat links.
 
 ## Reference model
-`core/test/crdt-model/` is a small, slow implementation written from the spec, and the oracle of osis-crdt's default tests. Not modelled: the schema's part in the diff, and links.
+`core/test/crdt-model/` is a small, slow implementation written from the spec, and the oracle of osis-crdt's default tests. Not modelled: the schema's part in the diff, links, and undo (`tests_undo.rs` holds it to the read before).
 
 ## Text size
 The target is 1.5 to 3 times the plain text. On a trace of 260,000 single-character edits the ratio is 44 at one edit per commit, 6.6 at ten and 3.2 at a hundred. So clients commit per editing pause, never per keystroke.

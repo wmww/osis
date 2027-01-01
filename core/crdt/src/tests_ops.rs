@@ -4,10 +4,10 @@ use crate::delta::DeltaBuilder;
 use crate::fragment::Fragment;
 use crate::ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values};
 use crate::stamp::{CounterRange, Dot, Source};
-use crate::testutil::{TyView, build, frag, history, joined, mapply, node, ostate, sink_no_seq, source, ts, value, writer, wrote};
+use crate::testutil::{TyView, build, frag, history, joined, mapply, node, ostate, sink_no_seq, ts, value, writer, wrote};
 use crate::undo::{Undone, undo};
 use crate::view::AnyView;
-use crdt_model::r#gen::{Rng, random_op, random_value};
+use crdt_model::r#gen::{Rng, random_value};
 use crdt_model::ops::{Ty, Writer as MWriter};
 use osis_base::{Tid, Value};
 use proptest::prelude::*;
@@ -82,39 +82,6 @@ proptest! {
             batch_state.join(d);
         }
         prop_assert_eq!(batch_state.read(), seq_state.read());
-    }
-
-    /// spec/history.md §14 Undo: undoing a single writer's last commit restores the previous read.
-    #[test]
-    fn undo_restores(seed in any::<u64>()) {
-        let ty = sink_no_seq();
-        let mut r = crate::testutil::rng(seed | 1);
-        let commits = history(&mut r, std::slice::from_ref(&ty), 1, 3);
-        let mut mstate = None;
-        for c in &commits {
-            mapply(&mut mstate, c.delta.clone());
-        }
-        let Some(ms) = mstate.clone() else { return Ok(()) };
-        let mut mw = MWriter::new(crdt_model::stamp::Source::session(1, 0), 80 << 16, 40);
-        mw.next_commit(81 << 16);
-        let Some(md) = random_op(&mut r, &mut mw, &ty, Some(&ms)) else { return Ok(()) };
-        let s0 = frag(&ms);
-        let d = frag(&md);
-        // restores the prior read, a spot absent before absent again (spec/history.md §14 Undo)
-        let cmp = |s: &Fragment| s.read();
-        let s1 = joined(&s0, &d);
-        let src = source(&mw.source);
-        let u = Undone { delta: &d, source: &src, range: CounterRange { lo: mw.lo, hi: mw.hi() } };
-        let mut w = Writer::new(ts(82 << 16), node(1), mw.hi());
-        let full = undo(&mut w, &u, &s1, &s0, &TyView(ty.clone())).unwrap();
-        // an undo that restores nothing by its writes' kinds copies nothing back
-        prop_assert!(crate::undo::restores(&u) || w.copied().is_empty());
-        let Some(ud) = full else {
-            prop_assert_eq!(cmp(&s1), cmp(&s0));
-            return Ok(());
-        };
-        let s2 = joined(&s1, &ud);
-        prop_assert_eq!(cmp(&s2), cmp(&s0));
     }
 
     /// notes/api.md `edit`: the value diff applied to the base reaches the new value, and a

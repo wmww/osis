@@ -6,11 +6,18 @@
 #[derive(Clone, Debug, Default)]
 pub struct Changes {
     changed: bool,
+    /// The join or prune leaves a map dot's records each as it stands, where else each write goes to one of them
+    /// (`state::settle_dot`).
+    pub(crate) raw: bool,
 }
 
 impl Changes {
     pub fn new() -> Changes {
         Changes::default()
+    }
+    /// Of a union to be settled as a whole.
+    pub(crate) fn raw() -> Changes {
+        Changes { changed: false, raw: true }
     }
     /// The state may differ from before the join (a node stores a joined state only then), its
     /// read or only its form (a register slot beside the text it embeds into, §7).

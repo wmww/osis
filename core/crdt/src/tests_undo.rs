@@ -1,0 +1,182 @@
+//! Undo and redo of whole commits over nested values of every encoding (spec/history.md §14).
+
+use crate::delta::DeltaBuilder;
+use crate::fragment::Fragment;
+use crate::ops::{Op, PathOp, PathSeg, Writer};
+use crate::testutil::{TyView, build, joined, mapply, node, ostate, ts, value};
+use crate::undo::{Undone, undo};
+use crdt_model::r#gen::{Rng, random_text, random_value, seed_at};
+use crdt_model::ops::Ty;
+use osis_base::Value;
+
+/// A random op somewhere in a value of `ty` reading `v`: into what it holds where it can, at any depth.
+fn random_op_in(r: &mut Rng, ty: &Ty, v: Option<&Value>, depth: u32) -> PathOp {
+    let deeper = |seg: PathSeg, mut op: PathOp| {
+        op.path.insert(0, seg);
+        op
+    };
+    let fresh = |r: &mut Rng, ty: &Ty| value(&random_value(r, ty, depth.max(1)));
+    let here = |op: Op| PathOp { path: vec![], op };
+    if v.is_none() || r.chance(1, 8) {
+        let x = fresh(r, ty);
+        return here(if r.chance(1, 3) { Op::Replace(x) } else { Op::Set(x) });
+    }
+    match (ty, v) {
+        (Ty::Struct(fs), Some(Value::Map(m))) => {
+            let ids: Vec<_> = fs.keys().filter(|id| m.contains_key(&Value::Int(**id as i64))).collect();
+            if ids.is_empty() {
+                return here(Op::Set(fresh(r, ty)));
+            }
+            let id = *ids[r.below(ids.len())];
+            deeper(PathSeg::Field(id), random_op_in(r, &fs[&id], m.get(&Value::Int(id as i64)), depth + 1))
+        }
+        (Ty::Enum(cs), Some(Value::Enum(id, Some(p)))) if r.chance(2, 3) => deeper(PathSeg::Case(*id), random_op_in(r, cs[id].as_ref().unwrap(), Some(p), depth + 1)),
+        (Ty::Counter | Ty::Max | Ty::Min, _) if r.chance(2, 3) => here(Op::Inc(Value::Int(r.below(9) as i64 - 4))),
+        (Ty::Set(et), Some(Value::Set(s))) => match r.below(3) {
+            0 if !s.is_empty() => here(Op::Remove(s.iter().nth(r.below(s.len())).unwrap().clone())),
+            _ => here(Op::Add(fresh(r, et))),
+        },
+        (Ty::Map(kt, vt), Some(Value::Map(m))) => {
+            let held = (!m.is_empty()).then(|| m.iter().nth(r.below(m.len())).unwrap());
+            match (r.below(4), held) {
+                (0, Some((k, _))) => here(Op::Remove(k.clone())),
+                (1 | 2, Some((k, x))) => deeper(PathSeg::Key(k.clone()), random_op_in(r, vt, Some(x), depth + 1)),
+                _ => deeper(PathSeg::Key(fresh(r, kt)), here(Op::Set(fresh(r, vt)))),
+            }
+        }
+        (Ty::List(_) | Ty::Text, Some(x)) => {
+            let n = match x {
+                Value::List(l) => l.len(),
+                Value::Str(s) => s.chars().count(),
+                _ => unreachable!(),
+            };
+            let (at, len) = (r.below(n), 1 + r.below(2));
+            let items = |r: &mut Rng| match ty {
+                Ty::List(et) => vec![fresh(r, et)],
+                _ => vec![Value::Str(random_text(r, 3) + "z")],
+            };
+            match (r.below(5), ty, x) {
+                (0, ..) if at + len <= n => here(Op::Delete { at, len }),
+                (1, ..) if at + len <= n => here(Op::Move { at, len, to: r.below(n - len + 1) }),
+                (2 | 3, Ty::List(et), Value::List(l)) if n > 0 => deeper(PathSeg::Index(at), random_op_in(r, et, l.get(at), depth + 1)),
+                _ => here(Op::Insert { at: r.below(n + 1), items: items(r) }),
+            }
+        }
+        _ => here(Op::Set(fresh(r, ty))),
+    }
+}
+
+/// Types nesting every encoding in every collection.
+fn nested_types() -> Vec<Ty> {
+    let b = |t: Ty| Box::new(t);
+    let st = |ts: Vec<Ty>| Ty::Struct(ts.into_iter().enumerate().map(|(i, t)| (i as u64 + 1, t)).collect());
+    let set = Ty::Set(b(Ty::Register));
+    let case = Ty::Enum([(0, None), (1, Some(Ty::Text)), (2, Some(Ty::List(b(Ty::Register))))].into_iter().collect());
+    vec![
+        crdt_model::r#gen::kitchen_sink(),
+        Ty::Map(b(Ty::Register), b(Ty::List(b(Ty::Text)))),
+        Ty::List(b(st(vec![Ty::Text, set.clone(), Ty::Counter, case.clone()]))),
+        Ty::List(b(Ty::List(b(Ty::Register)))),
+        Ty::Map(b(Ty::Register), b(Ty::Map(b(Ty::Register), b(case)))),
+        st(vec![Ty::List(b(set)), Ty::Map(b(Ty::Register), b(Ty::Counter))]),
+        Ty::Text,
+    ]
+}
+
+/// The undo of `d`, and the state after it.
+fn undone(s: &Fragment, before: &Fragment, u: &Undone, t: u64, view: &TyView) -> (Fragment, crate::stamp::CounterRange, Fragment) {
+    let mut w = Writer::new(ts(t << 16), u.source.clone(), u.range.hi);
+    let d = undo(&mut w, u, s, before, view).unwrap().unwrap_or_default();
+    assert!(crate::undo::restores(u) || w.copied().is_empty());
+    let after = joined(s, &d);
+    (d, w.range(), after)
+}
+
+/// Whether every struct in `v`, of `ty`, has all its fields: the first write of a plain field is not undone
+/// (issues/undo-keeps-a-first-field.md).
+fn whole(ty: &Ty, v: Option<&Value>) -> bool {
+    match (ty, v) {
+        (Ty::Struct(fs), Some(Value::Map(m))) => fs.iter().all(|(id, t)| m.get(&Value::Int(*id as i64)).is_some_and(|x| whole(t, Some(x)))),
+        (Ty::Enum(cs), Some(Value::Enum(id, p))) => cs[id].as_ref().is_none_or(|t| whole(t, p.as_deref())),
+        (Ty::Map(_, t), Some(Value::Map(m))) => m.values().all(|x| whole(t, Some(x))),
+        (Ty::List(t), Some(Value::List(l))) => l.iter().all(|x| whole(t, Some(x))),
+        _ => true,
+    }
+}
+
+/// spec/history.md §14: on a state several writers made, the undo of a commit of up to three ops anywhere in it reads as
+/// before the commit, and its undo as after; an undo that restores nothing by its writes' kinds copies nothing back.
+#[test]
+fn undo_and_redo_restore_the_read() {
+    let mut ran = 0;
+    for seed in 0..1000u64 {
+        let mut r = crate::testutil::rng(seed_at(&[seed]));
+        let tys = nested_types();
+        let ty = tys[r.below(tys.len())].clone();
+        let view = TyView(ty.clone());
+        let n = 1 + r.below(3);
+        let mut ms = None;
+        for c in crate::testutil::history_honest(&mut r, std::slice::from_ref(&ty), n, 3) {
+            mapply(&mut ms, c.delta);
+        }
+        let s0 = ostate(&ms);
+        if !whole(&ty, s0.read().as_ref()) {
+            continue;
+        }
+        let me = node(9);
+        let mut b = DeltaBuilder::new(&s0, Writer::new(ts(1000 << 16), me.clone(), 1));
+        for _ in 0..1 + r.below(3) {
+            // (one that does not fit what stands there writes nothing)
+            let _ = b.apply(&random_op_in(&mut r, &ty, b.view().read().as_ref(), 0), &view);
+        }
+        let Some((d, range)) = b.finish() else { continue };
+        let s1 = joined(&s0, &d);
+        let (ud, r2, s2) = undone(&s1, &s0, &Undone { delta: &d, source: &me, range }, 1001, &view);
+        assert_eq!(s2.read(), s0.read(), "undone: {d:?}");
+        let (_, _, s3) = undone(&s2, &s1, &Undone { delta: &ud, source: &me, range: r2 }, 1002, &view);
+        assert_eq!(s3.read(), s1.read(), "redone: {ud:?}");
+        ran += 1;
+    }
+    assert!(ran > 700, "{ran}");
+}
+
+/// An enum removed while another edited its payload: it holds the edit, and with no case reads absent (spec/crdt.md §5.4).
+fn caseless(view: &TyView) -> Fragment {
+    let (a, b) = (node(1), node(2));
+    let op = |path: Vec<PathSeg>, op: Op| PathOp { path, op };
+    let mut s = build(&Fragment::default(), Writer::new(ts(1 << 16), a.clone(), 1), &[op(vec![], Op::Set(Value::Enum(1, Some(Box::new(Value::Int(1))))))], view).unwrap().0;
+    let edit = build(&s, Writer::new(ts(3 << 16), b, 1), &[op(vec![PathSeg::Case(1)], Op::Set(Value::Int(2)))], view).unwrap().0;
+    s.join(crate::ops::remove(&Writer::new(ts(2 << 16), a, 9), crate::Encoding::Enum).unwrap());
+    s.join(edit);
+    assert!(s.present() && s.read().is_none());
+    s
+}
+
+/// spec/history.md §14: a position that read absent before the undone commit, though it held another's hidden write, reads
+/// absent again.
+#[test]
+fn undo_makes_what_read_absent_absent_again() {
+    let view = TyView(Ty::Enum([(1, Some(Ty::Register))].into()));
+    let s0 = caseless(&view);
+    let me = node(3);
+    let (d, range) = build(&s0, Writer::new(ts(5 << 16), me.clone(), 1), &[PathOp { path: vec![], op: Op::Set(Value::Enum(1, Some(Box::new(Value::Int(4))))) }], &view).unwrap();
+    let (_, _, s2) = undone(&joined(&s0, &d), &s0, &Undone { delta: &d, source: &me, range }, 6, &view);
+    assert_eq!(s2.read(), None);
+}
+
+/// spec/crdt.md §5.7 Live: a list element whose content reads absent has no index, as it has no place in the read: a delete
+/// by index takes the element the read shows there.
+#[test]
+fn an_element_reading_absent_has_no_index() {
+    let case = Ty::Enum([(1, Some(Ty::Register))].into());
+    let view = TyView(Ty::List(Box::new(case.clone())));
+    let e = |i: i64| Value::Enum(1, Some(Box::new(Value::Int(i))));
+    let set = PathOp { path: vec![], op: Op::Set(Value::List(vec![e(1), e(2)])) };
+    let mut s = build(&Fragment::default(), Writer::new(ts(1 << 16), node(1), 1), &[set], &view).unwrap().0;
+    let first = s.visible_range(0..1).unwrap().remove(0);
+    let Fragment::Seq(q) = &mut s else { panic!("list") };
+    q.elems_mut().get_mut(&first).unwrap().content = crate::SeqContent::Frag(Box::new(caseless(&TyView(case))));
+    assert_eq!(s.read(), Some(Value::List(vec![e(2)])));
+    let d = build(&s, Writer::new(ts(9 << 16), node(2), 1), &[PathOp { path: vec![], op: Op::Delete { at: 0, len: 1 } }], &view).unwrap().0;
+    assert_eq!(joined(&s, &d).read(), Some(Value::List(vec![])));
+}

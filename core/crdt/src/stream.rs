@@ -252,18 +252,14 @@ fn wrap_path(root: &Fragment, path: &[Step]) -> WrapPath {
 }
 
 /// The effective reset (§4.2) over the elements of the collection at `path`: the greatest reset
-/// on the way down, with a map entry's the cross resets of its dot's records (§5.6).
+/// on the way down, a map entry's being every one of its dot's records' (§5.6).
 fn reset_at(root: &Fragment, path: &[Step]) -> Option<Stamp> {
     let mut e = root.reset();
     let mut at = Some(root);
     for s in path {
         let Some(f) = at else { break };
         if let (Step::Entry(id), Fragment::Map(m)) = (s, f) {
-            for (rid, en) in m.of_dot(&id.dot) {
-                if id.key.is_none() || rid.key.is_none() || rid == id {
-                    e = max_opt(e, en.reset.clone());
-                }
-            }
+            e = m.of_dot(&id.dot).fold(e, |e, (_, en)| max_opt(e, en.reset.clone()));
         }
         at = f.step(s);
         e = max_opt(e, at.and_then(Fragment::reset));

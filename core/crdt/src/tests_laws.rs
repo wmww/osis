@@ -2,7 +2,7 @@
 //! and `part_at`; on honest states they follow from `tests_model` (equality with a lawful model).
 
 use crate::fragment::Fragment;
-use crate::testutil::{joined, mapply, ostate, sink_no_seq};
+use crate::testutil::{joined, mapply, node, ostate, sink_no_seq, ts};
 use crdt_model::r#gen::random_op;
 use crdt_model::ops::{Ty, Writer as MWriter};
 use crdt_model::stamp::Source as MSource;
@@ -334,3 +334,45 @@ mod entry_copies {
     }
 }
 
+/// Nested map entries `(dot i, key)`, each holding the next and, beside it, what `beside` gives: `beside`'s record of the
+/// same dot, under another key.
+fn chain(depth: u64, w: &crate::ops::Writer, key: i64, beside: &dyn Fn(u64) -> Option<Fragment>) -> Fragment {
+    use crate::fragment::{Eid, Entry, Map, RegWrite, Register};
+    let mut f = Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: w.delta_stamp(), value: osis_base::Value::Int(key) }) });
+    for i in (1..=depth).rev() {
+        let rec = |k: i64, x: Fragment| (Eid::new(crate::Dot::new(node(2), i), Some(osis_base::Value::Int(k))), Entry { reset: None, frag: Some(Box::new(x)), created: None });
+        let more = beside(i).map(|x| rec(key + 1, x));
+        f = Fragment::Map(Map::new(Default::default(), std::iter::once(rec(key, f)).chain(more).collect()));
+    }
+    f
+}
+
+/// §5.6, §3.3 Depth: what a join costs follows what is held, not two to the depth of the maps nested: records of one
+/// dot under two keys, at each of as many levels as a value may have, hold nobody up. Beside each level's deep
+/// record stands a small one of another dot's writes, of another encoding, or a whole chain of the same dots. (Doubling
+/// with each level it would run for years.)
+#[test]
+fn records_of_one_dot_at_every_level_join_in_bounds() {
+    let depth = 60;
+    let w = crate::ops::Writer::new(ts(5 << 16), node(1), 1);
+    let tomb = |i: u64| Fragment::Map(crate::fragment::Map::new(Default::default(), [(crate::fragment::Eid::erased(crate::Dot::new(node(3), i)), crate::fragment::Entry::tomb(&w.delta_stamp()))].into()));
+    let another_dot = |i: u64| Some(tomb(i));
+    let another_encoding = |i: u64| (i < depth).then(|| chain(0, &w, 7, &|_| None));
+    type Beside<'a> = &'a dyn Fn(u64) -> Option<Fragment>;
+    let cases: [(&str, Beside<'_>); 3] = [("another dot", &another_dot), ("another encoding", &another_encoding), ("none", &|_| None)];
+    let cx = crate::testutil::ctx_of(&w);
+    for (what, beside) in cases {
+        let d = chain(depth, &w, 0, beside);
+        let bytes = crate::encode_delta(&crate::Delta { nonce: [0; 16], fragment: d.clone() }, &cx, None).unwrap();
+        assert!(bytes.len() < 8192);
+        let got = crate::decode_delta(&bytes, &cx, &mut crate::Interner::new(), None).unwrap().fragment;
+        let w2 = crate::ops::Writer::new(ts(6 << 16), node(4), 1);
+        // another's writes into the same dots, under a third key
+        let other = chain(depth, &w2, 5, &|_| None);
+        let (mut a, mut b) = (got.clone(), other.clone());
+        a.join(other);
+        b.join(got);
+        assert_eq!(a, b, "{what}");
+        assert_eq!(a.winners(), b.winners(), "{what}");
+    }
+}

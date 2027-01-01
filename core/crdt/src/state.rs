@@ -5,6 +5,7 @@
 //! result equals the union of writes followed by a whole-state prune (§4.1, §4.2).
 
 use crate::changes::Changes;
+use crate::lifecycle::Keep;
 use crate::fragment::{Bag, BagKind, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
 use crate::seq::{self, Seq, SeqContent};
 use crate::stamp::{Dot, Stamp, max_opt};
@@ -239,39 +240,56 @@ fn join_coll(meta: &mut Meta, elems: &mut BTreeMap<Dot, Elem>, dm: Meta, de: BTr
     join_elems(elems, de, e.as_ref(), ch);
 }
 
-/// Prunes the records of one dot (§5.6): they are one entry, so every reset of the dot reaches
-/// each of them, and each write their join holds (§4.8 Which write) sits in one record, the one
-/// carrying the greatest key of its copies (the key-erased record's lowest, `Eid` order), as the
-/// join of all its copies (§4.1 copy order: the key is a part of its own, so a key expiry erases
-/// decides no other part). So a record yields what a greater one holds a copy of
-/// (`Fragment::without`), and takes its writes as the records' join holds them
-/// (`Fragment::restrict`). Records left with no write go.
-fn prune_dot(recs: &mut Vec<(Eid, Entry)>, e: Option<&Stamp>, ch: &mut Changes) {
+/// Prunes the records of one dot under `e` and every reset of theirs (§5.6): they are one entry. Then settles them
+/// (`settle_dot`), but of a union under way (`Changes::raw`). Records left with no write go.
+fn prune_dot(recs: &mut Recs, e: Option<&Stamp>, ch: &mut Changes) {
     for (_, en) in recs.iter_mut() {
         prune_write(&mut en.reset, e, ch);
     }
     let r = recs.iter().fold(None, |m, (_, en)| max_opt(m, en.reset.clone()));
-    let ee = max_opt(e.cloned(), r.clone());
+    let ee = max_opt(e.cloned(), r);
+    // contents of several records are settled as one
+    let several = recs.iter().filter(|(_, en)| en.frag.is_some()).count() > 1;
+    let mut quick = Changes::raw();
     for (_, en) in recs.iter_mut() {
-        prune_opt(&mut en.frag, ee.as_ref(), ch);
+        prune_opt(&mut en.frag, ee.as_ref(), if several { &mut quick } else { &mut *ch });
         prune_write(&mut en.created, ee.as_ref(), ch);
     }
-    let c = recs.iter().fold(None, |m, (_, en)| max_opt(m, en.created.clone()));
+    if quick.is_changed() {
+        ch.touch();
+    }
+    if !ch.raw {
+        settle_dot(recs, several, ee.as_ref(), ch);
+    }
+    recs.retain(|(_, en)| en.holds());
+}
+
+/// Settles the pruned records of one dot (§5.6): each write their join holds (§4.8 Which write) sits in one record, the
+/// one carrying the greatest key of its copies (the key-erased record's lowest, `Eid` order), as the join of all its
+/// copies (§4.1 copy order, the key a part of its own). So a record yields what a greater one holds a copy of,
+/// and takes its writes as the records' join holds them (`Fragment::filter_by`). `inside`: what
+/// they hold is not settled yet.
+///
+/// Invariant (security): the contents of several records are settled once, as one union, and nothing else here
+/// descends twice. Whoever writes two records of each of many nested dots would else double the work with every level.
+fn settle_dot(recs: &mut [(Eid, Entry)], inside: bool, ee: Option<&Stamp>, ch: &mut Changes) {
+    // content held by one record alone has no copies; that of several is settled as one
+    if inside && let [x] = recs.iter_mut().filter_map(|(_, en)| en.frag.as_deref_mut()).collect::<Vec<_>>().as_mut_slice() {
+        settle(x);
+    }
+    let max = |f: fn(&Entry) -> &Option<Stamp>| recs.iter().fold(None, |m, (_, en)| max_opt(m, f(en).clone()));
+    let (r, c) = (max(|en| &en.reset), max(|en| &en.created));
     // every write of the dot as the join of its copies
-    let mut frags = recs.iter().filter_map(|(_, en)| en.frag.as_deref());
-    let joined = match (frags.next(), frags.next()) {
-        (Some(a), Some(b)) => {
-            let mut j = a.clone();
-            j.join_into(b.clone(), ee.as_ref(), &mut Changes::new());
-            frags.for_each(|f| j.join_into(f.clone(), ee.as_ref(), &mut Changes::new()));
-            Some(j)
-        }
-        _ => None,
-    };
+    let joined = (recs.iter().filter(|(_, en)| en.frag.is_some()).count() > 1).then(|| {
+        let mut j = Fragment::default();
+        recs.iter().filter_map(|(_, en)| en.frag.as_deref()).for_each(|f| j.join_into(f.clone(), ee, &mut Changes::raw()));
+        settle(&mut j);
+        j
+    });
     // `recs` is in `Eid` order: from the greatest key down, each record yields what a greater one
     // holds a copy of
     let (mut r_at, mut c_at) = (false, false);
-    let mut greater: Option<Fragment> = None;
+    let mut greater = Fragment::default();
     for (_, en) in recs.iter_mut().rev() {
         if en.reset.is_some() && (en.reset != r || std::mem::replace(&mut r_at, true)) {
             en.reset = None;
@@ -283,12 +301,10 @@ fn prune_dot(recs: &mut Vec<(Eid, Entry)>, e: Option<&Stamp>, ch: &mut Changes) 
         }
         let (Some(f), Some(j)) = (&mut en.frag, &joined) else { continue };
         let own = (**f).clone();
-        if let Some(g) = &greater {
-            f.without(g);
-        }
-        let mut x = j.clone();
-        x.restrict(f);
-        x.prune(ee.as_ref(), &mut Changes::new());
+        f.filter_by(&[&slot_part(&greater, &own)], Keep::NotHeld);
+        let mut x = slot_part(j, &own);
+        x.filter_by(&[&**f], Keep::Held);
+        x.prune(ee, &mut Changes::raw());
         if x != own {
             ch.touch();
         }
@@ -297,32 +313,72 @@ fn prune_dot(recs: &mut Vec<(Eid, Entry)>, e: Option<&Stamp>, ch: &mut Changes) 
         } else {
             **f = x;
         }
-        match &mut greater {
-            None => greater = Some(own),
-            Some(g) => g.join_into(own, ee.as_ref(), &mut Changes::new()),
-        }
+        greater.join_into(own, ee, &mut Changes::raw());
     }
-    recs.retain(|(_, en)| en.holds());
 }
 
-/// Prunes every record of a map under `e` (§4.2, §5.6).
-fn prune_entries(m: &mut Map, e: Option<&Stamp>, ch: &mut Changes) {
+/// What union `j` holds at the positions of `f`, one of what it unites: O(`f`).
+fn slot_part(j: &Fragment, f: &Fragment) -> Fragment {
+    match (j, f) {
+        (_, Fragment::Slots(_)) => j.clone(),
+        (Fragment::Slots(s), _) => {
+            let slots = s.slots.get(&f.encoding()).map(|x| (f.encoding(), x.positions_at(f)));
+            Fragment::Slots(Slots { reg: s.reg.clone(), slots: slots.into_iter().collect() })
+        }
+        _ => j.positions_at(f),
+    }
+}
+
+/// Settles every map dot of `f`, a pruned union (`Changes::raw`).
+fn settle(f: &mut Fragment) {
+    match f {
+        Fragment::Register(_) | Fragment::Bag(_) | Fragment::Set(_) => {}
+        Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(Enum { payloads: m, .. }) => m.values_mut().for_each(settle),
+        Fragment::Slots(s) => s.slots.values_mut().for_each(settle),
+        Fragment::Seq(s) => {
+            if s.elems().values().any(|e| matches!(e.content, SeqContent::Frag(_))) {
+                for e in s.elems_mut().values_mut() {
+                    if let SeqContent::Frag(x) = &mut e.content {
+                        settle(x);
+                    }
+                }
+            }
+        }
+        Fragment::Map(m) => each_dot(m, &mut |recs| {
+            let r = recs.iter().fold(None, |m, (_, en)| max_opt(m, en.reset.clone()));
+            settle_dot(recs, true, r.as_ref(), &mut Changes::raw());
+            recs.retain(|(_, en)| en.holds());
+        }),
+    }
+}
+
+/// The records of one map dot, in `Eid` order.
+type Recs = Vec<(Eid, Entry)>;
+
+/// Calls `f` with the records of each dot of `m`, in turn.
+fn each_dot(m: &mut Map, f: &mut dyn FnMut(&mut Recs)) {
     let mut out = BTreeMap::new();
-    let mut run: Vec<(Eid, Entry)> = Vec::new();
+    let mut run = Recs::new();
     for (id, en) in std::mem::take(&mut m.entries) {
         if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
-            prune_dot(&mut run, e, ch);
+            f(&mut run);
             out.extend(run.drain(..));
         }
         run.push((id, en));
     }
-    prune_dot(&mut run, e, ch);
+    f(&mut run);
     out.extend(run);
     m.entries = out;
 }
 
-/// Joins records `d` into the map under `e`, a dot at a time (§5.6): per record its reset,
-/// content and creation; then the dot's records are pruned together.
+/// Prunes every record of a map under `e` (§4.2, §5.6).
+fn prune_entries(m: &mut Map, e: Option<&Stamp>, ch: &mut Changes) {
+    each_dot(m, &mut |recs| prune_dot(recs, e, ch));
+}
+
+/// Joins records `d` into the map under `e`, a dot at a time (§5.6): each record's reset, content and creation under the
+/// greatest reset of the dot, then the dot's records are settled together. What is there already is pruned only
+/// where that reset rises.
 fn join_entries(m: &mut Map, d: BTreeMap<Eid, Entry>, e: Option<&Stamp>, ch: &mut Changes) {
     let mut it = d.into_iter().peekable();
     while let Some((id, de)) = it.next() {
@@ -334,35 +390,37 @@ fn join_entries(m: &mut Map, d: BTreeMap<Eid, Entry>, e: Option<&Stamp>, ch: &mu
             incoming.extend(it.next());
         }
         let ids: Vec<Eid> = m.of_dot(&dot).map(|(x, _)| x.clone()).collect();
-        let mut recs: Vec<(Eid, Entry)> = ids.into_iter().filter_map(|x| m.entries.remove_entry(&x)).collect();
-        let mut new = Vec::new();
-        for (id, de) in incoming {
-            match recs.iter_mut().find(|(x, _)| *x == id) {
-                Some((_, se)) => {
-                    let raised = join_write(&mut se.reset, de.reset, ch);
-                    prune_write(&mut se.reset, e, ch);
-                    let ee = max_opt(e.cloned(), se.reset.clone());
-                    if raised {
-                        prune_opt(&mut se.frag, ee.as_ref(), ch);
-                        prune_write(&mut se.created, ee.as_ref(), ch);
-                    }
-                    join_opt(&mut se.frag, de.frag, ee.as_ref(), ch);
-                    let mut dc = de.created;
-                    prune_write(&mut dc, ee.as_ref(), ch);
-                    join_write(&mut se.created, dc, ch);
-                }
-                None => {
-                    new.push(id.clone());
-                    recs.push((id, de));
-                }
+        let mut recs: BTreeMap<Eid, Entry> = ids.into_iter().filter_map(|x| m.entries.remove_entry(&x)).collect();
+        let was = recs.values().fold(None, |m, en| max_opt(m, en.reset.clone()));
+        let r = incoming.iter().fold(was.clone(), |m, (_, en)| max_opt(m, en.reset.clone()));
+        let ee = max_opt(e.cloned(), r.clone());
+        let ee = ee.as_ref();
+        if r != was {
+            for en in recs.values_mut() {
+                prune_opt(&mut en.frag, ee, ch);
+                prune_write(&mut en.created, ee, ch);
             }
         }
-        recs.sort_by(|a, b| a.0.cmp(&b.0));
-        prune_dot(&mut recs, e, ch);
-        if recs.iter().any(|(x, _)| new.contains(x)) {
+        // contents of several records are settled as one
+        let holding: std::collections::BTreeSet<&Eid> = recs.iter().chain(incoming.iter().map(|(x, en)| (x, en))).filter(|(_, en)| en.frag.is_some()).map(|(x, _)| x).collect();
+        let several = holding.len() > 1;
+        let mut quick = Changes::raw();
+        for (id, de) in incoming {
+            let se = recs.entry(id).or_default();
+            join_write(&mut se.reset, de.reset, ch);
+            prune_write(&mut se.reset, e, ch);
+            join_opt(&mut se.frag, de.frag, ee, if several { &mut quick } else { &mut *ch });
+            join_write(&mut se.created, de.created, ch);
+            prune_write(&mut se.created, ee, ch);
+        }
+        if quick.is_changed() {
             ch.touch();
         }
-        for (id, en) in recs {
+        let mut recs: Recs = recs.into_iter().collect();
+        if !ch.raw {
+            settle_dot(&mut recs, several, ee, ch);
+        }
+        for (id, en) in recs.into_iter().filter(|(_, en)| en.holds()) {
             m.index_id(&id);
             m.entries.insert(id, en);
         }
@@ -769,6 +827,17 @@ impl Fragment {
         }
     }
 
+    /// Whether it reads anything: `read().is_some()`. Present, an enum without its case and a max or min with no live
+    /// contribution read absent all the same (§5.2, §5.4).
+    pub(crate) fn reads(&self) -> bool {
+        self.present()
+            && match self.chosen_slot() {
+                SlotRef::Frag(Fragment::Enum(e)) => e.case.is_some(),
+                SlotRef::Frag(Fragment::Bag(b)) => read_bag(b).is_some(),
+                _ => true,
+            }
+    }
+
     /// `inner_max(true).is_some()`, stopping at the first write.
     fn inner_any(&self) -> bool {
         let slot = |m: &SlotRef| m.present() || m.reset().is_some();
@@ -1025,7 +1094,13 @@ fn join_regs(a: Register, b: Register, ch: &mut Changes) -> Register {
 /// pruned.
 fn join_slots(a: Fragment, b: Fragment, e_parent: Option<&Stamp>, ch: &mut Changes) -> Fragment {
     #[cfg(debug_assertions)]
-    let whole = matches!(a, Fragment::Slots(_)).then(|| join_slots_whole(uncached(&a), b.clone(), e_parent, &mut Changes::new()));
+    let whole = (matches!(a, Fragment::Slots(_)) && !ch.raw && !CHECKING.get()).then(|| {
+        // the positions below are checked by the join itself: here too, each level would double the work
+        CHECKING.set(true);
+        let f = join_slots_whole(uncached(&a), b.clone(), e_parent, &mut Changes::new());
+        CHECKING.set(false);
+        f
+    });
     let Fragment::Slots(sa) = a else { return join_slots_whole(a, b, e_parent, ch) };
     let Some(e) = kept_reset(&sa, &b, e_parent) else { return join_slots_whole(Fragment::Slots(sa), b, e_parent, ch) };
     let f = join_slots_kept(sa, b, e.as_ref(), ch);
@@ -1034,6 +1109,12 @@ fn join_slots(a: Fragment, b: Fragment, e_parent: Option<&Stamp>, ch: &mut Chang
         debug_assert!(f == whole, "incremental slots join differs from a whole pass");
     }
     f
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// The whole pass of `join_slots`' check runs on this thread.
+    static CHECKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A copy of `f` without cached placements at any depth (a check that must never build one).

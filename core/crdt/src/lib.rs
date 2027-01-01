@@ -76,6 +76,8 @@ mod tests_stream;
 #[cfg(test)]
 mod tests_walk;
 #[cfg(test)]
+mod tests_undo;
+#[cfg(test)]
 mod tests_winners;
 
 pub use changes::Changes;

@@ -351,3 +351,25 @@ fn map_dot_prunes_across_pages() {
     }
     assert!(seen == 24 && straddled.iter().all(|&x| x > 0), "paged {seen}, straddled {straddled:?}");
 }
+
+/// §3.3, §5.6: a reset in any record of a map dot reaches what the dot's other records hold, in a page as in place.
+#[test]
+fn a_keyed_records_reset_reaches_a_page_of_another() {
+    use crate::fragment::{Eid, Elem, Entry, Map, RegWrite, Register, Set};
+    use crate::stamp::{Dot, Stamp};
+    let node = node(1);
+    let st = |t: u64, c: u64| Stamp::new(crate::testutil::ts(t << 16), node.clone(), c);
+    let elem = |k: u64| (Dot::new(node.clone(), k), Elem::of_frag(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: st(5, k), value: Value::Str(format!("element number {k} of the set")) }) })));
+    for (n, paged) in [(2, false), (40, true)] {
+        for reset_t in [6, 4] {
+            let (x, key) = (Dot::new(node.clone(), 100), |k: i64| Some(Value::Int(k)));
+            let set = Fragment::Set(Set::new(Default::default(), (1..=n).map(elem).collect()));
+            let entries = [(Eid::new(x.clone(), key(0)), Entry { reset: None, frag: Some(Box::new(set)), created: None }), (Eid::new(x, key(1)), Entry::tomb(&st(reset_t, 50)))].into();
+            let mut pages = Blobs::new(TINY);
+            let bytes = encode_snapshot(&snapshot(&Fragment::Map(Map::new(Default::default(), entries))), &snap_cx(), Some(&mut pages)).unwrap();
+            assert_eq!(!pages.pages.is_empty(), paged);
+            let read = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), Some(&mut pages)).is_ok();
+            assert_eq!(read, reset_t == 4, "{n} elements, reset at {reset_t}");
+        }
+    }
+}

@@ -151,7 +151,7 @@ impl SeqElem {
         !text || matches!(self.content, Content::Char(_)) || self.deleted.is_some()
     }
     /// Not live (§5.7 Live). Text: no char to show. List: no creation held, the creation at or below the element's
-    /// reset, or content that is not present.
+    /// reset, or content that reads absent.
     pub fn is_deleted(&self, text: bool) -> bool {
         if text {
             return self.char().is_none();
@@ -160,7 +160,7 @@ impl SeqElem {
         if self.deleted.as_ref().is_some_and(|(r, _)| *c <= *r) {
             return true;
         }
-        !matches!(&self.content, Content::Frag(f) if f.present())
+        !matches!(&self.content, Content::Frag(f) if f.read().is_some())
     }
     /// Whether the record holds a write, and so stays in the state (§4.2): one with none goes, and what anchors at its
     /// dot is placed at a virtual anchor (§6.1), as at a node that never held it.
