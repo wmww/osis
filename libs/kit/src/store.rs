@@ -675,14 +675,15 @@ impl Data {
     /// open. Clearing its aspects is no part of it: a thing goes with its last reference.
     pub fn delete(&self, t: Tid) -> Result<()> {
         let was = self.opened()? == Some(t);
-        self.commit(|w| {
-            for h in self.held_by(t)?.iter().copied() {
-                if self.db.role(h)? >= Some(osis::Role::Write) {
-                    unhold(w, h, t)?;
-                }
+        // each place by itself, as a commit is by one actor and they may take several; home last, which shows it meanwhile
+        let home = self.home()?;
+        let mut from = (*self.held_by(t)?).clone();
+        from.sort_by_key(|h| *h == home);
+        for h in from {
+            if self.may_write(h)? {
+                self.commit(|w| unhold(w, h, t))?;
             }
-            Ok(())
-        })?;
+        }
         if was { self.set_open(None) } else { Ok(()) }
     }
 }

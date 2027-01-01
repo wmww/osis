@@ -160,3 +160,22 @@ fn offers_tags_visibility_undo() {
     assert_eq!(d.name(n).unwrap(), "");
     assert!(d.edited(n).unwrap().starts_with("Edited "));
 }
+
+/// A thing in a tag of a realm the person is in is deleted from there too: each place is written by who may.
+#[test]
+fn a_thing_held_as_two_actors_is_deleted() {
+    let d = data();
+    let account = d.account().unwrap().unwrap();
+    let club = osis_account::Realm::make(osis(&d), account.realm(), "club").unwrap();
+    let n = d.create_note().unwrap();
+    d.commit(|w| {
+        let tag = w.create(club.actor(), None)?;
+        w.at(club.home(), osis::core::HOLDS).add(&osis::Strong(tag))?;
+        w.at(tag, osis::core::TAG).set(&osis::core::Tag { color: None })?;
+        w.at(tag, osis::core::HOLDS).add(&osis::Strong(n))
+    })
+    .unwrap();
+    assert_eq!(d.held_by(n).unwrap().len(), 2);
+    d.delete(n).unwrap();
+    assert!(d.held_by(n).unwrap().is_empty());
+}
