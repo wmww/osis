@@ -189,6 +189,16 @@ fn a_joined_chat_is_here_as_the_join_ends() {
     let at = serves.listen(&["quic://127.0.0.1:0".parse().unwrap()]).unwrap().remove(0).to_string();
     assert_eq!(me.ok(&["--dial", &at, "join", &link]).line(), c);
     me.ok(&["post", &c, "hello"]);
+    // one kept for others, which this node does not read, ends with the role: no more of it is to come here
+    let mut w = serves.write();
+    let kept = w.create(serves.author(), None).unwrap();
+    w.hold(serves.node_root(), kept).unwrap();
+    w.commit().unwrap();
+    // (who it is goes with a sync of all it holds)
+    assert_eq!(me.osis(&["--dial", &at, "--timeout", "30s", "sync"]).code, 0);
+    let reader = me.who("me").parse().unwrap();
+    serves.grant(kept, reader, osis::Role::Sync, Default::default()).unwrap();
+    assert_eq!(me.ok(&["--dial", &at, "join", &serves.locator(kept).unwrap().to_string()]).line(), kept.to_uri());
     drop(serves);
     std::fs::remove_dir_all(&d).unwrap();
 }

@@ -497,7 +497,8 @@ pub struct QuicConn {
 }
 
 /// Closes `ep` and waits until nothing of it is left: its tasks, which send each close, run on a runtime about to go.
-/// quinn ends each connection a few round trips after its close, whether or not its peer answers.
+/// quinn ends each connection three probe timeouts after its close, whether or not its peer answers. The peer's
+/// acknowledgements set how long that is: whoever waits bounds it.
 async fn end(ep: &quinn::Endpoint) {
     ep.close(0u32.into(), b"");
     ep.wait_idle().await;

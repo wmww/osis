@@ -522,6 +522,75 @@ fn each_due_key_is_dialed_before_any_is_twice() {
     assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [first[0].1.clone()]);
 }
 
+// spec/sync-opens.md §1 (Redial): with fewer slots than a key has addresses, all silent, each has its turn, however many a
+// writer made up before the true one; one withdrawn and given again while it is dialed is dialed once.
+#[test]
+fn many_addresses_of_a_key_take_turns() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    let many: Vec<Address> = (1..6).map(|n| Address { url: format!("peer://10.0.0.{n}:1"), ..addr(1) }).collect();
+    for x in [many.clone(), vec![], many.clone()] {
+        t.set(SID, x);
+        d.settle_peers(&mut t, T0);
+        d.dial(T0, 2);
+    }
+    let to: std::collections::BTreeSet<Address> = d.dialed_conns().into_iter().chain(d.dial(T0, MAX_PEERS).into_iter().map(|x| x.0)).filter_map(|c| d.dialed_to(c)).collect();
+    assert_eq!((to.len(), d.dialed_conns().len()), (5, 5));
+    let (mut d, mut dialed) = (Dials::default(), std::collections::BTreeSet::new());
+    t.set(SID, many.clone());
+    for n in 0..3 {
+        let now = Mono(T0.0 + n * DIAL_TIMEOUT_MS);
+        d.settle_peers(&mut t, now);
+        d.tick(now);
+        for (c, a) in d.dial(now, 2) {
+            d.ended(c, false, Mono(now.0 + DIAL_TIMEOUT_MS));
+            dialed.insert(a);
+        }
+    }
+    assert_eq!(dialed.len(), many.len());
+}
+
+// spec/sync-opens.md §1 (Redial): a key's further dials give way to a due key with none, its first never does, and one
+// that gave way is no failed address.
+#[test]
+fn a_keys_further_dials_give_way_to_another_key() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    t.set(SID, (1..4).map(|n| Address { url: format!("peer://10.0.0.{n}:1"), ..addr(1) }).collect());
+    d.settle_peers(&mut t, T0);
+    let all: Vec<ConnId> = d.dial(T0, 3).into_iter().map(|x| x.0).collect();
+    assert_eq!((all.len(), d.yields(T0, 3)), (3, vec![]), "nobody else is due");
+    d.configure(&(2..6).map(|n| (None, addr(n))).collect::<Vec<_>>(), T0);
+    assert_eq!(d.yields(T0, 3), [all[2], all[1]], "not its first");
+    let keys: Vec<[u8; 32]> = d.dial(T0, 3).into_iter().map(|x| x.1.key).collect();
+    assert_eq!(keys, [addr(2).key, addr(3).key]);
+    assert_eq!(d.yields(T0, 3), [], "each key has one");
+    assert_eq!(d.dial(T0, MAX_PEERS).len(), 4, "the other keys and the two addresses that gave way");
+}
+
+// spec/sync-opens.md §1 (Redial): two dials of a key come up together: the second, ended as the first came, is closed and
+// no session of this node's.
+#[test]
+fn a_dial_that_comes_up_as_it_ends_is_closed() {
+    use osis_sync::Out;
+    let mut a = real_node(1, [1; 32]);
+    let mut b = real_node(2, [2; 32]);
+    let root = b.engine().root();
+    let urls = vec!["peer://10.0.0.1:1".to_string(), "peer://10.0.0.2:1".to_string()];
+    let peers = vec![DialHint { name: b.engine().name_on(&root).unwrap(), dialable: [2; 32], urls }];
+    let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).unwrap());
+    let me = a.engine().root();
+    assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);
+    let dials: Vec<ConnId> = a.handle(Input::Wrote).into_iter().filter_map(|o| if let Out::Dial(c, _) = o { Some(c) } else { None }).collect();
+    assert_eq!(dials.len(), 2);
+    let key = osis_sync::NodeKey([2; 32]);
+    let mut up = |conn| a.handle(Input::Up { conn, peer: key, rank: 0, dialed: true, listener: key });
+    let closes = |out: &[Out]| out.iter().filter_map(|o| if let Out::Close(c) = o { Some(*c) } else { None }).collect::<Vec<_>>();
+    assert_eq!(closes(&up(dials[0])), [dials[1]]);
+    let late = up(dials[1]);
+    assert_eq!(closes(&late), [dials[1]]);
+    assert!(!late.iter().any(|o| matches!(o, Out::Send(..))), "no session");
+    assert_eq!(a.connections(), 1);
+}
+
 // spec/sync-opens.md §1 (where to dial: addresses are priorities): a waiting candidate's best
 // reason withdrawn, it waits at the priority of the reasons left.
 #[test]
@@ -1090,6 +1159,48 @@ fn a_node_that_goes_tells_its_peers() {
     }
     goes(osis_transport::Quic::new, "quic://127.0.0.1:0");
     goes(|| osis_transport::P2p::new(osis_transport::QuicUdp::new()), "peer://127.0.0.1:0");
+}
+
+/// A transport whose listeners never end what they close, as one with a peer that holds its connection's end up.
+struct Stuck;
+
+impl osis_transport::Transport for Stuck {
+    type Conn = <osis_transport::Quic as osis_transport::Transport>::Conn;
+    type Listener = Stuck;
+    async fn dial(&self, _: &Address) -> Result<Self::Conn, osis_transport::Error> {
+        Err(osis_transport::Error::Closed)
+    }
+    async fn listen(&self, _: osis_transport::ListenConfig) -> Result<Stuck, osis_transport::Error> {
+        Ok(Stuck)
+    }
+}
+
+impl osis_transport::Listener for Stuck {
+    type Conn = <Stuck as osis_transport::Transport>::Conn;
+    async fn accept(&mut self) -> Result<Self::Conn, osis_transport::Error> {
+        std::future::pending().await
+    }
+    fn address(&self) -> Address {
+        addr(1)
+    }
+    async fn relisten(&mut self, _: &osis_transport::ListenConfig) -> Result<bool, osis_transport::Error> {
+        Ok(false)
+    }
+    fn close(&self) {}
+    async fn shutdown(&self) {
+        std::future::pending().await
+    }
+}
+
+// notes/sync-driver.md (Links): no peer holds up a node that closes.
+#[test]
+fn a_close_waits_on_no_peer_for_ever() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let mut links = osis_sync::TransportLinks::new(Arc::new(Stuck), Arc::new(osis_base::SystemClock));
+        links.listen(osis_sync::Listening::Urls, &[String::new()], &osis_transport::StaticSecret::from_bytes([1; 32])).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(60), links.shutdown()).await.expect("it ends");
+    });
 }
 
 // spec/sync-transport.md §1 (address), §2 (QUIC v1): a configured address is dialed through the

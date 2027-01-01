@@ -1198,13 +1198,6 @@ impl World {
         self.net.links.iter().filter(|((m, _), _)| *m == i).map(|((_, c), (t, _))| (*c, *t)).collect()
     }
 
-    /// Tests of the harness only: carries out `out` as node `i`'s outputs.
-    pub fn apply_as(&mut self, i: usize, out: Vec<Out>) {
-        let boot = self.node(i).clock.boot();
-        let store = &self.nodes[i].store;
-        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
-    }
-
     /// Steps node `i` with `input` from a scripted peer outside the network (a hostile probe):
     /// its outputs are returned, none carried out.
     pub fn probe(&mut self, i: usize, input: Input) -> Vec<Out> {

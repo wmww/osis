@@ -288,6 +288,9 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         Cmd::Join { link } => {
             // the role comes before the chat: it can be read and posted on once its settings are here
             let t = redeem(ctx, &link, None)?;
+            if db.role_on(t)? < Some(osis::Role::Read) {
+                return Ok(());
+            }
             let here = until(ctx, |mut f| db.at(t, SETTINGS).on_change(move |_, _| f()), || Ok(db.at(t, SETTINGS).get()?.is_some()))?;
             if here { Ok(()) } else { Err(osis::Error::Network("joined, but the chat has not come yet: it comes as this node syncs".into()).into()) }
         }

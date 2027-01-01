@@ -524,6 +524,8 @@ impl Node {
 
     fn step(&mut self, input: Input, out: &mut Vec<Out>) -> Result<()> {
         match input {
+            // a dial this node ended as it came up
+            Input::Up { conn, dialed: true, .. } if self.driver.dials.dialed_to(conn).is_none() && !self.driver.clients.contains(&conn) => out.push(Out::Close(conn)),
             Input::Up { conn, peer, rank, dialed, listener } => {
                 let how = match (dialed, self.driver.dials.dialed_to(conn)) {
                     (true, Some(to)) => format!("dialed {}", osis_blob::address_to_text(&to)),
@@ -603,6 +605,10 @@ impl Node {
             d.dials.changed(now, redeemed);
         }
         d.dials.tick(now);
+        for conn in d.dials.yields(now, self.cfg.max_peers) {
+            d.sessions.remove(conn);
+            out.push(Out::Close(conn));
+        }
         for (conn, to) in d.dials.dial(now, self.cfg.max_peers) {
             d.sessions.dialing(conn);
             out.push(Out::Dial(conn, to));

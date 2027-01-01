@@ -9,7 +9,6 @@ use crate::harness::{Seen, World, bare_pair};
 use osis_base::{Ak, Tid, Value};
 use osis_engine::Mutation;
 use osis_sync::session::STALL_TIMEOUT_MS;
-use osis_sync::{ConnId, Out};
 use osis_sync::types::{Scope, Waiting};
 
 /// Node `i` writes a value of thing `t`.
@@ -118,7 +117,7 @@ fn silent_peers_close_at_the_tick() {
         }
         w.trace = true;
         let to = w.address(1);
-        w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
+        w.configure(0, |c| c.dial = vec![(Some([9; 32]), to)]);
         let closed = |w: &World| w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 1, .. }));
         w.advance(STALL_TIMEOUT_MS - 1);
         assert!(!closed(&w), "deaf {deaf}: kept until the bound");

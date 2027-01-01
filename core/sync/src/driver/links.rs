@@ -23,6 +23,12 @@ use tokio::task::JoinHandle;
 /// no session holds its connection until the transport's idle timeout).
 const LINGER: Duration = Duration::from_millis(STALL_TIMEOUT_MS);
 
+/// How long a node that closes waits for its peers to be told. The closes are sent at once; what takes longer is the
+/// transport keeping each connection for three of its round trips, which a peer can stretch to minutes by how it
+/// acknowledges. Minor consequence: at 0 peers are not told and count this node connected until the idle timeout; at
+/// infinity a hostile peer holds up the close.
+pub const TELL_MS: u64 = 1_000;
+
 /// What the transport's tasks report.
 enum Event {
     Dialed(ConnId, Result<Link, Error>, [u8; 32]),
@@ -175,15 +181,24 @@ impl<T: Transport> TransportLinks<T> {
         out
     }
 
-    /// Ends every connection and listener, resolving once each peer was told: dropping it alone tells them only while the
-    /// runtime goes on, and a peer not told counts this node connected until the transport's idle timeout.
-    pub async fn shutdown(mut self) {
+    /// Ends every connection and listener, resolving once each peer was told, or after `TELL_MS`: dropping it alone tells
+    /// them only while the runtime goes on, and a peer not told counts this node connected until the transport's idle
+    /// timeout.
+    pub async fn shutdown(self) {
+        let _ = tokio::time::timeout(Duration::from_millis(TELL_MS), self.tell()).await;
+    }
+
+    async fn tell(mut self) {
         let mut live = std::mem::take(&mut self.live);
         live.values().for_each(|l| l.cut.start());
+        let mut ls = Vec::new();
         for set in self.listeners.keys().copied().collect::<Vec<_>>() {
-            for l in self.take_listeners(set).await {
-                osis_transport::Listener::shutdown(&l).await;
-            }
+            ls.extend(self.take_listeners(set).await);
+        }
+        // all told before any is waited for: one slow to end keeps no other from being told
+        ls.iter().for_each(osis_transport::Listener::close);
+        for l in &ls {
+            osis_transport::Listener::shutdown(l).await;
         }
         for l in live.values_mut() {
             l.cut.ended().await;

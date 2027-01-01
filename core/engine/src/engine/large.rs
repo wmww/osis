@@ -550,7 +550,7 @@ impl Engine {
         let now = self.core.now().0;
         let mut m = super::Mutation::new();
         m.fresh.clone_from(&held);
-        let mut waits = false;
+        let mut waits = BTreeSet::new();
         for (tid, ak) in cands {
             if is_role_aspect(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
@@ -565,7 +565,9 @@ impl Engine {
             use crate::engine::write::{MayWrite, may_write_held};
             let may = self.read(|tx| Ok(if pending_on(tx, &k.0, &k.1)? { MayWrite::Later } else { may_write_held(tx.core, &k.0) }))?;
             if may != MayWrite::Yes {
-                waits |= may == MayWrite::Later;
+                if may == MayWrite::Later {
+                    waits.insert(tid);
+                }
                 continue;
             }
             // one field failing (a blob not held, a value too large) leaves the others
@@ -577,8 +579,9 @@ impl Engine {
             };
             m.aspects.insert((tid, ak), e);
         }
-        if waits {
-            self.core.own_owed.relinks.insert((lost.clone(), things.clone()));
+        // (looked at again at each input's end: among those that wait alone)
+        if !waits.is_empty() {
+            self.core.own_owed.relinks.insert((lost.clone(), waits));
         }
         if m.aspects.is_empty() {
             return Ok(None);
