@@ -771,8 +771,8 @@ fn every_name_of_a_key_is_looked_for_at_each_of_its_addresses() {
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody is looked for again");
 }
 
-// spec/sync-opens.md §1 (where to dial): a name that comes while its key is dialed is looked for on that connection, and
-// one that comes after at once as it ends.
+// spec/sync-opens.md §1 (where to dial), §2 (Exchange 1): a connection looks for one name of its key, and another, whenever it
+// came, is looked for at once as that ends.
 #[test]
 fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
     let quic = Address { url: "quic://10.0.0.2:4040".into(), key: addr(1).key };
@@ -789,7 +789,7 @@ fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
         if late {
             redeem(&mut d);
         }
-        assert_eq!(d.seeks(c).contains(&[2; 32]), !late);
+        assert_eq!(d.seeks(c), [[1; 32]], "late: {late}");
         d.found(c, [1; 32], None, T0);
         d.ended(c, true, T0);
         let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
@@ -810,7 +810,7 @@ fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
     d.hint(&[DialHint { name: link, dialable: at.key, urls: vec![at.url.clone()] }], T0);
     d.changed(T0, true);
     d.up(c, T0);
-    assert_eq!(d.seeks(c), [known, link]);
+    assert_eq!(d.seeks(c), [known]);
     d.found(c, known, None, T0);
     let (other, _) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(other, T0);

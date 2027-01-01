@@ -4,7 +4,7 @@
 //! A **candidate** is a transport key: an address says where a key is, whoever gives it, and who is behind the key is
 //! proved as it is dialed. It has reasons (`Why`), each with the address and the name it gives: the dial peers of a unit
 //! this node syncs (`Engine::dial_peers`), redeem's hints (`Redemptions::dial_hints`), configured addresses, and
-//! discovery, which gives no name. A dial looks for every name of its key that is due (`Target`); of a key with none, for
+//! discovery, which gives no name. A dial looks for one name of its key that is due (`Target`); of a key with none, for
 //! every name known. Reasons are priorities, never a filter on what opens: they order the dials, nothing else.
 //!
 //! Two waits, and a candidate is due once an address and a name of it are:
@@ -15,8 +15,8 @@
 //!   (`yields`).
 //! - A **name** is looked for while somebody of this node's is to be shown there (`Opens::lacks`, `cover`), by whichever
 //!   key, and each is shown there again only `REDIAL_MS` after the dial that last did: so whoever comes to be shown goes
-//!   at once, as one that joined by a link does once the link's actor is done. A name looked for in vain waits as long;
-//!   one passed over for another found there does not. One whose connection closed sharing nothing (keep or close), or
+//!   at once, as one that joined by a link does once the link's actor is done. A name looked for in vain waits as long.
+//!   One whose connection closed sharing nothing (keep or close), or
 //!   that was not there, is **quiet**: due only after a change this node knows of that could make a peer share something
 //!   (`Opens::changed_end` moved, or a link or locator followed anew: `Redemptions::follows`), and no sooner.
 //!
@@ -34,7 +34,6 @@ use osis_base::memo::Effects;
 use osis_base::{ActorId, Mono};
 use osis_engine::Engine;
 use osis_blob::{Address, DialHint};
-use osis_proto::limits::MAX_SEEK_TAGS;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -190,7 +189,7 @@ struct Dialed {
     to: Address,
     at: Mono,
     /// What it looks for, once up.
-    seeks: Vec<Option<Name>>,
+    seeks: Option<Option<Name>>,
     found: Option<Name>,
     /// A redemption began while it was being dialed: its failing does not hold the address back.
     again: bool,
@@ -528,31 +527,23 @@ impl Dials {
     /// The names `conn`, dialed by this node, looks for.
     pub fn seeks(&self, conn: ConnId) -> Vec<Name> {
         match self.conns.get(&conn) {
-            Some(d) if d.seeks == [None] => self.names.keys().copied().collect(),
-            Some(d) => d.seeks.iter().copied().flatten().collect(),
-            None => Vec::new(),
+            Some(Dialed { seeks: Some(None), .. }) => self.names.keys().copied().collect(),
+            d => d.and_then(|d| d.seeks?).into_iter().collect(),
         }
     }
 
-    /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, once one was. The other
-    /// names it looked for were passed over: its candidate is free for them from here, whoever is shown on `conn` and when.
+    /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, once one was. Its
+    /// candidate is free for its other names from here, whoever is shown on `conn` and when.
     pub fn found(&mut self, conn: ConnId, name: Name, shown: Option<ActorId>, now: Mono) {
         let Some(d) = self.conns.get_mut(&conn) else { return };
         d.found = Some(name);
         let (key, at) = (d.key, d.at);
         let Some(c) = self.cands.get_mut(&key) else { return };
-        if d.seeks == [None] {
+        if d.seeks.replace(Some(name)) == Some(None) {
             let t = Target { given: 0, tried: Some(at), quiet: false, met: None };
             c.targets.entry(Some(name)).or_insert(t);
             self.found_at.entry(name).or_default().insert(key);
-        } else {
-            for n in d.seeks.iter().filter(|n| **n != Some(name)) {
-                if let Some(t) = c.targets.get_mut(n) {
-                    t.tried = None;
-                }
-            }
         }
-        d.seeks = vec![Some(name)];
         if let Some(t) = c.targets.get_mut(&Some(name)) {
             t.met = shown.is_none().then_some(conn);
             if shown.is_some() {
@@ -621,7 +612,7 @@ impl Dials {
             if let Some(a) = c.addrs.get_mut(&to) {
                 a.last = Some(now);
             }
-            self.conns.insert(conn, Dialed { key, to: to.clone(), at: now, seeks: Vec::new(), found: None, again: false });
+            self.conns.insert(conn, Dialed { key, to: to.clone(), at: now, seeks: None, found: None, again: false });
             self.in_flight.insert(conn);
             self.work.touched += 1;
             self.work.dials += 1;
@@ -641,22 +632,19 @@ impl Dials {
         max_peers.saturating_sub(keys.len() + self.in_flight.len())
     }
 
-    /// A connection this node dialed is up: it looks for each name of its key that is due by now, those that came
-    /// meanwhile too. The other dials of the key, which are to end: this one serves, and they are forgotten here.
+    /// A connection this node dialed is up: of the names of its key that are due by now, those that came meanwhile too, it looks
+    /// for the one due the longest. The other dials of the key, which are to end: this one serves, and they are forgotten here.
     pub fn up(&mut self, conn: ConnId, now: Mono) -> Vec<ConnId> {
         self.in_flight.remove(&conn);
         let Some(key) = self.conns.get(&conn).map(|d| d.key) else { return Vec::new() };
-        let mut seeks: Vec<(Mono, Option<Name>)> = self.looked_for(&key).filter(|x| x.1 <= now).map(|(n, at)| (at, n)).collect();
-        // the listener answers to the first it knows: whom it was asked for the longest ago
-        seeks.sort();
-        seeks.truncate(MAX_SEEK_TAGS);
+        // Invariant (security): one alone, as the listener tells its own among those sought: that whoever is then shown knows two
+        // would say that it is another of this node's too
+        let seeks = self.looked_for(&key).filter(|x| x.1 <= now).map(|(n, at)| (at, n)).min().map(|x| x.1);
         let Some(d) = self.conns.get_mut(&conn) else { return Vec::new() };
-        d.seeks = seeks.into_iter().map(|x| x.1).collect();
+        d.seeks = seeks;
         let Some(c) = self.cands.get_mut(&key) else { return Vec::new() };
-        for n in &d.seeks {
-            if let Some(t) = c.targets.get_mut(n) {
-                t.tried = Some(d.at);
-            }
+        if let Some(t) = d.seeks.and_then(|n| c.targets.get_mut(&n)) {
+            t.tried = Some(d.at);
         }
         c.up = Some(conn);
         if let Some(a) = c.addrs.get_mut(&d.to) {
@@ -690,12 +678,10 @@ impl Dials {
         if let Some(t) = c.targets.get_mut(&d.found) {
             t.met.take_if(|x| *x == conn);
         }
-        if quiet {
-            for n in d.seeks {
-                // a name found where all were looked for, and not there now: all are again
-                let unfound = d.found.is_none() && self.cands.get(&d.key).and_then(|c| c.targets.get(&n)).is_some_and(|t| n.is_some() && t.given == 0);
-                if unfound { self.untarget(d.key, n, now) } else { self.hush(d.key, n) }
-            }
+        if let Some(n) = d.seeks.filter(|_| quiet) {
+            // a name found where all were looked for, and not there now: all are again
+            let unfound = d.found.is_none() && self.cands.get(&d.key).and_then(|c| c.targets.get(&n)).is_some_and(|t| n.is_some() && t.given == 0);
+            if unfound { self.untarget(d.key, n, now) } else { self.hush(d.key, n) }
         }
         self.settled(d.key, now);
     }
