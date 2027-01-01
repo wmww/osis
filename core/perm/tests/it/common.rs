@@ -15,8 +15,9 @@ pub fn act(a: m::Tid) -> ActorId {
     if a == m::PUBLIC {
         return ActorId::PUBLIC;
     }
-    let mut b = [0; 32];
-    b[..4].copy_from_slice(&a.to_be_bytes());
+    // (above the public's: writes of one ms are ordered by these, and the model has the public first)
+    let mut b = [0xff; 32];
+    b[4..8].copy_from_slice(&a.to_be_bytes());
     ActorId::from_bytes(b)
 }
 

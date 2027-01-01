@@ -208,6 +208,12 @@ fn what_gives_takes_nothing() {
     assert!(gave > 100 && stood > 1000, "{gave} {stood}");
 }
 
+// spec/validity.md §1.2: writes of one ms go by their authors' IDs, so the model's actors must sort as osis-perm's do, the public among them.
+#[test]
+fn actors_sort_as_the_models_do() {
+    assert!((m::PUBLIC..9).is_sorted_by(|a, b| common::act(*a) < common::act(*b)));
+}
+
 // spec/validity.md §1, §5; spec/actors.md §3 to §5
 #[test]
 fn kept_as_the_model_reads_it() {
