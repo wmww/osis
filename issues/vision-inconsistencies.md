@@ -6,7 +6,7 @@
 An entry that needs a decision has its own issue. vision/forks.md is being rewritten, so what the project does about forks (spec/validity.md §5) is compared with nothing now.
 
 **Not built yet, vision is ahead**
-- **Path keys** and several authors in one commit (crypto.md, abstract-model.md, Commit): issues/path-keys.md, issues/multi-actor-commits.md.
+- **Path keys** and several authors in one commit (crypto.md, abstract-model.md, Commit): issues/path-keys.md, issues/multi-actor-commits.md. Where the design would differ from vision: notes/studies/path-keys.md, Against vision/crypto.md.
 - **Deputize** has three levels, the spec one flag, may-grant (issues/deputize.md).
 - **Purge**: issues/purge-history-expiry.md.
 - **Removing an owned actor** (abstract-model.md, Owned actor): vision lets an admin do so at any time. Built, an actor ends only as its thing is destroyed or expires (spec/actors.md §9), and the API has no call for it.
