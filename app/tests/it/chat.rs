@@ -2,7 +2,7 @@
 //! replies and the sender's name. Redeeming a new chat's link needs a peer: checked by hand; a link
 //! to something already held does not.
 use osis::internals::Internals as _;
-use osis::{LinkOpts, Osis, Role, Tid};
+use osis::{CommitId, LinkOpts, Osis, Role, Tid};
 use osis::internals::ManualClock;
 use osis_app::facets::log as chat;
 use std::sync::Arc;
@@ -15,6 +15,11 @@ fn set_name(db: &Osis, name: &str) -> osis::Result<()> {
     w.at(p, osis::core::NAME).set(&name.to_string())?;
     w.commit()?;
     Ok(())
+}
+
+/// What the app sends, over a node with no window.
+fn send(db: &Osis, c: Tid, subject: &str, text: &str, reply_to: Option<CommitId>) -> osis::Result<CommitId> {
+    chat::send(&osis_kit::store::Data::new(db.clone(), osis_kit::store::Registry::kit()), c, subject, text, reply_to)
 }
 
 fn fire(db: &Osis, c: osis::Tid, m: osis_chat::schema::Message) {
@@ -43,7 +48,7 @@ fn two_people_chat() {
     let (clock, a, b, c) = shared(&osis_chat::Options { name: "channel".into(), ..Default::default() });
     set_name(&a, "Alice").unwrap();
     assert_eq!(chat::my_name(&a).unwrap().as_deref(), Some("Alice"));
-    let first = chat::send(&a, c, "Hello", "first post", None).unwrap();
+    let first = send(&a, c, "Hello", "first post", None).unwrap();
     clock.advance(1000);
     sync(&a, &b);
 
@@ -55,8 +60,8 @@ fn two_people_chat() {
 
     // Bob answers without a subject; the reply names Alice's message
     set_name(&b, "Bob").unwrap();
-    chat::send(&b, c, "", "hi back", Some(first)).unwrap();
-    assert!(chat::send(&b, c, " ", "  ", None).is_err());
+    send(&b, c, "", "hi back", Some(first)).unwrap();
+    assert!(send(&b, c, " ", "  ", None).is_err());
     clock.advance(1000);
     sync(&a, &b);
     let got = chat::recent(&a, c, 20).unwrap();
@@ -75,8 +80,8 @@ fn edited_deleted_and_nameless() {
     let (clock, a, b, c) = shared(&osis_chat::Options::default());
     assert_eq!(chat::name(&a, c).unwrap(), "Chat");
     set_name(&a, "Alice").unwrap();
-    let first = chat::send(&a, c, "", "typo", None).unwrap();
-    let doomed = chat::send(&a, c, "", "oops", None).unwrap();
+    let first = send(&a, c, "", "typo", None).unwrap();
+    let doomed = send(&a, c, "", "oops", None).unwrap();
     clock.advance(1000);
     sync(&a, &b);
     fire(&b, c, osis_chat::schema::Message { text: "anon".into(), name: None, reply_to: None });
@@ -108,7 +113,7 @@ fn reading_the_name_writes_nothing() {
     let before = a.engine(|e| e.commit_ids().len());
     chat::my_name(&a).unwrap();
     assert_eq!(a.engine(|e| e.commit_ids().len()), before);
-    chat::send(&a, c, "", "hi", None).unwrap();
+    send(&a, c, "", "hi", None).unwrap();
     assert_eq!(chat::recent(&a, c, 20).unwrap()[0].text, "hi");
     set_name(&a, "Alice").unwrap();
     assert_eq!(chat::my_name(&a).unwrap().as_deref(), Some("Alice"));
@@ -146,13 +151,13 @@ fn quotes_read_flat_in_history() {
         let clock = clock();
         let a = node(0, &clock);
         let c = osis_chat::create(&a, &osis_chat::Options::default(), crate::common::account(&a).unwrap(), crate::common::home(&a).unwrap()).unwrap();
-        let first = chat::send(&a, c, "", "typo", None).unwrap();
+        let first = send(&a, c, "", "typo", None).unwrap();
         for i in 0..n {
             clock.advance(1);
             if i % 10 == 0 {
                 osis_chat::edit(&a, c, first, &format!("fixed {i}")).unwrap();
             }
-            chat::send(&a, c, "", &format!("m{i}"), Some(first)).unwrap();
+            send(&a, c, "", &format!("m{i}"), Some(first)).unwrap();
         }
         osis_chat::edit(&a, c, first, "fixed").unwrap();
         costs::take();

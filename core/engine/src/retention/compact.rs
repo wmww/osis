@@ -570,8 +570,7 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
         return false;
     }
     let written = tx.core.ix.commits.get(c).map_or(Ts::ZERO, |m| m.view.ts);
-    let live = if tx.core.ix.on_replace.contains(k, &(written, *c)) { 0 } else { super::history::of(tx.core, &k.0, &k.1).leaves(written, None) };
-    live > tx.now().0
+    super::history::of(tx.core, &k.0, &k.1).leaves(written, None) > tx.now().0
 }
 
 /// Acts on every aspect whose trigger verdict moved since acted on (`act`). A memory transaction

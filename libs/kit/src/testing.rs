@@ -71,9 +71,19 @@ impl Surface for Screen {
     }
 }
 
+/// The node itself, for what a test or a view's `sample` sets up beside the user: a role given, a chat made.
+pub fn osis(d: &Data) -> &::osis::Osis {
+    d.osis()
+}
+
+/// What its user did, for a text session of its own.
+pub fn undo(d: &Data) -> &osis_undo::Undo {
+    &d.undo
+}
+
 /// The root context of `w` once it heard of everything written (`Cx::new`).
 pub fn cx(d: &Data, w: &WindowState, dark: bool) -> Cx {
-    let _ = d.db.settle();
+    let _ = osis(d).settle();
     Cx::new(d, w, dark)
 }
 

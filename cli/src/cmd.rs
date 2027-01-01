@@ -433,11 +433,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Watch { t, ak, path, count } => watch(ctx, &t, ak.as_deref(), path.as_deref(), count),
         Cmd::History { t, ak, aspect, commit, list } => {
-            let of = match (commit, t, ak) {
-                (Some(c), ..) => Scope::Commit(parse_id(&c)?),
-                (None, Some(t), None) => Scope::Thing(ctx.tid(&t)?),
-                (None, Some(t), Some(ak)) => Scope::Aspects(vec![(ctx.tid(&t)?, parse_ak(&ak, "AK")?)]),
-                _ => Scope::Aspects(aspect.chunks(2).map(|p| Ok((ctx.tid(&p[0])?, parse_ak(&p[1], "AK")?))).collect::<anyhow::Result<_>>()?),
+            let of = match commit {
+                Some(c) => Scope::Commit(parse_id(&c)?),
+                None => scope(ctx, t.as_deref(), ak.as_deref(), &aspect)?,
             };
             history(ctx, of, &list)
         }
@@ -450,8 +448,8 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             emit_commit(ctx, done)
         }
         Cmd::Destroy { t } => Ok(db.destroy(ctx.tid(&t)?)?),
-        Cmd::Undo { t, ak } => undo(ctx, &t, ak, false),
-        Cmd::Redo { t, ak } => undo(ctx, &t, ak, true),
+        Cmd::Undo { on } => undo(ctx, &on, false),
+        Cmd::Redo { on } => undo(ctx, &on, true),
         Cmd::Revert { id } => {
             let mut w = db.write();
             w.revert(parse_id(&id)?)?;
@@ -1032,10 +1030,47 @@ fn history(ctx: &mut Ctx<'_>, of: Scope, l: &ListArgs) -> anyhow::Result<()> {
         _ if l.oldest => Start::Oldest,
         _ => Start::Newest,
     };
-    let page = db.history(&of, from, l.max)?;
-    let lines: Vec<String> = page.items.iter().map(|c| commit_line(ctx, c)).collect();
-    let commits = J::Arr(page.items.iter().map(commit_j).collect());
-    ctx.emit(&lines, J::obj([("commits", commits), ("more", J::Bool(page.more))]))
+    let authors: Vec<osis::ActorId> = l.author.iter().map(|a| ctx.actor(a)).collect::<anyhow::Result<_>>()?;
+    let kinds: Vec<&str> = l.kind.iter().map(|k| parse_in(&KINDS.map(|k| (k, k)), "kind", k)).collect::<anyhow::Result<_>>()?;
+    let wanted = |c: &osis::Commit| (authors.is_empty() || authors.contains(&c.author)) && (kinds.is_empty() || kinds.contains(&kind(c))) && l.in_effect.is_none_or(|e| e == c.in_effect);
+    // one past what was asked for says whether there is more
+    let (older, mut from, mut found) = (matches!(from, Start::Newest | Start::Before(_)), from, Vec::new());
+    while found.len() <= l.max {
+        let page = db.history(&of, from, l.max.saturating_add(1))?;
+        let Some(last) = page.items.last() else { break };
+        from = if older { Start::Before(last.place) } else { Start::After(last.place) };
+        found.extend(page.items.into_iter().filter(wanted));
+        if !page.more {
+            break;
+        }
+    }
+    let more = found.len() > l.max;
+    found.truncate(l.max);
+    let lines: Vec<String> = found.iter().map(|c| commit_line(ctx, c)).collect();
+    let commits = J::Arr(found.iter().map(commit_j).collect());
+    ctx.emit(&lines, J::obj([("commits", commits), ("more", J::Bool(more))]))
+}
+
+/// What `history --kind` tells apart.
+const KINDS: [&str; 3] = ["content", "revert", "role"];
+
+fn kind(c: &osis::Commit) -> &'static str {
+    if c.reverts.is_some() {
+        "revert"
+    } else if c.parts().all(|(_, ak, _)| *ak == osis::core::GRANTS.name()) {
+        "role"
+    } else {
+        "content"
+    }
+}
+
+/// A thing, one aspect of it, or several.
+fn scope(ctx: &Ctx<'_>, t: Option<&str>, ak: Option<&str>, aspect: &[String]) -> anyhow::Result<Scope> {
+    Ok(match (t, ak) {
+        (Some(t), None) => Scope::Thing(ctx.tid(t)?),
+        (Some(t), Some(ak)) => Scope::Aspects(vec![(ctx.tid(t)?, parse_ak(ak, "AK")?)]),
+        _ => Scope::Aspects(aspect.chunks(2).map(|p| Ok((ctx.tid(&p[0])?, parse_ak(&p[1], "AK")?))).collect::<anyhow::Result<_>>()?),
+    })
 }
 
 fn body_text(b: &osis::Body<Value>) -> String {
@@ -1081,15 +1116,19 @@ fn commit_j(c: &osis::Commit) -> J {
     ])
 }
 
-fn undo(ctx: &mut Ctx<'_>, t: &str, ak: Option<String>, redo: bool) -> anyhow::Result<()> {
-    let t = ctx.tid(t)?;
-    let on = match ak {
-        Some(ak) => osis_undo::On::Aspect(t, parse_ak(&ak, "AK")?),
-        None => osis_undo::On::Thing(t),
-    };
+fn undo(ctx: &mut Ctx<'_>, on: &crate::args::UndoOn, redo: bool) -> anyhow::Result<()> {
+    let of = scope(ctx, on.t.as_deref(), on.ak.as_deref(), &on.aspect)?;
     // (of a process that only now began, nothing is remembered)
     let u = osis_undo::Undo::default();
-    match if redo { u.redo(&ctx.db, &on)? } else { u.undo(&ctx.db, &on)? } {
+    if on.next {
+        let c = match u.next(&ctx.db, &ctx.db, &of, redo)? {
+            Some(c) => ctx.db.history(&Scope::Commit(c), Start::Oldest, 1)?.items,
+            None => Vec::new(),
+        };
+        let lines: Vec<String> = c.iter().map(|c| commit_line(ctx, c)).collect();
+        return ctx.emit(&lines, J::Arr(c.iter().map(commit_j).collect()));
+    }
+    match if redo { u.redo(&ctx.db, &of)? } else { u.undo(&ctx.db, &of)? } {
         Some(c) => emit_commit(ctx, Some(c)),
         None => Err(exit(3, if redo { "nothing to redo" } else { "nothing to undo" })),
     }

@@ -428,12 +428,21 @@ fn commits_undo_redo_plan_cli_4() {
     assert_eq!(h.lines().count(), 3, "{h}");
     assert_eq!(h.lines().filter(|l| l.contains(" in-effect ")).count(), 3, "{h}");
     assert_eq!(s.code(&["redo", &t]), 3, "nothing undone");
+    assert_eq!(s.ok(&["redo", &t, "--next"]).out, "");
+    let next = s.ok(&["undo", &t, "--next"]).out;
+    assert_eq!(s.ok(&["history", &t]).out, h, "--next only says");
     let undo = s.ok(&["undo", &t]).line().to_string();
+    // what a listing is filtered by
+    assert_eq!(s.ok(&["history", &t, "--in-effect", "false"]).out.split(' ').next(), next.split(' ').next(), "undo took what --next said");
+    assert!(s.ok(&["history", &t, "--kind", "revert"]).line().contains("reverts="));
+    assert_eq!(s.ok(&["history", &t, "--kind", "content", "--max", "1", "--oldest"]).out.lines().count(), 1);
+    assert_eq!(s.code(&["history", &t, "--kind", "nope"]), 2);
+    assert_eq!(s.ok(&["history", &t, "--author", "public"]).out, "");
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "1");
     let h = s.ok(&["history", &t]).out;
     let (rev, undone) = (h.lines().next().unwrap(), h.lines().nth(1).unwrap());
     assert!(id_of(rev) == undo && rev.contains(&format!(" in-effect reverts={}", id_of(undone))) && undone.contains(" reverted "), "{h}");
-    s.ok(&["redo", &t, "a:x.0"]);
+    s.ok(&["redo", "--aspect", &t, "a:x.0", "--aspect", &t, "a:y.0"]);
     assert_eq!(s.ok(&["get", &t, "a:x.0"]).line(), "2");
     let newest = s.ok(&["history", &t, "--max", "1"]).out;
     let place = newest.split(' ').next().unwrap();

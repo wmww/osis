@@ -1,4 +1,5 @@
 //! The account's state over an in-memory node.
+use osis_kit::testing::osis;
 use osis::core::{NAME, TAG};
 use osis_kit::store::Data;
 use osis_kit::view::search::{search, snippet};
@@ -24,7 +25,7 @@ pub fn found(d: &Data, q: &str) -> osis_kit::view::search::Found {
 fn home_and_seeds() {
     let d = data();
     let home = d.home().unwrap();
-    assert_eq!(home, crate::common::home(&d.db).unwrap());
+    assert_eq!(home, crate::common::home(osis(&d)).unwrap());
     assert_eq!(d.db.at(home, TAG).get().unwrap(), None);
     assert_eq!(d.collections().unwrap().len(), 4);
     let favs: Vec<String> = d.favorites().unwrap().iter().map(|t| d.name(*t).unwrap()).collect();

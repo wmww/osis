@@ -3,6 +3,7 @@
 //! the rail does not; the screen is rebuilt only when the rail comes or goes. A page fills its
 //! height and width: one scrollable reaches all of it at any height, nothing scrolls when
 //! everything fits, and a wider window adds columns.
+use osis_kit::testing::osis;
 use crate::view_tree::{data, data_marked_late, name, note};
 use osis_kit::schema::{Arrange, COLLECTION, Collection, CollectionOrder as Order, CollectionSource as Source, ElementSpec};
 use osis_kit::masonry::accesskit::{Action, ActionRequest, Node, NodeId, Role};
@@ -75,7 +76,7 @@ impl Screen {
 
     /// Wakes the UI once it heard of everything written.
     fn wake(&mut self) {
-        self.d.db.settle().unwrap();
+        osis(&self.d).settle().unwrap();
         self.ui.wake(&mut self.rr);
     }
 
@@ -905,7 +906,7 @@ fn an_open_page_loses_its_foot() {
         w.children().into_iter().for_each(|c| lines(c, out));
     }
     static FOOTED: ViewType = ViewType { id: "footed", label: "Footed", fits: Some(|_, _| Ok(true)), parts: &[], always_offered: true, custom: Some(footed), sample: osis_kit::views::sample_note, grow: None };
-    let d = Data::new(data().db, osis_kit::store::Registry::kit().with_view_before("", &FOOTED));
+    let d = Data::new(osis(&data()).clone(), osis_kit::store::Registry::kit().with_view_before("", &FOOTED));
     let t = note(&d, "with a foot");
     d.set_viewed_as(t, "footed").unwrap();
     d.set_open(Some(t)).unwrap();

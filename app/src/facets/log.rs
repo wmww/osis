@@ -3,10 +3,10 @@
 
 use osis_kit::view::arrange::{split_sort_key, stream};
 use osis_kit::view::{Act, Action, Block, Chip, Composer, ComposerField, Cx, Do, Entry, Facet, Icon, Input, Mark, Section, Summary};
-use osis_kit::store::Reader;
+use osis_kit::store::{Data, Reader};
 use crate::schema::{DRAFT, REPLY_TO};
 use osis::core::NAME;
-use osis::{Body, Commit, CommitId, Osis, Place, Reads, Result, Start, Tid, Time};
+use osis::{Body, Commit, CommitId, Place, Reads, Result, Start, Tid, Time};
 use osis_chat::schema::{MSG, SETTINGS};
 
 pub struct LogFacet;
@@ -40,15 +40,15 @@ pub fn grow(d: &osis_kit::store::Data, c: Tid, n: usize) {
     let page = d.db.history(&osis_chat::messages(c), Start::Oldest, 1).expect("grow: the oldest");
     let first = page.items.first().map(|k| k.id);
     for i in 0..n {
-        send(&d.db, c, "", &format!("grown {i}"), first).expect("grow: a message");
+        send(d, c, "", &format!("grown {i}"), first).expect("grow: a message");
     }
 }
 
 /// A chat with one message, for a view's `sample`.
 #[allow(clippy::expect_used)]
 pub fn sample(d: &osis_kit::store::Data) -> Tid {
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().expect("sample: me"), d.home().expect("sample: home")).expect("sample: a chat");
-    send(&d.db, c, "", "hello", None).expect("sample: a message");
+    let c = osis_chat::create(osis_kit::testing::osis(d), &osis_chat::Options::default(), d.me().expect("sample: me"), d.home().expect("sample: home")).expect("sample: a chat");
+    send(d, c, "", "hello", None).expect("sample: a message");
     c
 }
 
@@ -59,7 +59,7 @@ pub fn name(db: &osis::Reads, c: Tid) -> Result<String> {
 }
 
 /// The name messages go out under: the profile's `name.0`, else `OSIS_CHAT_NAME`.
-pub fn my_name(db: &Osis) -> Result<Option<String>> {
+pub fn my_name(db: &Reads) -> Result<Option<String>> {
     // a node paired a moment ago may not hold the profile yet: no name then
     let profile = match osis_account::Account::of(db)? {
         Some(a) => a.realm().profile(db)?,
@@ -73,7 +73,7 @@ pub fn my_name(db: &Osis) -> Result<Option<String>> {
 }
 
 /// Sends `text` (a `subject` first, as the CLI's `--subject`), answering `reply_to`: its id.
-pub fn send(db: &Osis, c: Tid, subject: &str, text: &str, reply_to: Option<CommitId>) -> Result<CommitId> {
+pub fn send(d: &Data, c: Tid, subject: &str, text: &str, reply_to: Option<CommitId>) -> Result<CommitId> {
     let (s, t) = (subject.trim(), text.trim());
     let text = match (s.is_empty(), t.is_empty()) {
         (_, true) if s.is_empty() => return Err(osis::Error::Invalid("nothing to send".into())),
@@ -81,7 +81,10 @@ pub fn send(db: &Osis, c: Tid, subject: &str, text: &str, reply_to: Option<Commi
         (false, true) => s.to_string(),
         (false, false) => format!("{s}\n\n{t}"),
     };
-    osis_chat::send(db, c, &osis_chat::schema::Message { text, name: my_name(db)?, reply_to: reply_to.map(|r| r.to_string()) })
+    let by = osis_chat::purge_by(&d.db, c)?;
+    let mut w = d.write();
+    w.at(c, MSG).purge_by(by).fire(&osis_chat::schema::Message { text, name: my_name(&d.db)?, reply_to: reply_to.map(|r| r.to_string()) })?;
+    w.commit()?.ok_or_else(|| osis::Error::Invalid("nothing written".into()))
 }
 
 fn text_of(b: &Body<osis_chat::schema::Message>) -> String {
@@ -172,7 +175,7 @@ impl Action for Send {
         // the drafts' sessions commit what is pending, so the drafts hold all of it
         act.window.sessions.commit(act.data.window()?)?;
         let read = |name| -> Result<String> { Ok(act.state(DRAFT, &field(node, name))?.unwrap_or_default()) };
-        send(&act.data.db, c, &read("subject")?, &read("text")?, reply_of(act, node)?)?;
+        send(act.data, c, &read("subject")?, &read("text")?, reply_of(act, node)?)?;
         act.clear_state(DRAFT, &field(node, "subject"))?;
         act.clear_state(DRAFT, &field(node, "text"))?;
         act.clear_state(REPLY_TO, node)

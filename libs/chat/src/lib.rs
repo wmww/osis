@@ -82,9 +82,14 @@ fn purge_by_of(settings: Option<&schema::Settings>) -> PurgeBy {
     }
 }
 
+/// The purge-by a message sent on chat `c` carries.
+pub fn purge_by(r: &Reads, c: Tid) -> Result<PurgeBy> {
+    Ok(purge_by_of(r.at(c, SETTINGS).get()?.as_ref()))
+}
+
 /// Sends `m` on chat `c`, purgeable as the chat's settings say: its id.
 pub fn send(db: &Osis, c: Tid, m: &schema::Message) -> Result<CommitId> {
-    let by = purge_by_of(db.at(c, SETTINGS).get()?.as_ref());
+    let by = purge_by(db, c)?;
     let mut w = db.write();
     w.at(c, MSG).purge_by(by).fire(m)?;
     w.commit()?.ok_or_else(|| Error::Invalid("nothing written".into()))

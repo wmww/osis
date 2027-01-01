@@ -1,5 +1,6 @@
 //! The view graph counts work, never time (notes/fast.md): what runs after a change is what
 //! read it, nothing runs twice, equal output stops propagation.
+use osis_kit::testing::osis;
 use crate::view_tree::{data, name};
 use osis::core::{BODY, NAME};
 use osis_kit::facets::create;
@@ -285,7 +286,7 @@ fn nothing_grows_and_a_window_frees_its_graph() {
     tree.show(attached(&d, &w), &mut screen, &format!("page:{t}"), &open_spec(t)).unwrap();
     let mut pass = |i: usize| {
         name(&d, t, &format!("n{i}"));
-        d.db.settle().unwrap();
+        osis(&d).settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     };
     pass(0);
@@ -341,14 +342,14 @@ fn only_a_dirty_node_runs() {
     let other = d.create_note().unwrap();
     let keys = ran(&w, || {
         name(&d, other, "elsewhere");
-        d.db.settle().unwrap();
+        osis(&d).settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     assert_eq!(rendered(&keys).len(), 0, "an unrelated write renders nothing: {keys:?}");
     screen.shown.clear();
     let keys = ran(&w, || {
         body(&d, t, "two");
-        d.db.settle().unwrap();
+        osis(&d).settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     // the body's view alone: the chrome asks whether it can undo, which did not change
@@ -367,7 +368,7 @@ fn a_parents_rerun_leaves_clean_children() {
     let path = format!("page:{t}");
     let keys = ran(&w, || {
         Act::new(&d, &w).set_state(RAW, &path, &true).unwrap();
-        d.db.settle().unwrap();
+        osis(&d).settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     let r = rendered(&keys);
@@ -392,7 +393,7 @@ fn one_node_state_write_renders_one_node() {
     tree.show(&w, &mut screen, "two", &spec).unwrap();
     let keys = ran(&w, || {
         Act::new(&d, &w).set_state(WEEK, "one", &3).unwrap();
-        d.db.settle().unwrap();
+        osis(&d).settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     let r = rendered(&keys);
@@ -466,7 +467,7 @@ mod flaky {
 
 fn flaky_data() -> osis_kit::store::Data {
     let d = data();
-    let (db, ..) = d.parts();
+    let db = osis(&d).clone();
     let mut reg = osis_kit::store::Registry::kit();
     reg.views.extend([&flaky::FAILING, &flaky::HANDLING, &flaky::GOOD, &flaky::PAIR, &flaky::PARENT, &flaky::CHILD]);
     osis_kit::store::Data::new(db, reg)

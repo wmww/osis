@@ -7,11 +7,10 @@
 
 #![forbid(unsafe_code)]
 
-use osis::core::{GRANTS, RETENTION, RetentionEntry};
-use osis::{ActorId, Ak, AspectKey, Commit, CommitId, Error, History, Osis, Reads, Result, Scope, Start, Tid, Time, WriteAt};
+use osis::core::{GRANTS, RETENTION};
+use osis::{ActorId, Ak, AspectKey, Commit, CommitId, Error, Osis, Place, Reads, Result, Scope, Start, Tid, Time, WriteAt};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The acts remembered. Minor: what is forgotten is looked for in history, as what was made before this began. At 0 only
 /// history is undone; at infinity an app that runs for long holds all it ever did.
@@ -20,34 +19,21 @@ const ACTS: usize = 1024;
 /// Commits of history read at a time.
 const PAGE: usize = 32;
 
-/// Where the user is: what Undo there takes back is their last act on it. A thing's durable values, or one aspect.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum On {
-    /// The whole thing.
-    Thing(Tid),
-    /// One aspect of it.
-    Aspect(Tid, Ak),
+/// Whether `of` has the aspect `ak` of `t` in it. An act on a signal is none to take back.
+fn holds(of: &Scope, t: Tid, ak: &Ak) -> bool {
+    match of {
+        Scope::Thing(x) => *x == t && !ak.signal() && !ak.ephemeral(),
+        Scope::Aspects(v) => v.iter().any(|(x, a)| *x == t && a == ak),
+        Scope::Commit(_) => false,
+    }
 }
 
-impl On {
-    fn thing(&self) -> Tid {
-        match self {
-            On::Thing(t) | On::Aspect(t, _) => *t,
-        }
-    }
-
-    fn holds(&self, t: Tid, ak: &Ak) -> bool {
-        match self {
-            On::Thing(x) => *x == t && !ak.signal() && !ak.ephemeral(),
-            On::Aspect(x, a) => *x == t && a == ak,
-        }
-    }
-
-    fn scope(&self) -> Scope {
-        match self {
-            On::Thing(t) => Scope::Thing(*t),
-            On::Aspect(t, a) => Scope::Aspects(vec![(*t, a.clone())]),
-        }
+/// The things `of` is on.
+fn things(of: &Scope) -> BTreeSet<Tid> {
+    match of {
+        Scope::Thing(t) => [*t].into(),
+        Scope::Aspects(v) => v.iter().map(|(t, _)| *t).collect(),
+        Scope::Commit(_) => BTreeSet::new(),
     }
 }
 
@@ -104,45 +90,44 @@ impl Undo {
         Write { w: db.write(), undo: self.clone(), on: BTreeSet::new(), made: BTreeSet::new() }
     }
 
-    /// Takes back the user's last act on `on` that stands: the revert made. `None` where there is none; the making of the
+    /// Takes back the user's last act in `of` that stands: the revert made. `None` where there is none; the making of a
     /// thing is no act on it. `NotUndoable` where it cannot be taken back, or cannot be told from history.
-    pub fn undo(&self, db: &Osis, on: &On) -> Result<Option<CommitId>> {
-        self.step(db, on, Step::Undo)
+    pub fn undo(&self, db: &Osis, of: &Scope) -> Result<Option<CommitId>> {
+        self.step(db, of, Step::Undo)
     }
 
-    /// Makes again what the user last undid on `on`, unless they did something else there since: the revert made.
-    pub fn redo(&self, db: &Osis, on: &On) -> Result<Option<CommitId>> {
-        self.step(db, on, Step::Redo)
+    /// Makes again what the user last undid in `of`, unless they did something else there since: the revert made.
+    pub fn redo(&self, db: &Osis, of: &Scope) -> Result<Option<CommitId>> {
+        self.step(db, of, Step::Redo)
     }
 
-    /// Whether `undo` would take something back, failing as it would. In a watch, `r` is what it reads by, and it moves with
-    /// the history of `on`.
-    pub fn can_undo(&self, db: &Osis, r: &Reads, on: &On) -> Result<bool> {
+    /// The commit `undo` would take back, or `redo` the undo it would, failing as they would. In a watch, `r` is what it reads
+    /// by, and it moves with the history of `of`.
+    pub fn next(&self, db: &Osis, r: &Reads, of: &Scope, redo: bool) -> Result<Option<CommitId>> {
         // (the newest commit there, whoever made it: what moves as anybody writes)
-        r.history(&on.scope(), Start::Newest, 1)?;
+        r.history(of, Start::Newest, 1)?;
         let acts = self.acts().clone();
-        match next(&acts, db, r, on, Step::Undo)? {
-            Some((id, _)) => db.write().revert(id).map(|()| true),
-            None => Ok(false),
-        }
+        let Some((id, _)) = next(&acts, db, r, of, if redo { Step::Redo } else { Step::Undo })? else { return Ok(None) };
+        db.write().revert(id)?;
+        Ok(Some(id))
     }
 
     fn acts(&self) -> MutexGuard<'_, VecDeque<Act>> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn step(&self, db: &Osis, on: &On, step: Step) -> Result<Option<CommitId>> {
+    fn step(&self, db: &Osis, of: &Scope, step: Step) -> Result<Option<CommitId>> {
         // (held throughout, so two steps at once take back two acts)
         let mut acts = self.acts();
-        let Some((of, depth)) = next(&acts, db, db, on, step)? else { return Ok(None) };
+        let Some((back, depth)) = next(&acts, db, db, of, step)? else { return Ok(None) };
         let mut w = db.write();
-        w.revert(of)?;
+        w.revert(back)?;
         let Some(id) = w.commit()? else { return Ok(None) };
-        let touched = match acts.iter().find(|a| a.id == of) {
+        let touched = match acts.iter().find(|a| a.id == back) {
             Some(a) => a.on.clone(),
-            None => one(db, of)?.iter().flat_map(Commit::parts).map(|(t, ak, _)| (t, ak.clone())).collect(),
+            None => one(db, back)?.iter().flat_map(Commit::parts).map(|(t, ak, _)| (t, ak.clone())).collect(),
         };
-        push(&mut acts, Act { id, on: touched, made: BTreeSet::new(), reverts: Some(of), depth: depth + 1 });
+        push(&mut acts, Act { id, on: touched, made: BTreeSet::new(), reverts: Some(back), depth: depth + 1 });
         Ok(Some(id))
     }
 }
@@ -154,8 +139,8 @@ fn push(acts: &mut VecDeque<Act>, a: Act) {
     }
 }
 
-/// The commit `step` on `on` reverts, and how many reverts deep it is.
-fn next(acts: &VecDeque<Act>, db: &Osis, r: &Reads, on: &On, step: Step) -> Result<Option<(CommitId, usize)>> {
+/// The commit `step` in `of` reverts, and how many reverts deep it is.
+fn next(acts: &VecDeque<Act>, db: &Osis, r: &Reads, of: &Scope, step: Step) -> Result<Option<(CommitId, usize)>> {
     // those reverted by one in effect: a revert is newer than what it reverts
     let mut out = BTreeSet::new();
     for a in acts.iter().rev() {
@@ -163,34 +148,48 @@ fn next(acts: &VecDeque<Act>, db: &Osis, r: &Reads, on: &On, step: Step) -> Resu
         if !gone {
             out.extend(a.reverts);
         }
-        if !a.on.iter().any(|(t, ak)| on.holds(*t, ak)) {
+        if !a.on.iter().any(|(t, ak)| holds(of, *t, ak)) {
             continue;
         }
-        match step.at(a.depth, gone, a.made.contains(&on.thing())) {
+        match step.at(a.depth, gone, things(of).iter().any(|t| a.made.contains(t))) {
             Found::This => return Ok(Some((a.id, a.depth))),
             Found::Nothing => return Ok(None),
             Found::Older => {}
         }
     }
-    before(acts, db, r, on, step)
+    before(acts, db, r, of, step)
 }
 
 /// `next` among what is not remembered: the user's newest commit in history, where history tells that it is the newest.
-fn before(acts: &VecDeque<Act>, db: &Osis, r: &Reads, on: &On, step: Step) -> Result<Option<(CommitId, usize)>> {
+///
+/// Invariant: an act `b` of the user's newer than the one found would show. One is gone from history only once something was
+/// written in its place, and the setting as it is now would show it until then: so what took its place is there, newer than `b`, and
+/// can be taken back only while `b`, which it replaced, is kept. So each newer commit of somebody else has to be one that can
+/// be. No clock is asked, and a `b` that said for itself to go once replaced is found out the same way.
+fn before(acts: &VecDeque<Act>, db: &Osis, r: &Reads, of: &Scope, step: Step) -> Result<Option<(CommitId, usize)>> {
     let me = Me::of(db)?;
-    let kept = Kept::of(r, on)?;
-    let mut from = Start::Newest;
+    let since = kept_since(r, of)?;
+    let (mut from, mut others) = (Start::Newest, Vec::new());
     loop {
-        let page = r.history(&on.scope(), from, PAGE)?;
+        let page = r.history(of, from, PAGE)?;
         for c in &page.items {
             from = Start::Before(c.place);
             // (who holds which role is no change to take back)
-            if !me.made(c) || c.parts().all(|(_, ak, _)| *ak == GRANTS.name()) || acts.iter().any(|a| a.id == c.id) {
+            if c.parts().all(|(_, ak, _)| *ak == GRANTS.name()) || acts.iter().any(|a| a.id == c.id) {
                 continue;
             }
-            let depth = depth(r, c)?;
+            if !me.made(c) {
+                others.push(c.id);
+                continue;
+            }
+            let Some(depth) = depth(r, &me, c)? else { return Err(Error::NotUndoable) };
             match step.at(depth, !c.in_effect, c.parts().any(|(_, ak, _)| ak.as_str() == "created.0")) {
-                Found::This if kept.tells(c) => return Ok(Some((c.id, depth))),
+                Found::This if since.is_some_and(|s| s <= c.place) => {
+                    for o in others {
+                        db.write().revert(o)?;
+                    }
+                    return Ok(Some((c.id, depth)));
+                }
                 Found::This => return Err(Error::NotUndoable),
                 Found::Nothing => return Ok(None),
                 Found::Older => {}
@@ -198,7 +197,7 @@ fn before(acts: &VecDeque<Act>, db: &Osis, r: &Reads, on: &On, step: Step) -> Re
         }
         if !page.more || page.items.is_empty() {
             // (a thing that keeps none may hide an act)
-            return if kept.nothing() { Err(Error::NotUndoable) } else { Ok(None) };
+            return if since.is_none() { Err(Error::NotUndoable) } else { Ok(None) };
         }
     }
 }
@@ -207,14 +206,15 @@ fn one(r: &Reads, c: CommitId) -> Result<Option<Commit>> {
     Ok(r.history(&Scope::Commit(c), Start::Oldest, 1)?.items.pop())
 }
 
-/// How many reverts deep `c` is.
-fn depth(r: &Reads, c: &Commit) -> Result<usize> {
-    let (mut n, mut next) = (0, c.reverts);
+/// How many reverts deep `c` is, from the user's own act: a revert of somebody else's commit is one. None where a commit it
+/// reverts is not in history, so that an undo and a redo look alike.
+fn depth(r: &Reads, me: &Me, c: &Commit) -> Result<Option<usize>> {
+    let (mut n, mut next, mut mine) = (0usize, c.reverts, true);
     while let Some(x) = next {
-        n += 1;
-        next = one(r, x)?.and_then(|c| c.reverts);
+        let Some(c) = one(r, x)? else { return Ok(None) };
+        (n, next, mine) = (n + 1, c.reverts, me.made(&c));
     }
-    Ok(n)
+    Ok(Some(if mine { n } else { n.saturating_sub(1) }))
 }
 
 /// Whose commits are the user's: this handle's, as whichever actor it wrote them. What a client of the node made is not the
@@ -237,55 +237,28 @@ impl Me {
     }
 }
 
-/// From when on the history of an `On` holds every commit made there: what is older may hide a newer one, which is gone.
-struct Kept {
-    /// How long what is replaced stays; zero: nothing is kept.
-    ms: u64,
-    /// Of a whole thing: when its setting was written. An aspect may have kept nothing before.
-    since: Option<Time>,
-    now: u64,
-}
-
-impl Kept {
-    fn of(r: &Reads, on: &On) -> Result<Kept> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, ms);
-        let none = Kept { ms: 0, since: None, now };
-        let Some(s) = r.at(on.thing(), RETENTION).get()? else { return Ok(none) };
-        // the shortest of what it keeps there
-        let keeps = |e: Option<&RetentionEntry>| match e {
-            Some(e) if !e.purge_on_replace => match e.history {
-                Some(History::Forever) => u64::MAX,
-                Some(History::AfterReplaced(d)) => ms(d),
-                None => 0,
-            },
-            _ => 0,
+/// From where on every commit in `of` was history when it was made, and is while nothing replaces it. None: some aspect there
+/// keeps nothing now.
+fn kept_since(r: &Reads, of: &Scope) -> Result<Option<Place>> {
+    let mut since = Place::at(Time(0));
+    for t in things(of) {
+        let Some(s) = r.at(t, RETENTION).get()? else { return Ok(None) };
+        let entry = |ak: &Ak| s.rules.get(ak).or(s.default.as_ref());
+        let all: Vec<_> = match of {
+            Scope::Aspects(v) => v.iter().filter(|(x, _)| *x == t).map(|(_, ak)| entry(ak)).collect(),
+            _ => s.rules.keys().filter(|ak| holds(of, t, ak)).map(entry).chain([s.default.as_ref()]).collect(),
         };
-        Ok(match on {
-            On::Aspect(_, ak) => Kept { ms: keeps(s.rules.get(ak).or(s.default.as_ref())), ..none },
-            On::Thing(t) => {
-                let least = s.rules.iter().filter(|(ak, _)| on.holds(*t, ak)).map(|(_, e)| keeps(Some(e))).chain([keeps(s.default.as_ref())]).min();
-                let set = r.history(&Scope::Aspects(vec![(*t, RETENTION.name())]), Start::Newest, 1)?;
-                match set.items.first() {
-                    Some(c) => Kept { ms: least.unwrap_or(0), since: Some(c.time), now },
-                    None => none,
-                }
-            }
-        })
+        if all.iter().any(|e| e.is_none_or(|e| e.history.is_none())) {
+            return Ok(None);
+        }
+        // (of one aspect alone, what an earlier setting did not keep of it took the older act too)
+        if !matches!(of, Scope::Aspects(v) if v.len() == 1) {
+            let set = r.history(&Scope::Aspects(vec![(t, RETENTION.name())]), Start::Newest, 1)?;
+            let Some(c) = set.items.first() else { return Ok(None) };
+            since = since.max(c.place);
+        }
     }
-
-    fn nothing(&self) -> bool {
-        self.ms == 0
-    }
-
-    /// Whether no newer commit than `c` can have left the history: one that did was replaced longer ago than is kept, so it
-    /// was made before then.
-    fn tells(&self, c: &Commit) -> bool {
-        c.time.0.saturating_add(self.ms) > self.now && self.since.is_none_or(|t| t <= c.time)
-    }
-}
-
-fn ms(d: std::time::Duration) -> u64 {
-    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+    Ok(Some(since))
 }
 
 /// A write of the user's (`Undo::write`): an `osis::Write` that is remembered with what it is on.

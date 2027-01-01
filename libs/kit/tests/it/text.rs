@@ -2,7 +2,7 @@
 
 use osis::{DynamicAspectKey, MemStore, Osis, Scope, Start, Store, Tid, Value};
 use osis_kit::text_session::{SaveHook, TextSession, Told};
-use osis_undo::{On, Undo};
+use osis_undo::Undo;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -175,7 +175,7 @@ fn text_own_commit_reports_and_commits_nothing() {
 #[test]
 fn text_undo_shows_in_open_session() {
     let (db, t, k) = setup();
-    let (u, on) = (Undo::default(), On::Thing(t));
+    let (u, on) = (Undo::default(), osis::Scope::Thing(t));
     let (tx, merged) = channel();
     let tell = move |t: Told<'_>| if let Told::Merged(text, _) = t { drop(tx.send(text.to_string())) };
     let s = TextSession::open_with(&db, &u, t, k.clone(), osis::p![], tell, NEVER, None).unwrap();

@@ -3,17 +3,16 @@
 
 use osis::core::{HOLDS, RETENTION, RetentionEntry, RetentionSetting};
 use osis::internals::ManualClock;
-use osis::{Ak, CommitId, DynamicAspectKey, Error, History, MemStore, Osis, Store, Strong, Tid, Time, Value};
-use osis_undo::{On, Undo};
+use osis::{Ak, CommitId, DynamicAspectKey, Error, History, MemStore, Osis, Scope, Store, Strong, Tid, Time, Value};
+use osis_undo::Undo;
 use std::sync::Arc;
 use std::time::Duration;
 
 const DAY: u64 = 86_400_000;
 
-/// A node over `store`, its clock at the time, as the crate tells what history still has by it.
+/// A node over `store`.
 fn node(store: &MemStore, open: bool) -> (Osis, Arc<ManualClock>) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let clock = Arc::new(ManualClock::new(Time(now)));
+    let clock = Arc::new(ManualClock::new(Time(1_800_000_000_000)));
     let mut o = osis::internals::Opening::at(Store::Memory(store.clone()));
     o.app.internals.clock = Some(clock.clone());
     (if open { osis::internals::open(o) } else { osis::internals::create(o) }.unwrap(), clock)
@@ -48,6 +47,10 @@ fn set(db: &Osis, u: &Undo, t: Tid, k: &str, v: i64) -> CommitId {
     w.commit().unwrap().unwrap()
 }
 
+fn one(t: Tid, k: &str) -> Scope {
+    Scope::Aspects(vec![(t, ak(k))])
+}
+
 fn get(db: &Osis, t: Tid, k: &str) -> Option<i64> {
     db.at(t, key(k)).get().unwrap().map(|v| if let Value::Int(n) = v { n } else { panic!("{v:?}") })
 }
@@ -64,14 +67,14 @@ fn undo_and_redo_walk_the_acts() {
         set(&db, &first, t, "t:x.0", 2);
         // where it is not remembered, each step is by an app begun anew
         let u = || if remembered { first.clone() } else { Undo::default() };
-        for on in [On::Aspect(t, ak("t:x.0")), On::Thing(t)] {
+        for on in [one(t, "t:x.0"), Scope::Thing(t)] {
             let step = |redo: bool| if redo { u().redo(&db, &on) } else { u().undo(&db, &on) }.unwrap().map(|_| get(&db, t, "t:x.0"));
             assert_eq!(step(true), None, "nothing undone yet");
             let walk = [(false, Some(1)), (true, Some(2)), (false, Some(1)), (false, None), (true, Some(1)), (true, Some(2)), (false, Some(1)), (false, None)];
             for (redo, now) in walk {
                 assert_eq!(step(redo), Some(now), "{on:?}, redo {redo}, remembered {remembered}");
             }
-            assert!(!u().can_undo(&db, &db, &on).unwrap());
+            assert_eq!(u().next(&db, &db, &on, false), Ok(None));
             assert_eq!(step(false), None, "the thing stays");
             assert!(!db.aspects(t).unwrap().is_empty());
             step(true);
@@ -79,10 +82,10 @@ fn undo_and_redo_walk_the_acts() {
             assert_eq!(step(true), None);
         }
         // a new act ends redo
-        u().undo(&db, &On::Thing(t)).unwrap().unwrap();
+        u().undo(&db, &Scope::Thing(t)).unwrap().unwrap();
         set(&db, &u(), t, "t:y.0", 5);
-        assert_eq!(u().redo(&db, &On::Thing(t)), Ok(None), "remembered {remembered}");
-        assert!(u().redo(&db, &On::Aspect(t, ak("t:x.0"))).unwrap().is_some(), "another aspect's act is none here");
+        assert_eq!(u().redo(&db, &Scope::Thing(t)), Ok(None), "remembered {remembered}");
+        assert!(u().redo(&db, &one(t, "t:x.0")).unwrap().is_some(), "another aspect's act is none here");
     }
 }
 
@@ -94,37 +97,116 @@ fn an_act_without_history_hides_no_older_one() {
     let u = Undo::default();
     let t = thing(&db, &u, &["t:none.0"]);
     set(&db, &u, t, "t:x.0", 1);
-    assert_eq!(Undo::default().undo(&db, &On::Thing(t)), Err(Error::NotUndoable), "one may be hidden");
-    assert!(u.can_undo(&db, &db, &On::Thing(t)).unwrap(), "remembered: none is");
+    assert_eq!(Undo::default().undo(&db, &Scope::Thing(t)), Err(Error::NotUndoable), "one may be hidden");
+    assert!(u.next(&db, &db, &Scope::Thing(t), false).unwrap().is_some(), "remembered: none is");
     set(&db, &u, t, "t:none.0", 1);
     for u in [&u, &Undo::default()] {
-        assert_eq!(u.undo(&db, &On::Thing(t)), Err(Error::NotUndoable));
-        assert_eq!(u.can_undo(&db, &db, &On::Thing(t)), Err(Error::NotUndoable));
+        assert_eq!(u.undo(&db, &Scope::Thing(t)), Err(Error::NotUndoable));
+        assert_eq!(u.next(&db, &db, &Scope::Thing(t), false), Err(Error::NotUndoable));
     }
     assert_eq!((get(&db, t, "t:x.0"), get(&db, t, "t:none.0")), (Some(1), Some(1)));
-    assert!(Undo::default().undo(&db, &On::Aspect(t, ak("t:x.0"))).unwrap().is_some());
+    assert!(Undo::default().undo(&db, &one(t, "t:x.0")).unwrap().is_some());
 }
 
-/// What history no longer tells is not guessed: an act older than what a thing keeps may hide a newer one that was
-/// replaced and is gone, and one older than the thing's setting one that was never kept.
+/// A client of `db` that may write `t`.
+fn other(db: &Osis, t: Tid) -> Osis {
+    use osis::internals::Internals as _;
+    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    db.set_role(t, client, Some(osis::Grant { role: osis::Role::Write, may_grant: false, history: true }), Default::default()).unwrap();
+    db.acting_as(client)
+}
+
+/// An act somebody else wrote over, gone from history since, hides no older one: what took its place tells. By no clock: one
+/// that was to go at once is found out too. What somebody else wrote where nothing was hides nothing.
 #[test]
-fn an_act_past_what_is_kept_is_not_taken_for_the_last() {
-    let store = MemStore::new();
-    let (db, clock) = node(&store, false);
+fn an_act_gone_from_history_is_not_passed_over() {
+    for at_once in [false, true] {
+        let (db, clock) = node(&MemStore::new(), false);
+        let (u, v) = (Undo::default(), Undo::default());
+        let t = thing(&db, &u, &[]);
+        let them = other(&db, t);
+        // x is kept for good, so that the older act could be taken back
+        let mut w = db.write();
+        let forever = RetentionEntry { history: Some(History::Forever), ..Default::default() };
+        w.at(t, RETENTION).set(&RetentionSetting { rules: [(ak("t:x.0"), forever), (ak("t:z.0"), forever)].into(), default: Some(day()), ..Default::default() }).unwrap();
+        w.commit().unwrap();
+        set(&db, &u, t, "t:x.0", 1);
+        set(&them, &v, t, "t:z.0", 1);
+        let undo = || Undo::default().next(&db, &db, &Scope::Thing(t), false);
+        assert!(undo().unwrap().is_some(), "nothing of theirs took the place of anything");
+        let mut w = u.write(&db);
+        w.at(t, key("t:y.0")).purge_on_replace(at_once).set(&Value::Int(2)).unwrap();
+        let last = w.commit().unwrap();
+        assert_eq!(undo(), Ok(last), "at once {at_once}: {:?}", db.history(&one(t, "t:y.0"), osis::Start::Newest, 9));
+        set(&them, &v, t, "t:y.0", 3);
+        if !at_once {
+            clock.advance(2 * DAY);
+            db.status(t).unwrap();
+        }
+        assert_eq!(db.history(&one(t, "t:y.0"), osis::Start::Newest, 9).unwrap().items.len(), 1, "the act is gone");
+        assert_eq!(undo(), Err(Error::NotUndoable), "at once {at_once}");
+        assert_eq!(Undo::default().undo(&db, &Scope::Thing(t)), Err(Error::NotUndoable));
+        assert_eq!(get(&db, t, "t:x.0"), Some(1));
+        assert!(Undo::default().undo(&db, &one(t, "t:x.0")).unwrap().is_some(), "nobody else wrote there");
+    }
+}
+
+/// An act older than the thing's setting may hide one that was never kept. Of one aspect history says all.
+#[test]
+fn an_act_older_than_the_setting_is_not_taken_for_the_last() {
+    let (db, clock) = node(&MemStore::new(), false);
     let u = Undo::default();
     let t = thing(&db, &u, &[]);
-    // as if two days ago: the store's clock runs on, this crate's does not
     set(&db, &u, t, "t:x.0", 1);
     let mut w = db.write();
-    w.at(t, RETENTION).set(&RetentionSetting { default: Some(RetentionEntry { history: Some(History::AfterReplaced(Duration::from_secs(1))), ..Default::default() }), ..Default::default() }).unwrap();
+    w.at(t, RETENTION).set(&RetentionSetting { default: Some(RetentionEntry { history: Some(History::Forever), ..Default::default() }), ..Default::default() }).unwrap();
     clock.advance(1);
     w.commit().unwrap();
-    assert_eq!(Undo::default().undo(&db, &On::Thing(t)), Err(Error::NotUndoable), "the setting is newer");
-    assert!(Undo::default().can_undo(&db, &db, &On::Aspect(t, ak("t:x.0"))).unwrap(), "of one aspect it says all");
-    std::thread::sleep(Duration::from_millis(1_100));
-    assert_eq!(Undo::default().undo(&db, &On::Aspect(t, ak("t:x.0"))), Err(Error::NotUndoable), "older than what is kept");
-    assert_eq!(get(&db, t, "t:x.0"), Some(1));
-    assert!(u.undo(&db, &On::Aspect(t, ak("t:x.0"))).unwrap().is_some(), "remembered: it is the last");
+    assert_eq!(Undo::default().undo(&db, &Scope::Thing(t)), Err(Error::NotUndoable), "the setting is newer");
+    assert!(Undo::default().undo(&db, &one(t, "t:x.0")).unwrap().is_some());
+}
+
+/// Taking back what somebody else wrote is an act as any, and no undo: Undo takes it back, and redo makes none of it.
+#[test]
+fn a_revert_of_anothers_commit_is_an_act() {
+    let (db, _) = node(&MemStore::new(), false);
+    let u = Undo::default();
+    let t = thing(&db, &u, &[]);
+    let them = other(&db, t);
+    set(&db, &u, t, "t:x.0", 1);
+    let theirs = set(&them, &Undo::default(), t, "t:y.0", 2);
+    let mut w = db.write();
+    w.revert(theirs).unwrap();
+    w.commit().unwrap();
+    assert_eq!(get(&db, t, "t:y.0"), None);
+    let on = Scope::Thing(t);
+    assert_eq!(Undo::default().redo(&db, &on), Ok(None));
+    assert!(Undo::default().undo(&db, &on).unwrap().is_some());
+    assert_eq!((get(&db, t, "t:x.0"), get(&db, t, "t:y.0")), (Some(1), Some(2)));
+    assert!(Undo::default().redo(&db, &on).unwrap().is_some());
+    assert_eq!((get(&db, t, "t:x.0"), get(&db, t, "t:y.0")), (Some(1), None));
+}
+
+/// Of several aspects, on different things, the last act on any is taken back.
+#[test]
+fn undo_over_several_aspects() {
+    let (db, _) = node(&MemStore::new(), false);
+    for remembered in [true, false] {
+        let u = Undo::default();
+        let (a, b) = (thing(&db, &u, &[]), thing(&db, &u, &[]));
+        set(&db, &u, a, "t:x.0", 1);
+        set(&db, &u, b, "t:x.0", 2);
+        set(&db, &u, b, "t:y.0", 3);
+        let u = if remembered { u } else { Undo::default() };
+        let on = Scope::Aspects(vec![(a, ak("t:x.0")), (b, ak("t:x.0"))]);
+        let now = || (get(&db, a, "t:x.0"), get(&db, b, "t:x.0"), get(&db, b, "t:y.0"));
+        u.undo(&db, &on).unwrap().unwrap();
+        assert_eq!(now(), (Some(1), None, Some(3)));
+        u.undo(&db, &on).unwrap().unwrap();
+        assert_eq!(now(), (None, None, Some(3)));
+        u.redo(&db, &on).unwrap().unwrap();
+        assert_eq!(now(), (Some(1), None, Some(3)));
+    }
 }
 
 /// An app begun again undoes what it did before, and not what somebody else did since.
@@ -141,7 +223,7 @@ fn undo_goes_on_after_a_restart() {
     let (db, _) = node(&store, true);
     let u = Undo::default();
     set(&db, &u, t, "t:y.0", 7);
-    let on = On::Thing(t);
+    let on = Scope::Thing(t);
     let all: Vec<_> = (0..4).map(|_| u.undo(&db, &on).unwrap().map(|_| (get(&db, t, "t:x.0"), get(&db, t, "t:y.0")))).collect();
     assert_eq!(all, [Some((Some(2), None)), Some((Some(1), None)), Some((None, None)), None]);
 }
@@ -155,7 +237,7 @@ fn can_undo_is_watched() {
     let (tx, rx) = std::sync::mpsc::channel();
     let (db2, u2) = (db.clone(), u.clone());
     let _w = db.watch(move |w| {
-        let _ = tx.send(w.read(|r| u2.can_undo(&db2, r, &On::Thing(t))));
+        let _ = tx.send(w.read(|r| u2.next(&db2, r, &Scope::Thing(t), false).map(|c| c.is_some())));
     });
     let last = || {
         db.settle().unwrap();
@@ -164,7 +246,7 @@ fn can_undo_is_watched() {
     assert_eq!(last(), Some(Ok(false)));
     set(&db, &u, t, "t:x.0", 1);
     assert_eq!(last(), Some(Ok(true)));
-    u.undo(&db, &On::Thing(t)).unwrap();
+    u.undo(&db, &Scope::Thing(t)).unwrap();
     assert_eq!(last(), Some(Ok(false)));
 }
 
@@ -177,7 +259,7 @@ fn a_clients_acts_are_its_own() {
     let (client, _) = db.add_client(db.node_root(), None).unwrap();
     db.set_role(t, client, Some(osis::Grant { role: osis::Role::Write, may_grant: false, history: true }), Default::default()).unwrap();
     let cl = db.acting_as(client);
-    let on = On::Aspect(t, ak("t:x.0"));
+    let on = one(t, "t:x.0");
     set(&db, &Undo::default(), t, "t:x.0", 1);
     assert_eq!(Undo::default().undo(&cl, &on), Ok(None));
     set(&cl, &Undo::default(), t, "t:x.0", 2);

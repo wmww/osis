@@ -163,7 +163,7 @@ impl Started {
     pub fn close(self) -> osis::Result<osis::Close> {
         match self.0 {
             Shown::Ui(ui) => {
-                let db = ui.data.db.clone();
+                let db = ui.data.osis().clone();
                 drop(ui);
                 db.close()
             }

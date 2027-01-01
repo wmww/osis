@@ -30,9 +30,12 @@ fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Resul
 
 /// Before which wall ms part `ai` of commit `m`, replaced at `replaced` (`None`: live, or not held
 /// so not known: bound as live), is in accessible history (spec/history.md §3; 0: not in it).
-/// Never a snapshot, nor one purged on replace.
+/// Never a snapshot, and one purged on replace only while held and live: one not held may be gone from every node.
 pub(crate) fn in_history_until(core: &crate::engine::State, m: &crate::engine::Meta, ai: usize, replaced: Option<Ts>) -> u64 {
-    let Some(a) = m.header.aspects.get(ai).filter(|a| m.valid_at(ai) && !a.purge_on_replace && !m.header.kind.is_compaction()) else { return 0 };
+    let Some(a) = m.header.aspects.get(ai).filter(|_| m.valid_at(ai) && !m.header.kind.is_compaction()) else { return 0 };
+    if a.purge_on_replace && (replaced.is_some() || !m.holds(ai)) {
+        return 0;
+    }
     let k = super::history::of(core, &a.tid, &a.ak);
     k.leaves(m.header.ts, if a.ak.signal() { Some(m.header.ts) } else { replaced })
 }

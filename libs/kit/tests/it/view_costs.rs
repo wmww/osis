@@ -97,13 +97,13 @@ mod rows {
         let above = d.create_note().unwrap();
         name(&d, above, "a first");
         d.add_tag(above, tag).unwrap();
-        d.db.settle().unwrap();
+        osis_kit::testing::osis(&d).settle().unwrap();
         assert_eq!(keys(&w), seen);
         // a row sorted in just before the anchor: the rows from the anchor on stay as they were
         let near = d.create_note().unwrap();
         name(&d, near, "note 0039 x");
         d.add_tag(near, tag).unwrap();
-        d.db.settle().unwrap();
+        osis_kit::testing::osis(&d).settle().unwrap();
         let after = keys(&w);
         assert_eq!(after.iter().position(|k| *k == anchor), Some(2), "{after:?}");
         assert_eq!(after[2..], seen[2..]);
@@ -150,7 +150,7 @@ mod rows {
         w.graph.set_local_at(LIST_WINDOW, "c#items", ListWindow { anchor: Some(k.clone()), row: Some(40), before: 2, after: 3, scope: String::new() });
         assert_eq!(rows_keys(&d, &w, &spec), all[38..43].to_vec());
         d.delete(k.parse().unwrap()).unwrap();
-        d.db.settle().unwrap();
+        osis_kit::testing::osis(&d).settle().unwrap();
         assert_eq!(rows_keys(&d, &w, &spec), [&all[38..40], &all[41..44]].concat(), "the neighbour took its place");
     }
 

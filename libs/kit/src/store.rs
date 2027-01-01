@@ -16,7 +16,7 @@ use crate::view::graph::{Graph, Local, Scope};
 use crate::view::{Summary, TICK};
 use crate::schema::{ARRANGED, Arrange, COLLECTION, Collection, FAVORITES, MODE, Mode, OPEN, THEME, VIEWED_AS, WINDOWS};
 use osis::core::{BODY, GRANTS, HOLDS, NAME, TAG};
-use osis_undo::{On, Undo};
+use osis_undo::Undo;
 pub use osis_undo::Write;
 use osis::{Config, Address, Osis, Reads, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,16 +58,20 @@ pub struct Reader {
     pub(crate) scope: Option<Scope>,
     /// What a node's watch comes from. Private: a render has no writes.
     osis: Osis,
-    undo: Undo,
+    /// What the user did: every write of theirs goes through it (`Data::write`, a text session).
+    pub(crate) undo: Undo,
     pub registry: Arc<Registry>,
 }
 
+/// What another thread may hold of a `Data` (`Data::parts`).
+pub struct Parts(Osis, Undo, Arc<Registry>);
+
 /// What the view system does with a store: reads (`Reader`, through `Deref`) and writes.
+///
+/// Invariant: an app's writes go through `write`, so that Undo knows each: it is given no `Osis`, by which one could be made
+/// beside it.
 #[derive(Clone)]
 pub struct Data {
-    pub db: Osis,
-    /// What the user did: every write of theirs goes through it (`commit`, a text session).
-    pub undo: Undo,
     reader: Reader,
 }
 
@@ -82,20 +86,26 @@ impl Data {
     /// Registers the kit's schema, so `db.aspect_key` types its aspects (the raw view).
     pub fn new(db: Osis, registry: Registry) -> Data {
         // a store error here shows again at the first write
-        if let Err(e) = db.register_schema(crate::schema::SCHEMA.file(), crate::schema::SCHEMA.source()) {
+        let d = Data::from_parts(Parts(db, Undo::default(), Arc::new(registry)));
+        if let Err(e) = d.register(&crate::schema::SCHEMA) {
             eprintln!("osis-kit: schema: {e}");
         }
-        Data::from_parts((db, Undo::default(), Arc::new(registry)))
+        d
+    }
+
+    /// Registers a schema of the app's own, so that `db.aspect_key` types its aspects.
+    pub fn register(&self, s: &osis::generated::StaticSchema) -> Result<()> {
+        self.osis.register_schema(s.file(), s.source())
     }
 
     /// What another thread may hold (`Data` carries the UI thread's graph handles).
-    pub fn parts(&self) -> (Osis, Undo, Arc<Registry>) {
-        (self.db.clone(), self.undo.clone(), self.registry.clone())
+    pub fn parts(&self) -> Parts {
+        Parts(self.osis.clone(), self.undo.clone(), self.registry.clone())
     }
 
     /// `Data` again, on another thread.
-    pub fn from_parts((db, undo, registry): (Osis, Undo, Arc<Registry>)) -> Data {
-        Data { reader: Reader { db: Reads::clone(&db), scope: None, osis: db.clone(), registry, undo: undo.clone() }, db, undo }
+    pub fn from_parts(Parts(osis, undo, registry): Parts) -> Data {
+        Data { reader: Reader { db: Reads::clone(&osis), scope: None, osis, registry, undo } }
     }
 }
 
@@ -105,7 +115,7 @@ impl Reader {
         Reader { db: db.clone(), scope: Some(scope), osis: self.osis.clone(), undo: self.undo.clone(), registry: self.registry.clone() }
     }
 
-    /// What a node's watch comes from.
+    /// The node, for what is no write: a watch, its close, a test's fixtures.
     pub(crate) fn osis(&self) -> &Osis {
         &self.osis
     }
@@ -463,7 +473,7 @@ impl Reader {
 
     /// Whether `undo(t)` has something to undo; `NotUndoable` when that cannot be undone.
     pub fn can_undo(&self, t: Tid) -> Result<bool> {
-        self.undo.can_undo(&self.osis, &self.db, &On::Thing(t))
+        Ok(self.undo.next(&self.osis, &self.db, &osis::Scope::Thing(t), false)?.is_some())
     }
 
     /// "Edited 5 min ago" for `t` (its newest content commit).
@@ -541,7 +551,7 @@ impl Reader {
 impl Data {
     /// A write of the user's, which Undo then knows of.
     pub fn write(&self) -> Write<'_> {
-        self.undo.write(&self.db)
+        self.undo.write(&self.osis)
     }
     /// `f`'s writes, in one commit.
     pub fn commit(&self, f: impl FnOnce(&mut Write<'_>) -> Result<()>) -> Result<()> {
@@ -571,7 +581,7 @@ impl Data {
     /// Undoes the last thing I did to `t` at this node (never someone else's change); `false` when there is none. Its
     /// creation is not undone.
     pub fn undo(&self, t: Tid) -> Result<bool> {
-        Ok(self.undo.undo(&self.db, &On::Thing(t))?.is_some())
+        Ok(self.undo.undo(&self.osis, &osis::Scope::Thing(t))?.is_some())
     }
     /// Adds `t` at the end of the favorites, or removes every entry showing it.
     pub fn toggle_favorite(&self, t: Tid) -> Result<()> {
@@ -763,6 +773,6 @@ impl Data {
         // home holds it, which brings it to the account's other nodes
         let home = self.home()?;
         let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| osis::Error::Network(e.to_string()))?;
-        rt.block_on(async { tokio::time::timeout(JOIN_WAIT, self.db.redeem(&l, home)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))
+        rt.block_on(async { tokio::time::timeout(JOIN_WAIT, self.osis.redeem(&l, home)).await }).unwrap_or_else(|_| Err(osis::Error::Network("could not confirm this link yet; trying again is safe".into())))
     }
 }

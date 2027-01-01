@@ -135,9 +135,13 @@ fn an_undo_gives_each_delta_its_own_expiry() {
     });
 }
 
-// spec/history.md §3: a write purged on replace is no history once it is replaced.
+// spec/history.md §3: a write purged on replace is history while nothing replaces it, whatever covers it, and none after.
 #[test]
-fn a_write_purged_on_replace_is_no_history() {
+fn a_write_purged_on_replace_is_history_while_it_stands() {
+    let first = || vec![A.keeps(DAY), B.sets("first").purged_on_replace()];
+    for h in [play(&first()), play(&[first(), vec![A.snapshots()]].concat())] {
+        check(&h, |n| assert!(n.lists("first")));
+    }
     let h = play(&[A.keeps(DAY), B.sets("first").purged_on_replace(), B.sets("second")]);
     check(&h, |n| {
         assert_eq!(n.read().as_deref(), Some("second"));

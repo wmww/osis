@@ -68,7 +68,7 @@ pub fn data(db: osis::Osis) -> Result<Data> {
     let d = Data::new(db, registry());
     for s in [&crate::schema::SCHEMA, &crate::event::SCHEMA, &crate::contact::SCHEMA] {
         // a store error here shows again at the first write
-        if let Err(e) = d.db.register_schema(s.file(), s.source()) {
+        if let Err(e) = d.register(s) {
             eprintln!("osis-app: schema: {e}");
         }
     }

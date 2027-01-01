@@ -1,5 +1,6 @@
 //! The actions layer across two nodes of one account (commits delivered by hand, the engine-level
 //! path of core's tests) and over malformed synced data.
+use osis_kit::testing::osis;
 use osis::internals::Internals as _;
 use osis::core::{BODY};
 use osis::{Ak, Tid, Value};
@@ -57,8 +58,8 @@ fn two_clocked() -> (Data, Data, Arc<ManualClock>) {
 }
 
 fn sync(a: &Data, b: &Data) {
-    deliver(&a.db, &b.db);
-    deliver(&b.db, &a.db);
+    deliver(osis(a), osis(b));
+    deliver(osis(b), osis(a));
 }
 
 fn views_in(d: &Data, v: &[Tid]) -> Vec<String> {
@@ -169,7 +170,7 @@ fn deleted_tag_is_gone() {
 fn remote_delete_of_the_open_thing() {
     let (a, b) = two();
     let n = a.create_note().unwrap();
-    let s = osis_kit::text_session::TextSession::open(&a.db, &a.undo, n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    let s = osis_kit::text_session::TextSession::open(osis(&a), osis_kit::testing::undo(&a), n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
     s.edit("", "hello");
     s.commit().unwrap();
     sync(&a, &b);
@@ -251,10 +252,10 @@ fn concurrent_favorites_converge() {
         assert!(f.contains(&t), "{f:?}");
     }
     // no writes from reads: another sync round changes nothing
-    let before = a.db.engine(|e| e.commit_ids().len());
+    let before = osis(&a).engine(|e| e.commit_ids().len());
     let _ = (a.favorites().unwrap(), b.favorites().unwrap(), a.opened().unwrap(), b.opened().unwrap());
     sync(&a, &b);
-    assert_eq!(a.db.engine(|e| e.commit_ids().len()), before);
+    assert_eq!(osis(&a).engine(|e| e.commit_ids().len()), before);
 }
 
 /// One node unfavorites a thing the other favorited while the other favorites something else.

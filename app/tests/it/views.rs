@@ -1,4 +1,5 @@
 //! What a user can observe, read as the opener's tree (toolkit-free).
+use osis_kit::testing::osis;
 use osis::core::{BODY, NAME, TAG, Tag};
 use osis::{DynamicAspectKey, Role, Tid, Value};
 use osis_app::store::data as make;
@@ -80,7 +81,7 @@ fn a_stale_viewed_as_falls_back() {
 #[test]
 fn a_chat_is_an_ordinary_thing() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     assert!(d.things().unwrap().contains(&c));
     let w = WindowState::default();
     let found = search(&osis_kit::testing::cx(&d, &w, false), "chann").unwrap();
@@ -101,7 +102,7 @@ fn a_chat_is_an_ordinary_thing() {
 #[test]
 fn a_chat_with_a_body_offers_note_too() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
     let mut w = d.write();
     w.at(c, BODY).set(&"about this".to_string()).unwrap();
     w.commit().unwrap();
@@ -116,8 +117,8 @@ fn a_chat_with_a_body_offers_note_too() {
 #[test]
 fn arrangements_expand_or_show_one_each() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
-    osis_app::facets::log::send(&d.db, c, "", "hi", None).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options::default(), d.me().unwrap(), d.home().unwrap()).unwrap();
+    osis_app::facets::log::send(&d, c, "", "hi", None).unwrap();
     let note = d.create_note().unwrap();
     let tag = create(&d, "tag").unwrap();
     d.add_tag(c, tag).unwrap();
@@ -226,10 +227,10 @@ fn an_element_spec_embeds_a_view() {
 #[test]
 fn arrangement_on_what_i_cannot_write() {
     let (a, b) = (data(), data());
-    let sync = || crate::common::sync(&a.db, &b.db);
+    let sync = || crate::common::sync(osis(&a), osis(&b));
     sync();
     let t = create(&a, "tag").unwrap();
-    a.db.set_role(t, crate::common::account(&b.db).unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
+    osis(&a).set_role(t, crate::common::account(osis(&b)).unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
     sync();
     b.set_arranged(t, &Arrange::Rows).unwrap();
     assert_eq!(b.arranged(t).unwrap(), Some(Arrange::Rows));
@@ -250,7 +251,7 @@ fn window_state_survives_reopening() {
     Act::new(&d, &w).set_state(osis_app::schema::DRAFT, "n#text", &"half".to_string()).unwrap();
     let win = d.window().unwrap();
     drop(cx);
-    let db = d.db.clone();
+    let db = osis(&d).clone();
     drop((d, w));
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
@@ -282,7 +283,7 @@ fn editor(node: &str, t: Tid, ak: &str, entry: Option<&str>) -> Key {
 
 /// What an open editor shows once the shell has taken the session's merges.
 fn shows(d: &Data, w: &WindowState, k: &Key) -> String {
-    d.db.settle().unwrap();
+    osis(d).settle().unwrap();
     w.sessions.merged(k).unwrap().0
 }
 
@@ -342,7 +343,7 @@ fn typing_before_a_merge_shows_keeps_both() {
     // two's write merges into one's session; one's widget still shows "hello world"
     w.sessions.typed(&two, "HELLO world").unwrap();
     w.sessions.commit(t).unwrap();
-    d.db.settle().unwrap();
+    osis(&d).settle().unwrap();
     // one types at the end, over the text it shows
     w.sessions.typed(&one, "hello world!").unwrap();
     let (text, shown, edits) = w.sessions.merged(&one).unwrap();
@@ -365,7 +366,7 @@ fn composer(n: &Node) -> Composer {
 fn send_clears_the_draft_in_open_editors() {
     use osis_app::schema::DRAFT;
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
     let cx = osis_kit::testing::cx(&d, &w, false);
@@ -390,14 +391,14 @@ fn send_clears_the_draft_in_open_editors() {
 #[test]
 fn a_message_reruns_the_chat_only() {
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let other = d.create_note().unwrap();
     let w = WindowState::default();
     page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
     page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
     w.graph.record();
-    osis_app::facets::log::send(&d.db, c, "", "hello", None).unwrap();
+    osis_app::facets::log::send(&d, c, "", "hello", None).unwrap();
     page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
     let ran = w.graph.recorded();
     assert!(ran.iter().any(|k| k.contains("content:stream")), "the chat re-rendered: {ran:?}");
@@ -419,15 +420,15 @@ fn one_message_renders_one_node() {
         }
     }
     let d = data();
-    let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
+    let c = osis_chat::create(osis(&d), &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
     osis_kit::testing::cx(&d, &w, false);
     let (mut tree, mut screen) = (osis_kit::view::Tree::default(), Screen::default());
     tree.show(&w, &mut screen, &format!("page:{c}"), &osis_kit::views::open_spec(c)).unwrap();
     w.graph.record();
-    osis_app::facets::log::send(&d.db, c, "", "hello", None).unwrap();
-    d.db.settle().unwrap();
+    osis_app::facets::log::send(&d, c, "", "hello", None).unwrap();
+    osis(&d).settle().unwrap();
     tree.update(&w, &mut screen).unwrap();
     let keys = w.graph.recorded();
     let renders: Vec<_> = keys.iter().filter(|k| k.contains("\"render\"")).collect();
@@ -501,7 +502,7 @@ fn a_second_rename_undoes_back_to_the_first_after_reopen() {
         w.sessions.typed(&k, "second").unwrap();
     }
     assert_eq!(d.name(t).unwrap(), "second", "a closed editor commits");
-    let db = d.db.clone();
+    let db = osis(&d).clone();
     drop(d);
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
@@ -574,8 +575,8 @@ fn stream_pages_have_no_gaps_or_duplicates() {
     while page.more {
         let k = key(&page.rows[0]);
         if !late {
-            log::send(&d.db, c, "", "while paging", None).unwrap();
-            d.db.settle().unwrap();
+            log::send(&d, c, "", "while paging", None).unwrap();
+            osis(&d).settle().unwrap();
             late = true;
         }
         page = stream_page(&cx, &[c], &At::Before(k, None), 16).unwrap();
@@ -605,7 +606,7 @@ fn chat_change(n: usize, change: impl FnOnce(&Data, Tid, &[osis::CommitId])) -> 
     w.graph.take_costs();
     w.graph.record();
     change(&d, c, &ids);
-    d.db.settle().unwrap();
+    osis(&d).settle().unwrap();
     osis_kit::testing::cx(&d, &w, false);
     tree.update(&w, &mut screen).unwrap();
     let ran = w.graph.recorded();
@@ -619,7 +620,7 @@ fn chat_change(n: usize, change: impl FnOnce(&Data, Tid, &[osis::CommitId])) -> 
 /// the same at n and 10n messages: no quote reruns but the edited message's.
 #[test]
 fn an_edit_rebuilds_one_row_flat_in_history() {
-    let edit_newest = |d: &Data, c: Tid, ids: &[osis::CommitId]| osis_chat::edit(&d.db, c, *ids.last().unwrap(), "edited").unwrap();
+    let edit_newest = |d: &Data, c: Tid, ids: &[osis::CommitId]| osis_chat::edit(osis(d), c, *ids.last().unwrap(), "edited").unwrap();
     let (renders_s, work_s, rows_s, ran) = chat_change(10, edit_newest);
     assert!(!ran.iter().any(|k| k.contains("\"quote\"")), "no quote moved: {ran:?}");
     let (renders_l, work_l, rows_l, _) = chat_change(100, edit_newest);
@@ -627,7 +628,7 @@ fn an_edit_rebuilds_one_row_flat_in_history() {
     assert_eq!((renders_l, rows_l), (1, 1));
     assert_eq!(work_s, work_l, "an edit's work at 10 and 100 messages");
     // the quoted message edited: its quote reruns, and every shown row quoting it changes
-    let (_, _, rows, ran) = chat_change(10, |d, c, ids| osis_chat::edit(&d.db, c, ids[0], "first, edited").unwrap());
+    let (_, _, rows, ran) = chat_change(10, |d, c, ids| osis_chat::edit(osis(d), c, ids[0], "first, edited").unwrap());
     assert_eq!(ran.iter().filter(|k| k.contains("\"quote\"")).count(), 1, "{ran:?}");
     assert_eq!(rows, 11, "the first and the ten rows answering it");
 }
@@ -636,7 +637,7 @@ fn an_edit_rebuilds_one_row_flat_in_history() {
 #[test]
 fn a_new_message_reruns_no_quote() {
     let (_, _, rows, ran) = chat_change(10, |d, c, ids| {
-        osis_app::facets::log::send(&d.db, c, "", "new", Some(ids[0])).unwrap();
+        osis_app::facets::log::send(d, c, "", "new", Some(ids[0])).unwrap();
     });
     assert!(!ran.iter().any(|k| k.contains("\"quote\"")), "{ran:?}");
     assert_eq!(rows, 1);

@@ -7,7 +7,7 @@
 - **Kept**: a delta in accessible history (§3) stays at every honest node holding it until it leaves, unless it is purged, expires or turns invalid.
 - **History is the setting's alone**: what is accessible turns on the settings and on when deltas were made and replaced, never on what a node compacted, when, or what reached it first.
 - **Prompt**: no honest node keeps purged content once it holds the purge and what judges it, nor expired content past its expiry: no batching and no bin. A node keeping another unit carrying the thing in a blind store drops purged content once a writer of that unit's thing syncs with it (§8 At stores).
-- **Final**: purged and expired content never returns while the purge stands. A body that left history never comes back into it, whatever is set later. Content purged on replace never becomes history, whatever the setting, even if the replacing write turns invalid. An undo never brings back what another party purged.
+- **Final**: purged and expired content never returns while the purge stands. A body that left history never comes back into it, whatever is set later. Content purged on replace is no history once replaced, whatever the setting, even if the replacing write turns invalid. An undo never brings back what another party purged.
 - **Reclaim leaves no trace**: dropping as covered, out of history or at release keeps no record of what went, and promises only that nothing builds up: a copy arriving later is judged again (notes/deletion.md).
 - **Determined**: every judgement here is a function of the commits held, the node's trust set and its clock, never of arrival order.
 
@@ -52,7 +52,7 @@ A thing's `retention^.0` says how long history keeps each aspect's replaced bodi
 - **Accessible history**: a valid delta stamped w is **in history** at time t while all of these hold:
   - every setting in force from w on, the current one included, keeps history of its AK: one written while none did never is, whatever is set later;
   - it is live, or, replaced at r, at each time from r to t the setting then in force kept a delta replaced at r that long: `forever`, or D past r. So leaving is final, and shortening acts at once;
-  - it is not purged on replace.
+  - it is live, or not purged on replace; and one purged on replace is held.
 
   Never in history are a snapshot, a delta of fixed retention and an invalid one. A delta not held is in history as a live one is (§4 Not held). The clock is judged by its latest reading (spec/sync-streams.md §1), so none moving back puts a delta back.
 - **Settings kept**: a replaced setting is kept while an older valid setting is held, and while some AK has had history in every setting from it to the current one, as a delta written under it may be in history. Otherwise it goes as any body does. So settings leave oldest first: one dropped while an older one is held, the older having arrived later, counts as missing (§4 Fetched back).

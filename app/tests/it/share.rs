@@ -1,5 +1,6 @@
 //! Two accounts (commits delivered by hand, as in `sync`): who can see a thing, tagging (adds or
 //! nests only: sharing a tag grants it a role on each note, notes/tags.md, Sharing a tag), undo across accounts.
+use osis_kit::testing::osis;
 use osis::core::NAME;
 use osis::{Role};
 use osis_kit::store::Data;
@@ -12,7 +13,7 @@ fn visibility(d: &Data, t: osis::Tid) -> osis::Result<osis_kit::facets::about::V
 }
 
 fn sync(a: &Data, b: &Data) {
-    crate::common::sync(&a.db, &b.db);
+    crate::common::sync(osis(a), osis(b));
 }
 
 /// Alice and Bob, two accounts, each with a home; each holds the other's commits.
@@ -40,8 +41,8 @@ fn accept(d: &Data, other: &Data, t: osis::Tid) {
 fn shared_tag(a: &Data, b: &Data, role: Role) -> (osis::Tid, osis::ActorId) {
     let tag = osis_kit::facets::create(a, "tag").unwrap();
     // the tests share notes with it, which the app does not do yet
-    let actor = a.db.make_actor(tag).unwrap();
-    a.db.set_role(tag, crate::common::account(&b.db).unwrap(), crate::common::full(role), Default::default()).unwrap();
+    let actor = osis(a).make_actor(tag).unwrap();
+    osis(a).set_role(tag, crate::common::account(osis(b)).unwrap(), crate::common::full(role), Default::default()).unwrap();
     (tag, actor)
 }
 
@@ -68,7 +69,7 @@ fn a_shared_tag_leaves_out_what_its_reader_cannot_read() {
     let (a, b) = two_people();
     let (tag, actor) = shared_tag(&a, &b, Role::Read);
     let (shown, private) = (osis_kit::facets::create(&a, "note").unwrap(), osis_kit::facets::create(&a, "note").unwrap());
-    a.db.set_role(shown, actor, crate::common::full(Role::Read), Default::default()).unwrap();
+    osis(&a).set_role(shown, actor, crate::common::full(Role::Read), Default::default()).unwrap();
     for n in [shown, private] {
         a.add_tag(n, tag).unwrap();
     }
@@ -90,12 +91,12 @@ fn visibility_through_someone_elses_tag() {
     accept(&b, &a, tag);
     let nb = osis_kit::facets::create(&b, "note").unwrap();
     b.add_tag(nb, tag).unwrap();
-    b.db.set_role(nb, actor, crate::common::full(Role::Write), Default::default()).unwrap();
+    osis(&b).set_role(nb, actor, crate::common::full(Role::Write), Default::default()).unwrap();
     let r = visibility(&b, nb).unwrap();
     assert_eq!((r.people.len(), r.via.clone()), (1, vec![tag]), "{r:?}");
     assert_ne!(r.who(), "Only you");
     let na = osis_kit::facets::create(&a, "note").unwrap();
-    a.db.set_role(na, crate::common::account(&b.db).unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
+    osis(&a).set_role(na, crate::common::account(osis(&b)).unwrap(), crate::common::full(Role::Read), Default::default()).unwrap();
     sync(&a, &b);
     accept(&b, &a, na);
     assert_eq!(visibility(&b, na).unwrap().people.len(), 1, "Alice, its mint admin");
@@ -108,7 +109,7 @@ fn what_keeps_a_link_is_no_thing_of_the_users() {
     let (t, home) = (osis_kit::facets::create(&a, "note").unwrap(), a.home().unwrap());
     let (things, held) = (a.things().unwrap(), a.strongs(home).unwrap());
     assert!(things.contains(&t));
-    a.db.make_link(t, Role::Read, home, Default::default()).unwrap();
+    osis(&a).make_link(t, Role::Read, home, Default::default()).unwrap();
     let kept: Vec<_> = a.strongs(home).unwrap().iter().copied().filter(|x| !held.contains(x)).collect();
     assert_eq!(kept.len(), 1, "the home holds what keeps it");
     assert_eq!(a.things().unwrap(), things);
@@ -122,11 +123,11 @@ fn visibility_is_who_may_read() {
     let (a, b) = two_people();
     let t = osis_kit::facets::create(&a, "note").unwrap();
     let who = || visibility(&a, t).unwrap().who();
-    a.db.set_role(t, crate::common::account(&b.db).unwrap(), crate::common::full(Role::Sync), Default::default()).unwrap();
+    osis(&a).set_role(t, crate::common::account(osis(&b)).unwrap(), crate::common::full(Role::Sync), Default::default()).unwrap();
     assert_eq!(who(), "Only you");
-    a.db.make_link(t, Role::Read, a.home().unwrap(), Default::default()).unwrap();
+    osis(&a).make_link(t, Role::Read, a.home().unwrap(), Default::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link");
-    a.db.set_role(t, osis::ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
+    osis(&a).set_role(t, osis::ActorId::PUBLIC, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(who(), "You, anyone with the link, everyone");
 }
 
@@ -136,12 +137,12 @@ fn visibility_is_who_may_read() {
 fn a_reader_is_offered_no_change() {
     use osis_kit::view::Block;
     let (a, b) = two_people();
-    let account = crate::common::account(&b.db).unwrap();
+    let account = crate::common::account(osis(&b)).unwrap();
     for kind in ["note", "event", "person", "chat"] {
         let t = match kind {
             "chat" => {
-                let c = osis_chat::create(&a.db, &Default::default(), a.me().unwrap(), a.home().unwrap()).unwrap();
-                osis_app::facets::log::send(&a.db, c, "", "a message", None).unwrap();
+                let c = osis_chat::create(osis(&a), &Default::default(), a.me().unwrap(), a.home().unwrap()).unwrap();
+                osis_app::facets::log::send(&a, c, "", "a message", None).unwrap();
                 c
             }
             _ => osis_kit::facets::create(&a, kind).unwrap(),
@@ -165,12 +166,12 @@ fn a_reader_is_offered_no_change() {
             };
             blocks.iter().flat_map(|x| of(x)).collect::<Vec<_>>()
         };
-        a.db.set_role(t, account, crate::common::full(Role::Read), Default::default()).unwrap();
+        osis(&a).set_role(t, account, crate::common::full(Role::Read), Default::default()).unwrap();
         sync(&a, &b);
         accept(&b, &a, t);
         assert_eq!(b.db.role_on(t).unwrap(), Some(Role::Read));
         assert_eq!(changes(), Vec::<String>::new(), "{kind}");
-        a.db.set_role(t, account, crate::common::full(Role::Write), Default::default()).unwrap();
+        osis(&a).set_role(t, account, crate::common::full(Role::Write), Default::default()).unwrap();
         sync(&a, &b);
         assert!(changes().iter().any(|c| c == "Add"), "{kind}: {:?}", changes());
     }
@@ -186,7 +187,7 @@ fn undo_is_mine_and_keeps_the_thing() {
     assert!(!a.undo(n).unwrap(), "nothing to undo on a new thing");
     assert!(a.things().unwrap().contains(&n));
     a.add_tag(n, tag).unwrap();
-    a.db.set_role(n, actor, crate::common::full(Role::Write), Default::default()).unwrap();
+    osis(&a).set_role(n, actor, crate::common::full(Role::Write), Default::default()).unwrap();
     let mut w = a.write();
     w.at(n, NAME).set(&"mine".to_string()).unwrap();
     w.commit().unwrap();
@@ -221,7 +222,7 @@ fn edited_time() {
     let made = a.changed(n).unwrap().unwrap();
     let (tag, actor) = shared_tag(&a, &b, Role::Read);
     a.add_tag(n, tag).unwrap();
-    a.db.set_role(n, actor, crate::common::full(Role::Read), Default::default()).unwrap();
+    osis(&a).set_role(n, actor, crate::common::full(Role::Read), Default::default()).unwrap();
     assert_eq!(a.changed(n).unwrap(), Some(made), "a strong or a grant is not an edit");
 }
 

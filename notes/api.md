@@ -221,9 +221,7 @@ let w = db.watch(move |w| {
 10. Be told how many connected nodes take no more of a thing: whether one does.
 11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer (`osis-chat resend` went).
 12. Go by when something reached this node. `osis-chat read --new` remembers what it has shown instead, one memory per store: two readers of one store share it, and a message behind the newest 512 shown is not told as new.
-13. Undo from history, after a restart or in the CLI, on a thing that does not keep every aspect, or further back than it keeps: refused, where an older act might have been taken for the last (notes/undo.md). One aspect that is kept still goes.
-14. Undo over several things at once in the CLI, and ask which commit it would take. `osis undo` takes a thing or one aspect; `osis history` shows the newest.
-15. Filter the CLI's listing by author, kind or effect: each line says the author, whether it is in effect and what it reverts.
+13. Undo from history, after a restart or in the CLI, where it cannot be told that the act found was the last: on a thing that does not keep every aspect, further back than it keeps, or where somebody else wrote twice at one place since (notes/undo.md). One aspect that is kept and that nobody else wrote still goes.
 
 ## Unsure
 - **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.

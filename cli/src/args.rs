@@ -81,6 +81,20 @@ pub struct WriteFlags {
     pub purge_by: Option<String>,
 }
 
+/// Where `undo` and `redo` look for the last act.
+#[derive(Args, Debug, Clone)]
+pub struct UndoOn {
+    #[arg(required_unless_present = "aspect")]
+    pub t: Option<String>,
+    pub ak: Option<String>,
+    /// The last on any of these aspects (repeatable)
+    #[arg(long, num_args = 2, value_names = ["T", "AK"], action = clap::ArgAction::Append, conflicts_with = "t")]
+    pub aspect: Vec<String>,
+    /// Only print the commit it would revert
+    #[arg(long)]
+    pub next: bool,
+}
+
 /// A page of commits, or `--follow`.
 #[derive(Args, Debug, Clone, Default)]
 pub struct ListArgs {
@@ -95,8 +109,17 @@ pub struct ListArgs {
     pub after: Option<String>,
     #[arg(long = "max", value_name = "N", default_value_t = PAGE)]
     pub max: usize,
-    /// Print each commit that reads otherwise from now on, until Ctrl-C
-    #[arg(long, conflicts_with_all = ["oldest", "before", "after", "max"])]
+    /// By this author (repeatable)
+    #[arg(long, value_name = "A", allow_hyphen_values = true)]
+    pub author: Vec<String>,
+    /// content, revert or role (repeatable)
+    #[arg(long, value_name = "KIND")]
+    pub kind: Vec<String>,
+    /// Only commits in effect (true) or reverted (false)
+    #[arg(long, value_name = "BOOL")]
+    pub in_effect: Option<bool>,
+    /// Print each commit that reads otherwise from now on, until Ctrl-C; no filter applies
+    #[arg(long, conflicts_with_all = ["oldest", "before", "after", "max", "author", "kind", "in_effect"])]
     pub follow: bool,
     /// With --follow: stop after N commits
     #[arg(long, requires = "follow")]
@@ -227,9 +250,15 @@ pub enum Cmd {
     },
     /// Undo what this node did last to T, or to its aspect AK: only from history that tells what that was. To undo a write
     /// made just now, revert the commit it printed
-    Undo { t: String, ak: Option<String> },
+    Undo {
+        #[command(flatten)]
+        on: UndoOn,
+    },
     /// Make again what `undo` undid last there, unless something was done since
-    Redo { t: String, ak: Option<String> },
+    Redo {
+        #[command(flatten)]
+        on: UndoOn,
+    },
     /// Take back any one commit, whoever made it; a revert too, which makes its change again
     Revert { id: String },
     /// The roles granted on T, by actor (--watch: one line per change)
