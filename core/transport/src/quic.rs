@@ -52,14 +52,14 @@ fn accept_loop(ep: quinn::Endpoint) -> tokio::sync::mpsc::Receiver<Accepted> {
     let hs = Arc::new(crate::util::Bounded::new(MAX_INCOMING));
     tokio::spawn(async move {
         while let Some(inc) = ep.accept().await {
-            let (tx, hs) = (tx.clone(), hs.clone());
+            let (tx, hs, ep) = (tx.clone(), hs.clone(), ep.clone());
             let (id, gate) = hs.start();
             tokio::spawn(async move {
                 let _ = crate::util::race(&gate, async {
                     let from = canonical(inc.remote_address());
                     let c = inc.await.map_err(handshake_err)?;
                     let proto = protocol(&c).and_then(|p| crate::p2p::Alpn::of(&p));
-                    if let (Some(alpn), Some(c)) = (proto, keyed(c)) {
+                    if let (Some(alpn), Some(c)) = (proto, keyed(c, &ep)) {
                         let _ = tx.send((c, alpn, from)).await;
                     }
                     Ok(())
@@ -384,10 +384,10 @@ pub(crate) fn random_seed() -> Result<zeroize::Zeroizing<[u8; 32]>, Error> {
 
 /// A connection the serving side accepted, with its client's key; closed when the key is no
 /// ML-DSA-65 key.
-fn keyed(c: quinn::Connection) -> Option<QuicConn> {
+fn keyed(c: quinn::Connection, ep: &quinn::Endpoint) -> Option<QuicConn> {
     let peer = c.peer_identity().and_then(|id| id.downcast::<Vec<CertificateDer<'static>>>().ok()).and_then(|certs| certs.first().and_then(|d| key_of_spki(d.as_ref())));
     match peer {
-        Some(peer) => Some(QuicConn { c, peer }),
+        Some(peer) => Some(QuicConn { c, peer, ep: ep.clone() }),
         None => {
             c.close(0u32.into(), b"key");
             None
@@ -410,7 +410,7 @@ async fn connect(ep: &quinn::Endpoint, to: SocketAddr, key: PublicKey, own: Opti
     match connecting.await {
         Ok(c) => {
             let proto = protocol(&c).unwrap_or_default();
-            Ok((QuicConn { c, peer: key }, proto))
+            Ok((QuicConn { c, peer: key, ep: ep.clone() }, proto))
         }
         Err(_) if pin.mismatched() => Err(Error::KeyMismatch),
         Err(e) => Err(handshake_err(e)),
@@ -477,6 +477,10 @@ impl Listener for QuicListener {
     fn close(&self) {
         self.sock.close();
     }
+
+    async fn shutdown(&self) {
+        end(&self.sock.ep).await;
+    }
 }
 
 impl Drop for QuicListener {
@@ -489,6 +493,14 @@ impl Drop for QuicListener {
 pub struct QuicConn {
     pub(crate) c: quinn::Connection,
     pub(crate) peer: PublicKey,
+    ep: quinn::Endpoint,
+}
+
+/// Closes `ep` and waits until nothing of it is left: its tasks, which send each close, run on a runtime about to go.
+/// quinn ends each connection a few round trips after its close, whether or not its peer answers.
+async fn end(ep: &quinn::Endpoint) {
+    ep.close(0u32.into(), b"");
+    ep.wait_idle().await;
 }
 
 impl QuicConn {
@@ -532,6 +544,10 @@ impl Connection for QuicConn {
 
     fn close(&self) {
         self.c.close(0u32.into(), b"");
+    }
+
+    async fn shutdown(&self) {
+        end(&self.ep).await;
     }
 }
 
@@ -668,6 +684,10 @@ impl Sock for QuicSock {
 
     fn close(&self) {
         self.ep.close(0u32.into(), b"");
+    }
+
+    async fn shutdown(&self) {
+        end(&self.ep).await;
     }
 }
 

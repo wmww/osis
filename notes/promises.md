@@ -87,7 +87,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [store-verifies] **A store takes only what verifies, by the grants it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
 - [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
-- [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API), closing-node-not-told.
+- [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API).
 
 ## Versioning (spec/versioning.md)
 - [old-data-readable] **Old data stays readable; no migrations**: unknown until a release. Not testable: nothing is old yet (schemas, conformance vectors).

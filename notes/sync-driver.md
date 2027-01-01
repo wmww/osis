@@ -32,6 +32,7 @@ Candidates, reasons and retries: the doc of `driver/dials.rs`.
 
 ## Links
 `Links { dial, send, close, read, wake }` is all a node needs of the world. Sync never learns how a peer is reached. `TransportLinks` is the product's; tests use an in-memory one.
+- A node that closes tells its peers first (`TransportLinks::shutdown`), as quinn sends a close from tasks that end with the runtime. Otherwise a peer counts the node connected until the idle timeout.
 - Replacing a listener's keys closes sessions made under a key no listener has any more: a revoked contact must not keep a live channel. Sockets stay open, as quinn cannot rebind a port in use.
 
 ## Sessions

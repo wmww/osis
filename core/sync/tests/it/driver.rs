@@ -1041,6 +1041,56 @@ fn a_listener_set_with_a_live_connection_listens_again() {
     });
 }
 
+// spec/sync-transport.md §2: a node that goes, its runtime with it, tells its peers, those it dialed and those that dialed
+// it, over real QUIC and `peer://` sockets on loopback: none waits out the idle timeout.
+#[test]
+fn a_node_that_goes_tells_its_peers() {
+    use osis_sync::{Input, Links, Listening, TransportLinks};
+    use osis_transport::{StaticSecret, link};
+    fn goes<T: osis_transport::Transport>(new: impl Fn() -> T, url: &str) {
+        let own = || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        // one thread: the node's tasks run only while it is waited for, so a close left to them is never sent
+        let (peer, node) = (own(), tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap());
+        let clock: Arc<dyn osis_base::Clock> = Arc::new(osis_base::SystemClock);
+        let (s1, s2) = (StaticSecret::from_bytes([1; 32]), StaticSecret::from_bytes([2; 32]));
+        let w = Duration::from_secs(5);
+        let (out, mut took) = tokio::sync::mpsc::channel(1);
+        let at = peer.block_on(async {
+            let l = osis_transport::listen_all(&new(), Vec::new(), &[url.to_string()], &s1).await.unwrap().remove(0);
+            let at = osis_transport::Listener::address(&l);
+            tokio::spawn(link::serve(l, w, w, out));
+            at
+        });
+        let mut links = node.block_on(async { TransportLinks::new(Arc::new(new()), clock) });
+        let here = node.block_on(links.listen(Listening::Urls, &[url.to_string()], &s2)).unwrap().remove(0);
+        let dialer = new();
+        let dialed = peer.spawn(async move {
+            let l = link::dial(&dialer, &here, w).await.unwrap();
+            assert!(l.tx.send(b"hi".to_vec(), usize::MAX));
+            l
+        });
+        node.block_on(async {
+            links.dial(ConnId(1), &at);
+            let mut up = 0;
+            while up < 2 {
+                if let Input::Up { conn, .. } = links.next().await {
+                    links.send(conn, b"hi");
+                    up += 1;
+                }
+            }
+        });
+        let (dialed, served) = (peer.block_on(dialed).unwrap(), peer.block_on(took.recv()).unwrap());
+        node.block_on(links.shutdown());
+        node.shutdown_background();
+        for mut l in [dialed, served] {
+            let ended = peer.block_on(async { tokio::time::timeout(w, async { while l.rx.recv().await.is_some() {} }).await });
+            assert!(ended.is_ok(), "told at once");
+        }
+    }
+    goes(osis_transport::Quic::new, "quic://127.0.0.1:0");
+    goes(|| osis_transport::P2p::new(osis_transport::QuicUdp::new()), "peer://127.0.0.1:0");
+}
+
 // spec/sync-transport.md §1 (address), §2 (QUIC v1): a configured address is dialed through the
 // product's `TransportLinks` over loopback QUIC; the dial comes up and the peer's session answers.
 #[test]

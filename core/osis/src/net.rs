@@ -360,11 +360,12 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
     if start.discover {
         let _ = links.discover().await;
     }
+    // every way out tells the peers, before the runtime may go (`OwnRuntime`)
     loop {
         tokio::select! {
             input = links.next() => {
                 let main = matches!(input, Input::Up { conn, .. } if links.unix(conn));
-                let Some(db) = db.hold() else { return };
+                let Some(db) = db.hold() else { break };
                 blocking(|| db.step(input, main));
                 drop(db);
                 if let Some(h) = &hook {
@@ -372,7 +373,7 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
                 }
             }
             c = rx.recv() => match c {
-                None => return,
+                None => break,
                 Some(Ctl::Out(out)) => apply(out, &mut links),
                 Some(Ctl::Listening(reply)) => {
                     let _ = reply.send(sets.at.values().flatten().cloned().collect());
@@ -387,6 +388,7 @@ async fn drive<T: Transport>(db: WeakOsis, mut links: TransportLinks<T>, mut rx:
             },
         }
     }
+    links.shutdown().await;
 }
 
 /// What the driver listens at: each listener set's addresses as bound (`Listening`), under one key.

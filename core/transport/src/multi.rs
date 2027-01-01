@@ -146,6 +146,10 @@ impl Listener for MultiListener {
     fn close(&self) {
         each!(self, l => l.close())
     }
+
+    async fn shutdown(&self) {
+        each!(self, l => l.shutdown().await)
+    }
 }
 
 impl Connection for MultiConn {
@@ -174,6 +178,10 @@ impl Connection for MultiConn {
 
     fn close(&self) {
         each!(self, c => c.close())
+    }
+
+    async fn shutdown(&self) {
+        each!(self, c => c.shutdown().await)
     }
 }
 

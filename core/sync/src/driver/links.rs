@@ -48,6 +48,7 @@ struct Live {
     /// transport's flow control).
     next_read: Arc<tokio::sync::Notify>,
     tasks: [JoinHandle<()>; 2],
+    cut: link::Cut,
 }
 
 impl Drop for Live {
@@ -174,6 +175,21 @@ impl<T: Transport> TransportLinks<T> {
         out
     }
 
+    /// Ends every connection and listener, resolving once each peer was told: dropping it alone tells them only while the
+    /// runtime goes on, and a peer not told counts this node connected until the transport's idle timeout.
+    pub async fn shutdown(mut self) {
+        let mut live = std::mem::take(&mut self.live);
+        live.values().for_each(|l| l.cut.start());
+        for set in self.listeners.keys().copied().collect::<Vec<_>>() {
+            for l in self.take_listeners(set).await {
+                osis_transport::Listener::shutdown(&l).await;
+            }
+        }
+        for l in live.values_mut() {
+            l.cut.ended().await;
+        }
+    }
+
     /// Starts the transport's discovery (spec/sync-transport.md §4): what it finds comes as
     /// `Input::Discovered`, what its listeners take as accepted connections.
     pub async fn discover(&mut self) -> Result<(), Error> {
@@ -259,7 +275,7 @@ impl<T: Transport> TransportLinks<T> {
     /// the listener set that took it.
     fn up(&mut self, conn: ConnId, l: Link, dialed: bool, set: Option<Listening>, listener: [u8; 32]) -> Input {
         let took = set.map(|s| (s, listener));
-        let Link { peer_key, rank, tx, mut rx, peer, .. } = l;
+        let Link { peer_key, rank, tx, mut rx, peer, cut } = l;
         let unix = matches!(peer, osis_transport::Peer::Unix { .. });
         let ev = self.tx.clone();
         let next_read = Arc::new(tokio::sync::Notify::new());
@@ -284,7 +300,7 @@ impl<T: Transport> TransportLinks<T> {
                 }
             }
         });
-        self.live.insert(conn, Live { tx, unix, took, next_read, tasks: [reader, taken] });
+        self.live.insert(conn, Live { tx, unix, took, next_read, tasks: [reader, taken], cut });
         Input::Up { conn, peer: NodeKey(peer_key), rank, dialed, listener: NodeKey(listener) }
     }
 }

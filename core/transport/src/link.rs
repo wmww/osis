@@ -106,6 +106,26 @@ pub struct Link {
     pub rank: Rank,
     pub tx: LinkTx,
     pub rx: LinkRx,
+    pub cut: Cut,
+}
+
+/// Ends a link's connection at once, before the runtime goes (`Connection::shutdown`).
+#[derive(Debug)]
+pub struct Cut {
+    told: Arc<tokio::sync::Notify>,
+    pump: tokio::task::JoinHandle<()>,
+}
+
+impl Cut {
+    /// Starts it, for `ended` to wait on.
+    pub fn start(&self) {
+        self.told.notify_one();
+    }
+
+    /// Resolves once it is done, the peer told.
+    pub async fn ended(&mut self) {
+        let _ = (&mut self.pump).await;
+    }
 }
 
 /// Counts a connection's live sessions; decrements on drop.
@@ -125,7 +145,7 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
     let taken = Arc::new(AtomicU64::new(0));
     let moved = Arc::new(tokio::sync::Notify::new());
     let (q, t, m) = (queued.clone(), taken.clone(), moved.clone());
-    tokio::spawn(async move {
+    let pump = async move {
         'pump: while let Some(b) = wrx.recv().await {
             for piece in b.chunks(WRITE_CHUNK) {
                 let r = send.write_all(piece).await;
@@ -143,6 +163,14 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
             c.close();
         }
         drop(live);
+    };
+    let told = Arc::new(tokio::sync::Notify::new());
+    let (conn, asked) = (c.clone(), told.clone());
+    let pump = tokio::spawn(async move {
+        tokio::select! {
+            () = pump => {}
+            () = asked.notified() => conn.shutdown().await,
+        }
     });
     let (rtx, rrx) = mpsc::channel(1);
     let want = Arc::new(tokio::sync::Notify::new());
@@ -165,7 +193,7 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
             }
         }
     });
-    Link { peer_key: c.peer_key(), peer: c.peer(), rank: c.rank(), tx: LinkTx { tx, queued, taken, moved }, rx: LinkRx { rx: rrx, want } }
+    Link { peer_key: c.peer_key(), peer: c.peer(), rank: c.rank(), tx: LinkTx { tx, queued, taken, moved }, rx: LinkRx { rx: rrx, want }, cut: Cut { told, pump } }
 }
 
 /// Dials `addr` and opens one session on it. The connection closes when the session ends.

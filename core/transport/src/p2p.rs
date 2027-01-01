@@ -169,6 +169,11 @@ pub trait Sock: Send + Sync + 'static {
     /// A socket bound with a secret accepts under `secret` from now on; its connections go on.
     fn serve_as(&self, secret: &StaticSecret) -> Result<(), Error>;
     fn close(&self);
+    /// `close`, resolving once the peers of its connections were told.
+    fn shutdown(&self) -> impl Future<Output = ()> + Send {
+        self.close();
+        std::future::ready(())
+    }
 }
 
 /// A punch's whole datagram: one byte, shorter than any QUIC packet, so a QUIC endpoint drops it
@@ -556,6 +561,19 @@ impl<C: Connection> Connection for P2pConn<C> {
         match self {
             P2pConn::Direct(c, _) => c.close(),
             P2pConn::Relayed(r) => r.close(),
+        }
+    }
+
+    /// A relayed one's listener has its relay told as its registration closes (`P2pListener`).
+    async fn shutdown(&self) {
+        match self {
+            P2pConn::Direct(c, _) => c.shutdown().await,
+            P2pConn::Relayed(r) => {
+                r.close();
+                if let Some(c) = &r.under {
+                    c.shutdown().await;
+                }
+            }
         }
     }
 }
@@ -1334,6 +1352,11 @@ impl<U: Udp> Listener for P2pListener<U> {
     fn close(&self) {
         self.stop.close();
         self.sock.close();
+    }
+
+    async fn shutdown(&self) {
+        self.stop.close();
+        self.sock.shutdown().await;
     }
 }
 

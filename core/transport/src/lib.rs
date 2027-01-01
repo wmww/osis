@@ -203,6 +203,11 @@ pub trait Listener: Send + 'static {
     /// moment it closes, so a fresh `listen` takes it.
     fn relisten(&mut self, cfg: &ListenConfig) -> impl Future<Output = Result<bool, Error>> + Send;
     fn close(&self);
+    /// `close` before the runtime goes: resolves once the peers of its connections were told.
+    fn shutdown(&self) -> impl Future<Output = ()> + Send {
+        self.close();
+        std::future::ready(())
+    }
 }
 
 /// An authenticated, confidential connection carrying ordered bidirectional streams.
@@ -228,6 +233,11 @@ pub trait Connection: Clone + Send + Sync + 'static {
     /// Abrupt close: pending and later operations on both sides fail with `Closed`;
     /// data not yet read is lost. A graceful end finishes streams and waits for the peer first.
     fn close(&self);
+    /// `close` before the runtime goes: resolves once the peer was told, and ends whatever shares its socket.
+    fn shutdown(&self) -> impl Future<Output = ()> + Send {
+        self.close();
+        std::future::ready(())
+    }
 }
 
 /// The sending half of a stream. Dropping it finishes the stream.
