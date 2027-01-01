@@ -19,6 +19,6 @@ Other shapes have the same cause: in place of 1 to 3 a leave of Bob's own, dated
 
 **What it does.** T is pending at Wes until he chooses, as in any fork. If he chooses Ann, all is well. If he chooses Bob, a blind store serves neither Bob nor whom he let in since, newcomers read T without them, and nobody is told why. Where the two come in two batches, or Wes had not heard 1, nothing of this happens. A node on Bob's side from before leaves it once it hears Carl's revoke; there Carl is an admin in good standing.
 
-**No key is let go of for good**: a blind store keeps every key that does not count there, and a reader each it has something under (spec/keys.md §9; `State::named`). Read in the code, not run.
+**No key is let go of for good**: a blind store keeps every key that does not count there, and a reader each it has something under (spec/keys.md §9; `State::named`). Seen of the store, with the story played in the engine and the store opened again (the reader's half is read in the code alone): of the role commits that Wes and Bob made on Bob's side it drops no part. The text written there it does not keep, so that lies with the nodes of that side alone.
 
 **To see it**: in core/test/roles-model, `FROM=234386 WORLDS=1 cargo test -p roles-model --test sides -- --nocapture` (the shape with the leave). That test passes over every world where the open reading leaves nothing undecided (`if m.unsure().is_empty()`), and the story above is one. With that line out, world 1154631 has Carl. Once mended, the line goes, or the test does not hold it.
