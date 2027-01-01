@@ -1,4 +1,4 @@
-//! What a node has to say (spec/validity.md §1.8, spec/actors.md §5.4): what fell to a lowering, or may be another's by a
+//! What a node has to say (spec/validity.md §1.8, spec/actors.md §5.5): what fell to a lowering, or may be another's by a
 //! succession, though it was had in time or its writer is in; and what of that would stand by its word.
 
 use crate::content::{FactClass, Store};
@@ -82,7 +82,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Whether what held commit `c` does on `on` may be taken by the date of its author's succession `s`, by one who trusts
-    /// nothing (spec/actors.md §5.4).
+    /// nothing (spec/actors.md §5.5).
     fn may_be_dated(&self, c: &CommitId, on: &Tid, s: &SuccessionId, author: &ActorId) -> bool {
         self.dated_needs(c, on).into_iter().any(|need| self.may_take(Dated { by: *s, on: *on, need }, author))
     }
@@ -129,7 +129,7 @@ impl<S: Store + Clone> Perm<S> {
         self.as_whole(c, on, l).is_some_and(|x| self.look().authored(&Asks { role: l, ..x }, &keys, received))
     }
 
-    /// The successions against which a word for held commit `c` on `on` is owed by whoever may give it (spec/actors.md §5.4),
+    /// The successions against which a word for held commit `c` on `on` is owed by whoever may give it (spec/actors.md §5.5),
     /// none standing: `is_in`, whether who wrote it is in, where this node is behind its author.
     pub fn unsaid(&self, c: &CommitId, on: &Tid, is_in: impl FnOnce() -> bool) -> BTreeSet<SuccessionId> {
         let Some((author, keys, received)) = self.signed(c) else { return BTreeSet::new() };

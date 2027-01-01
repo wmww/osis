@@ -242,7 +242,7 @@ fn make_nobody_write(level: Role, admin: bool) {
     assert!(out.iter().all(|x| x.1 <= 1), "commits more at node 0 after each succession, itself among them: {out:?}");
 }
 
-// spec/actors.md §5.3: F writes T and is no admin there. Mallory, once an admin of A, has F leave T by an old key and shows it to one
+// spec/actors.md §5.4: F writes T and is no admin there. Mallory, once an admin of A, has F leave T by an old key and shows it to one
 // who joins T later. That one reads T all the same
 #[test]
 fn a_made_up_leave_keeps_nobody_from_reading() {

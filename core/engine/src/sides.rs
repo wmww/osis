@@ -179,7 +179,7 @@ impl State {
         };
         let things = forks.open.iter().chain(&forks.settled).map(of).filter(|f| !shown || f.iter().any(|t| t.1.thing.is_some_and(|t| self.shows_fork(&t))));
         let keys = forks.keys.iter().map(|f| f.rivals.iter().map(|c| (None, Taking { commit: (*c).into(), thing: None, author: f.actor, actor: None, stands: f.by.contains(c), roles: BTreeMap::new() })).collect());
-        // a hidden role commit that matters stands beside the successions that hide it (spec/actors.md §5.3)
+        // a hidden role commit that matters stands beside the successions that hide it (spec/actors.md §5.4)
         let hides = perm.matters().into_iter().filter(|x| !shown || self.shows_fork(&x.0)).flat_map(|(t, cs)| cs.into_iter().map(move |c| (t, c))).map(|(t, c)| self.hidden_beside(&t, &c));
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
         for f in things.chain(keys).chain(hides) {
@@ -274,7 +274,7 @@ impl crate::engine::Engine {
         })
     }
 
-    /// The user's choice of a thing pending on hidden role commits (spec/actors.md §5.3): to take `commit` as authored, or
+    /// The user's choice of a thing pending on hidden role commits (spec/actors.md §5.4): to take `commit` as authored, or
     /// (none) to read `t` without them.
     pub fn choose_hidden(&mut self, t: Tid, commit: Option<CommitId>) -> Result<()> {
         self.run(|tx| {

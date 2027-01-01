@@ -367,7 +367,7 @@ fn an_account_of_many_things() {
             let left = p.engine.left_closure();
             p.engine.released(&left).unwrap();
         });
-        // each thing written as the account is vouched for against the succession (spec/actors.md §5.4)
+        // each thing written as the account is vouched for against the succession (spec/actors.md §5.5)
         go("the device revoked", Linear, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: who, new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out

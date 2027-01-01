@@ -195,7 +195,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d:
         Some(w) => act::commit(tx, p.m, w, &mut done)?,
         None => done.add(Engine::commit_tx(tx, p.m)?),
     }
-    // whoever lowers, one that reads on too, replaces at once (spec/actors.md §8 When); but words come first (§5.4), and one who left
+    // whoever lowers, one that reads on too, replaces at once (spec/actors.md §8 When); but words come first (§5.5), and one who left
     // acts no more
     if !p.selfr {
         crate::flows::vouches::write_owed(tx)?;

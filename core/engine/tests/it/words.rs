@@ -136,7 +136,7 @@ fn a_second_signature_stripped_or_anothers() {
     }
 }
 
-// §5.4, §6: a node behind F that had a commit past the date of the succession speaks for it where who wrote it is in: not where the
+// §5.5, §6: a node behind F that had a commit past the date of the succession speaks for it where who wrote it is in: not where the
 // second signature names one who is out, nor where nobody behind F opens it
 #[test]
 fn a_node_speaks_for_what_one_still_in_wrote() {
@@ -170,7 +170,7 @@ fn a_node_speaks_for_what_one_still_in_wrote() {
     }
 }
 
-// §4.3, §5.4: node 6, in on A still, writes as F by the keys it knows, gives that to a store alone and is gone for good. Node 0, that
+// §4.3, §5.5: node 6, in on A still, writes as F by the keys it knows, gives that to a store alone and is gone for good. Node 0, that
 // finds it at the store later, opens that one still in wrote it and speaks for it: everybody reads it. The like by one who is out waits
 // for good
 #[test]

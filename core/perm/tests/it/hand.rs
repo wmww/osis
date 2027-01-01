@@ -245,7 +245,7 @@ pub fn owed(p: &Perm, a: u32, k: u32, at: u64, of: &[usize], is_in: bool) -> BTr
     out
 }
 
-// spec/actors.md §5.4: a text that came before the rival, and after its date, was not had in time against it.
+// spec/actors.md §5.5: a text that came before the rival, and after its date, was not had in time against it.
 #[test]
 fn what_came_after_the_date_is_not_said_to_be_had_in_time() {
     let mut p = with(Role::Write, Role::Write);
@@ -254,7 +254,7 @@ fn what_came_after_the_date_is_not_said_to_be_had_in_time() {
     assert_eq!(owed(&p, ZED, 30, 30, &[9, 12], false), BTreeMap::from([(cid(10), BTreeSet::from([cid(9)]))]));
 }
 
-// spec/actors.md §3.3, 1: Ben and Ann each replaced F's keys, apart, and Ben's came first. Once the node, behind F, hears that Ben was
+// spec/actors.md §3.2, 1: Ben and Ann each replaced F's keys, apart, and Ben's came first. Once the node, behind F, hears that Ben was
 // revoked from A it goes by Ann's.
 #[test]
 fn behind_an_actor_a_rival_goes_with_who_made_it() {
@@ -268,7 +268,7 @@ fn behind_an_actor_a_rival_goes_with_who_made_it() {
     assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(11)]));
 }
 
-// spec/actors.md §3.3, 1: Zed replaced F's keys, was revoked from A, and let in there again. One left out in an earlier batch is not left
+// spec/actors.md §3.2, 1: Zed replaced F's keys, was revoked from A, and let in there again. One left out in an earlier batch is not left
 // out for good: beside a rival by Ben, who is out, the node goes by Zed's.
 #[test]
 fn one_let_in_again_is_left_out_no_more() {
@@ -283,7 +283,7 @@ fn one_let_in_again_is_left_out_no_more() {
     assert_eq!(p.actors().goes_by(&act(F)), BTreeSet::from([sid(10)]));
 }
 
-// spec/actors.md §5.3: F granted Ben with keys since replaced. One who never read T holds it pending for that; once an admin has spoken
+// spec/actors.md §5.4: F granted Ben with keys since replaced. One who never read T holds it pending for that; once an admin has spoken
 // against that succession, and not for the grant, it matters no more. One who had read T goes on reading it.
 #[test]
 fn a_hidden_grant_matters_until_an_admin_has_spoken() {
@@ -398,7 +398,7 @@ fn a_date_goes_on_taking_once_its_actor_is_out() {
     assert!(!is_admin(&p, BEN) && !is_admin(&p, F));
 }
 
-// spec/actors.md §4.2, §5.4: Ann revoked F without having heard of the succession, whose date takes nothing then. Zed, an admin who had it
+// spec/actors.md §4.2, §5.5: Ann revoked F without having heard of the succession, whose date takes nothing then. Zed, an admin who had it
 // first, says so; what Zed holds by its side of a fork alone it says nothing for.
 #[test]
 fn one_who_had_the_succession_says_so_to_who_revokes() {

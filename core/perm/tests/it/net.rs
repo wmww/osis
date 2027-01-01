@@ -1,5 +1,5 @@
 //! People with a node each, things with actors, actors with roles on each other's things: what each node does by itself after
-//! a revoke (spec/actors.md §5.4, §7, §8) and what that comes to. Keys are symbols, and a revoked party keeps all it ever
+//! a revoke (spec/actors.md §5.5, §7, §8) and what that comes to. Keys are symbols, and a revoked party keeps all it ever
 //! opened. What a node reads, says and goes by is osis-perm's; who seals what to whom is this file's.
 
 #![allow(clippy::type_complexity)]
