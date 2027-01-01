@@ -228,7 +228,7 @@ fn port_node() -> (Osis, osis::Tid, osis::ActorId, [u8; 32]) {
     let db = db(20);
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(crate::common::ak("x:v.0"))).set(&Value::Int(5)).unwrap();
+    w.at(t, crate::common::untyped("x:v.0")).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
     let (client, secret) = db.add_client(db.node_root(), None).unwrap();
     (db, t, client, *secret.expose())

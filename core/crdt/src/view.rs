@@ -1,7 +1,7 @@
 //! The writer's view for the structural diff (spec/crdt.md §9). osis-schema implements `View`;
 //! `AnyView` is the identity view of untyped writes and `any` positions.
 
-use crate::fragment::Encoding;
+use crate::fragment::{Encoding, Fragment};
 use osis_base::Value;
 use std::borrow::Cow;
 
@@ -24,6 +24,59 @@ pub trait View: Sized {
     fn element(&self) -> Option<Self>;
     /// Key view of a map.
     fn key(&self) -> Option<Self>;
+    /// View of a map's value under `key`, where it is not every value's.
+    fn entry(&self, _key: &Value) -> Option<Self> {
+        self.element()
+    }
+    /// The view of each element of a list in order, where they are not all `element`'s.
+    fn items(&self) -> Option<Vec<Self>> {
+        None
+    }
+}
+
+/// The view a fragment gives of itself: what is made again of its read is made as it was, in the encodings it had,
+/// whoever wrote it under whatever schema (an undo, spec/history.md §14).
+pub(crate) struct AsWas(Option<Fragment>);
+
+impl AsWas {
+    pub(crate) fn of(f: &Fragment) -> AsWas {
+        AsWas(Some(f.chosen()))
+    }
+    fn at(f: Option<&Fragment>) -> Option<AsWas> {
+        Some(AsWas(f.map(Fragment::chosen)))
+    }
+}
+
+impl View for AsWas {
+    fn encoding(&self) -> Option<Encoding> {
+        self.0.as_ref().map(Fragment::encoding)
+    }
+    fn project<'a>(&self, v: &'a Value) -> Option<Cow<'a, Value>> {
+        Some(Cow::Borrowed(v))
+    }
+    fn field(&self, id: u64) -> Option<AsWas> {
+        AsWas::at(if let Some(Fragment::Struct(s)) = &self.0 { s.fields.get(&id) } else { None })
+    }
+    fn field_default(&self, _: u64) -> Option<Value> {
+        None
+    }
+    fn case(&self, id: u64) -> Option<AsWas> {
+        AsWas::at(if let Some(Fragment::Enum(e)) = &self.0 { e.payloads.get(&id) } else { None })
+    }
+    fn element(&self) -> Option<AsWas> {
+        Some(AsWas(None))
+    }
+    fn key(&self) -> Option<AsWas> {
+        Some(AsWas(None))
+    }
+    fn entry(&self, key: &Value) -> Option<AsWas> {
+        let Some(Fragment::Map(m)) = &self.0 else { return self.element() };
+        AsWas::at(crate::ops::key_state(m, &m.live_ids(key)).as_ref())
+    }
+    fn items(&self) -> Option<Vec<AsWas>> {
+        let Some(Fragment::Seq(s)) = &self.0 else { return None };
+        Some(crate::seq::shown(s).into_iter().filter(|f| f.read().is_some()).map(AsWas::of).collect())
+    }
 }
 
 /// Identity view: every value projects to itself, every child is `any`.

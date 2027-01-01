@@ -10,7 +10,7 @@ use crate::ops::{Writer, create, key_state, present_slot, remove, replace};
 use crate::paging::Step;
 use crate::seq;
 use crate::stamp::{CounterRange, Dot, Source};
-use crate::view::View;
+use crate::view::AsWas;
 use std::collections::BTreeMap;
 
 /// The original commit's delta for the aspect, with the facts undo needs.
@@ -29,9 +29,9 @@ impl Undone<'_> {
 }
 
 /// The undo delta for `undone` against the current `state` and the state `before` the undone
-/// commit; `None` if nothing to write.
-pub fn undo<V: View>(w: &mut Writer, undone: &Undone, state: &Fragment, before: &Fragment, view: &V) -> Result<Option<Fragment>, Error> {
-    undo_at(w, undone, undone.delta, Some(state), Some(before), true, view, true)
+/// commit; `None` if nothing to write. What it makes anew is made in the encodings it had (`AsWas`).
+pub fn undo(w: &mut Writer, undone: &Undone, state: &Fragment, before: &Fragment) -> Result<Option<Fragment>, Error> {
+    undo_at(w, undone, undone.delta, Some(state), Some(before), true, true)
 }
 
 /// The read of `b` (a position before the commit), noted as written back (`Writer::copied`).
@@ -67,14 +67,14 @@ fn absent_before(o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>, up: b
 
 /// Re-inserts the pre-reset value; `None` when there was none: the delta's other writes then
 /// get their own rules.
-fn undo_reset<V: View>(w: &mut Writer, b: Option<&Fragment>, view: &V) -> Result<Option<Fragment>, Error> {
-    before_read(w, b).map(|v| replace(w, view, &v)).transpose()
+fn undo_reset(w: &mut Writer, b: Option<&Fragment>) -> Result<Option<Fragment>, Error> {
+    before_read(w, b).zip(b).map(|(v, b)| replace(w, &AsWas::of(b), &v)).transpose()
 }
 
 /// Undo of `o`, the delta at one position, against `s` there now and `b` there before; `up`:
 /// whether the enclosing position was present before.
 #[allow(clippy::too_many_arguments)]
-fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>, up: bool, view: &V, root: bool) -> Result<Option<Fragment>, Error> {
+fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>, up: bool, root: bool) -> Result<Option<Fragment>, Error> {
     let r = w.delta_stamp();
     if absent_before(o, s, b, up, root) {
         return remove(w, o.encoding()).map(Some);
@@ -85,7 +85,7 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
     let out = match o {
         Fragment::Register(reg) => {
             if reg.reset.is_some()
-                && let Some(f) = undo_reset(w, b, view)?
+                && let Some(f) = undo_reset(w, b)?
             {
                 return Ok(Some(f));
             }
@@ -126,24 +126,19 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
             if reset {
                 back.extend(pe.into_iter().flatten());
             }
-            let ev = view.element();
             for (pd, e) in back {
                 let Some((f, v)) = e.frag.as_deref().and_then(|f| Some((f, f.read()?))) else { continue };
                 w.copy_dot(pd);
                 w.copy_from(f);
-                // created under the element view, else a register write at the undo's stamp
                 let d = w.fresh().dot;
-                let f = match &ev {
-                    Some(ev) => create(w, ev, &v)?,
-                    None => Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: r.clone(), value: v }) }),
-                };
+                let f = create(w, &AsWas::of(f), &v)?;
                 elems.insert(d, Elem::of_frag(f));
             }
             Fragment::Bag(Bag { kind: x.kind, meta: Meta::default(), elems })
         }
         Fragment::Set(x) => {
             if x.meta.reset.is_some()
-                && let Some(f) = undo_reset(w, b, view)?
+                && let Some(f) = undo_reset(w, b)?
             {
                 return Ok(Some(f));
             }
@@ -180,11 +175,10 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
         }
         Fragment::Map(m) => {
             if m.meta.reset.is_some()
-                && let Some(f) = undo_reset(w, b, view)?
+                && let Some(f) = undo_reset(w, b)?
             {
                 return Ok(Some(f));
             }
-            let vview = view.element().ok_or(Error::Mismatch("map without value type"))?;
             let prev = chosen(b);
             let cur = match &slot {
                 Some(Fragment::Map(c)) => Some(c),
@@ -235,7 +229,7 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
                 let live = cur.map(|c| c.live_ids(k)).unwrap_or_default();
                 let sub = cur.and_then(|c| entry_frag(c, first, k));
                 let pre = if let Some(Fragment::Map(p)) = &prev { entry_frag(p, first, k) } else { None };
-                let Some(c) = undo_at(w, u, &f, sub.as_ref(), pre.as_ref(), here, &vview, false)? else { continue };
+                let Some(c) = undo_at(w, u, &f, sub.as_ref(), pre.as_ref(), here, false)? else { continue };
                 match cur {
                     Some(m) if !live.is_empty() => entries.extend(crate::ops::key_writes(m, &live, c)),
                     Some(m) => entries.extend(crate::ops::key_writes(m, &ids, c)),
@@ -247,7 +241,7 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
                 // the key is the creations' value (§4.7)
                 dots.iter().for_each(|d| w.copy_dot(d));
                 w.copy_from(&f);
-                entries.extend(crate::ops::new_entry(w, k, |w| create(w, &vview, &v).map(Some))?);
+                entries.extend(crate::ops::new_entry(w, k, |w| create(w, &AsWas::of(&f), &v).map(Some))?);
             }
             Fragment::Map(Map::new(Meta::default(), entries))
         }
@@ -258,21 +252,17 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
             };
             // a case change is a reset (§5.4)
             if (meta.reset.is_some() || case == Some(true))
-                && let Some(f) = undo_reset(w, b, view)?
+                && let Some(f) = undo_reset(w, b)?
             {
                 return Ok(Some(f));
             }
             let prev = chosen(b);
             let mut out = BTreeMap::new();
             for (id, f) in xs {
-                let (step, cview) = match case {
-                    Some(_) => (Step::Case(*id), view.case(*id)),
-                    None => (Step::Field(*id), view.field(*id)),
-                };
-                let Some(cview) = cview else { continue };
+                let step = if case.is_some() { Step::Case(*id) } else { Step::Field(*id) };
                 // of an enum also a case not current before: a concurrent case write may show there
                 let pre = prev.as_ref().and_then(|p| p.step(&step));
-                if let Some(c) = undo_at(w, u, f, slot.and_then(|c| c.step(&step)), pre, here, &cview, false)? {
+                if let Some(c) = undo_at(w, u, f, slot.and_then(|c| c.step(&step)), pre, here, false)? {
                     out.insert(*id, c);
                 }
             }
@@ -283,7 +273,7 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
         }
         Fragment::Seq(x) => {
             if x.meta.reset.is_some()
-                && let Some(f) = undo_reset(w, b, view)?
+                && let Some(f) = undo_reset(w, b)?
             {
                 return Ok(Some(f));
             }
@@ -296,12 +286,8 @@ fn undo_at<V: View>(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragmen
                 Some(Fragment::Seq(p)) => Some(p),
                 _ => None,
             };
-            let ev = view.element();
-            let mut nested = |w: &mut Writer, f: &Fragment, c: Option<&Fragment>, pre: Option<&Fragment>| match &ev {
-                Some(ev) => undo_at(w, u, f, c, pre, here, ev, false),
-                None => Ok(None),
-            };
-            return Ok(seq::undo(w, x, cur, before, u, view, &mut nested)?.map(Fragment::Seq));
+            let mut nested = |w: &mut Writer, f: &Fragment, c: Option<&Fragment>, pre: Option<&Fragment>| undo_at(w, u, f, c, pre, here, false);
+            return Ok(seq::undo(w, x, cur, before, u, &mut nested)?.map(Fragment::Seq));
         }
         Fragment::Slots(_) => return Err(Error::Mismatch("slots in a writer's delta")),
     };

@@ -6,17 +6,17 @@
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{CommitId, DynamicAspectKey, Error, MemStore, Osis, Scope, Start, Value};
+use osis::{Aspect, CommitId, Error, MemStore, Osis, Scope, Start, Value};
 
 /// The aspects: `kept_thing` keeps `KEPT` a day, the others none, durable and ephemeral.
-const SCHEMA: &str = "revision 1;
-aspect app:k.0: int;
+const SCHEMA: &str = "aspect app:k.0: int;
 aspect app:n.0: int;
 aspect app:l.0: list<int>;
 aspect app:m.0: map<string, int>;
 aspect app:km.0: map<string, int>;
 ephemeral aspect app:ke+.0: int;
 ephemeral aspect app:ne+.0: int;
+expires(1h) ephemeral aspect app:xe+.0: int;
 ";
 
 const DAY: u64 = 86_400_000;
@@ -30,13 +30,11 @@ fn kept_thing(db: &Osis) -> osis::Tid {
 }
 
 fn setup(seed: u64) -> Osis {
-    let db = osis::internals::create(cfg(seed, MemStore::new(), &clock())).unwrap();
-    db.register_schema("undo.osis", SCHEMA).unwrap();
-    db
+    osis::internals::create(cfg(seed, MemStore::new(), &clock())).unwrap()
 }
 
-fn key(db: &Osis, name: &str) -> DynamicAspectKey {
-    db.aspect_key(name).unwrap()
+fn key(name: &str) -> Aspect<Value> {
+    typed(SCHEMA, name)
 }
 
 fn int(n: i64) -> Option<Value> {
@@ -53,7 +51,7 @@ fn refused(db: &Osis, c: CommitId, why: &str) {
 
 /// `t`'s `name` set to each of `vs` in turn, a commit each; the last commit.
 fn sets(db: &Osis, t: osis::Tid, name: &str, vs: &[i64]) -> osis::CommitId {
-    let k = key(db, name);
+    let k = key(name);
     let mut last = None;
     for v in vs {
         last = Some(commit_with(db, |w| w.at(t, k.clone()).set(&Value::Int(*v))));
@@ -69,28 +67,24 @@ fn no_history_no_revert() {
     let c = clock();
     let store = MemStore::new();
     let db = osis::internals::create(cfg(1, store.clone(), &c)).unwrap();
-    db.register_schema("undo.osis", SCHEMA).unwrap();
     let t = kept_thing(&db);
     let first = sets(&db, t, "app:n.0", &[1]);
-    let insert = commit_with(&db, |w| w.at(t, key(&db, "app:l.0")).splice(0..0, &Value::List(vec![Value::Int(2)])));
+    let insert = commit_with(&db, |w| w.at(t, key("app:l.0")).splice(0..0, &Value::List(vec![Value::Int(2)])));
     for (x, a) in [(first, "app:n.0"), (insert, "app:l.0")] {
         assert!(db.engine(|e| e.body_not_dropped(&x.raw(), &t, &ak(a))), "{a}: held, not compacted");
         refused(&db, x, a);
     }
     refused(&db, sets(&db, t, "app:ne+.0", &[1]), "an ephemeral first write alike");
-    assert_eq!(db.at(t, key(&db, "app:n.0")).get().unwrap(), int(1));
+    assert_eq!(db.at(t, key("app:n.0")).get().unwrap(), int(1));
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     refused(&db, first, "after a reopen");
     // a second node
     let (a, b, _) = shared();
-    for n in [&a, &b] {
-        n.register_schema("undo.osis", SCHEMA).unwrap();
-    }
     let t = kept_thing(&a);
     let x = sets(&a, t, "app:n.0", &[1]);
     deliver(&a, &b);
-    assert_eq!(b.at(t, key(&b, "app:n.0")).get().unwrap(), int(1), "b holds it");
+    assert_eq!(b.at(t, key("app:n.0")).get().unwrap(), int(1), "b holds it");
     refused(&b, x, "from a second node");
 }
 
@@ -102,26 +96,21 @@ fn a_register_with_history_reverts_anywhere() {
     let c = clock();
     let store = MemStore::new();
     let db = osis::internals::create(cfg(1, store.clone(), &c)).unwrap();
-    db.register_schema("undo.osis", SCHEMA).unwrap();
     let t = kept_thing(&db);
     let last = sets(&db, t, "app:k.0", &[1, 2, 3]);
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
-    db.register_schema("undo.osis", SCHEMA).unwrap();
     revert(&db, last).unwrap();
-    assert_eq!(db.at(t, key(&db, "app:k.0")).get().unwrap(), int(2), "after a reopen");
+    assert_eq!(db.at(t, key("app:k.0")).get().unwrap(), int(2), "after a reopen");
     // a second node
     let (a, b, c) = shared();
-    for n in [&a, &b] {
-        n.register_schema("undo.osis", SCHEMA).unwrap();
-    }
     let t = kept_thing(&a);
     let x = sets(&a, t, "app:k.0", &[1, 2]);
     deliver(&a, &b);
     revert(&b, x).unwrap();
-    assert_eq!(b.at(t, key(&b, "app:k.0")).get().unwrap(), int(1), "from a second node");
+    assert_eq!(b.at(t, key("app:k.0")).get().unwrap(), int(1), "from a second node");
     deliver(&b, &a);
-    assert_eq!(a.at(t, key(&a, "app:k.0")).get().unwrap(), int(1));
+    assert_eq!(a.at(t, key("app:k.0")).get().unwrap(), int(1));
     // past the bound
     let last = sets(&a, t, "app:k.0", &[5]);
     c.advance(DAY + 1);
@@ -139,7 +128,7 @@ fn an_ephemeral_write_is_reverted_from_accessible_history() {
     let before = marks();
     let (one, two) = (sets(&db, t, "app:ke+.0", &[1]), sets(&db, t, "app:ke+.0", &[2]));
     let scope = Scope::Aspects(vec![(t, ak("app:ke+.0"))]);
-    let get = || db.at(t, key(&db, "app:ke+.0")).get().unwrap();
+    let get = || db.at(t, key("app:ke+.0")).get().unwrap();
     let all = || db.history(&scope, Start::Newest, 9).unwrap().items.iter().map(|c| (c.id, c.reverts, c.in_effect)).collect::<Vec<_>>();
     assert_eq!(all(), [(two, None, true), (one, None, true)]);
     assert!(db.engine(|x| x.holds_memory(&one.raw())));
@@ -163,7 +152,7 @@ fn a_revert_shares_no_write() {
     let db = setup(7);
     let t = kept_thing(&db);
     let x = sets(&db, t, "app:k.0", &[1, 2]);
-    let set = |w: &mut osis::Write<'_>| w.at(t, key(&db, "app:n.0")).set(&Value::Int(1));
+    let set = |w: &mut osis::Write<'_>| w.at(t, key("app:n.0")).set(&Value::Int(1));
     for first in [true, false] {
         let mut w = db.write();
         if first {
@@ -175,7 +164,7 @@ fn a_revert_shares_no_write() {
         }
         assert!(matches!(w.commit(), Err(Error::Invalid(_))));
     }
-    assert_eq!(db.at(t, key(&db, "app:k.0")).get().unwrap(), int(2));
+    assert_eq!(db.at(t, key("app:k.0")).get().unwrap(), int(2));
 }
 
 // spec/history.md §14: a memory part dropped here (an expiring write superseded by its author's
@@ -185,12 +174,11 @@ fn a_revert_shares_no_write() {
 #[test]
 fn a_revert_over_a_superseded_ephemeral_part_is_refused() {
     let db = osis::internals::create(cfg(0, MemStore::new(), &clock())).unwrap();
-    db.register_schema("x.osis", "revision 1;\nexpires(1h) ephemeral aspect app:xe+.0: int;").unwrap();
     let t = kept_thing(&db);
     let first = sets(&db, t, "app:xe+.0", &[1]);
     let last = sets(&db, t, "app:xe+.0", &[2]);
     assert!(db.engine(|e| !e.memory_commits().contains(&first.raw())), "the first set dropped and forgotten");
     keep_day(&db, t, &["app:xe+.0"]);
     refused(&db, last, "what it replaced is not told");
-    assert_eq!(db.at(t, key(&db, "app:xe+.0")).get().unwrap(), int(2), "nothing written");
+    assert_eq!(db.at(t, key("app:xe+.0")).get().unwrap(), int(2), "nothing written");
 }

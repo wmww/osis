@@ -158,8 +158,8 @@ fn every_allowed_change_keeps_the_data(size: Size) {
         assert_eq!(check(&old, &new), vec![]);
         let db = db(0);
         let keys = src.each_ref().map(|s| {
-            db.register_schema("e.osis", s).unwrap();
-            old.aspects.keys().map(|a| db.aspect_key(a).unwrap()).collect::<Vec<_>>()
+            let s = osis::Schema::parse("e.osis", s).unwrap();
+            old.aspects.keys().map(|a| if let Some(osis::AnyKey::Aspect(k)) = s.key(&ak(a)) { k } else { panic!("{a}") }).collect::<Vec<_>>()
         });
         // per place: what is written, how the new revision shows it, and its edits, each by parts and as a whole value
         let cases: Vec<_> = old.aspects.iter().map(|(a, was)| {
@@ -187,7 +187,7 @@ fn every_allowed_change_keeps_the_data(size: Size) {
                 bad(a, "read".into());
             }
             for p in paths(&new, &new.aspects[*a].ty, shown) {
-                if here.path(p.clone()).get::<Value>().unwrap().as_ref() != value_at(shown, &p) {
+                if here.path::<Value>(p.clone()).get().unwrap().as_ref() != value_at(shown, &p) {
                     bad(a, format!("read at {p}"));
                 }
             }
@@ -236,10 +236,7 @@ fn every_allowed_change_keeps_paged_data() {
 #[test]
 fn an_edit_under_another_type_is_refused() {
     let db = db(0);
-    let key = |ty: &str| {
-        db.register_schema("e.osis", &format!("revision 1;\naspect e:a.0: {ty};")).unwrap();
-        db.aspect_key("e:a.0").unwrap()
-    };
+    let key = |ty: &str| typed(&format!("aspect e:a.0: {ty};"), "e:a.0");
     let big = Value::Str("x".repeat(140_000));
     let list = Value::List(vec![Value::Int(1)]);
     for (was, v, now, whole) in [("string", &big, "text", s("new")), ("list<int>", &list, "set<int>", Value::Set([Value::Int(2)].into())), ("list<int>", &list, "struct { a 0: list<int> }", Value::Map([(Value::Int(0), list.clone())].into()))] {

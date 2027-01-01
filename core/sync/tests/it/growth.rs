@@ -457,8 +457,7 @@ fn snapshot_roots(w: &mut World, i: usize) {
 const TOMBSTONE_BYTES: usize = 180;
 
 /// `h` holds what a fresh node of the same account holds (`fresh`), after `removals` set
-/// removals in the roots: every family's rows, but the schemas it learned (`d/`, the node's
-/// own) and `cv/` (`handed`), the same count of blobs, and no more bytes than the removals'
+/// removals in the roots: every family's rows, but `cv/` (`handed`), the same count of blobs, and no more bytes than the removals'
 /// tombstones add to the snapshot records (`c/`) and blobs. `cv/` holds at most one row per
 /// held commit (one per held part dropped as covered whose coverer went: the trigger's
 /// snapshots a fresh node never took); the caller checks it flat. On a mismatch the message
@@ -467,7 +466,6 @@ const TOMBSTONE_BYTES: usize = 180;
 fn as_fresh(h: &Held, fresh: &Held, removals: usize, what: &str) {
     let rest = |c: &Census| {
         let mut c = c.clone();
-        c.remove("d/");
         c.remove("cv/");
         if let Some(x) = c.get_mut("c/") {
             x.1 = 0;

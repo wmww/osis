@@ -257,7 +257,7 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     assert_eq!((of(&carol).author, of(&carol).behind), (as_m, vec![]));
     assert_eq!((of(&alice).author, of(&alice).behind), (as_m, vec![bob.author()]), "who is behind it knows who wrote");
     assert!(carol.grants(m).unwrap().is_empty() && carol.actors(m).unwrap().is_empty());
-    let roles = || carol.at(m, osis::DynamicAspectKey::untyped(osis::Ak::new("roles.0").unwrap())).get().unwrap();
+    let roles = || carol.at(m, crate::common::untyped("roles.0")).get().unwrap();
     assert_eq!(roles(), None, "nor M's `roles.0`");
     let (_w, rx) = follow(&carol, move |r| r.at(m, osis::core::GRANTS).get().unwrap().unwrap_or_default());
     bob.set_role(m, carol.author(), crate::common::full(Role::Read), Default::default()).unwrap();

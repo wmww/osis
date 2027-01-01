@@ -571,7 +571,7 @@ impl PartialEq for Toggle {
 
 impl Action for Toggle {
     fn run(&self, act: &Act, _: &Input) -> Result<()> {
-        if act.flag(self.0, &self.1)? { act.clear_state(self.0, &self.1) } else { act.set_state(self.0, &self.1, &true) }
+        if act.flag(self.0.clone(), &self.1)? { act.clear_state(self.0.clone(), &self.1) } else { act.set_state(self.0.clone(), &self.1, &true) }
     }
 }
 

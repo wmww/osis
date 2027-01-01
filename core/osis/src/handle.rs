@@ -10,7 +10,7 @@ use crate::watch::{Dispatch, Msg, Read, Reading, Readings, lock};
 use osis_base::{ActorId, Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
 use osis_engine::{Engine, Fires};
-use osis_schema::{Schema, core_types as ct};
+use osis_schema::core_types as ct;
 use osis_store::{MemoryBackend, MemoryRoot};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -182,7 +182,6 @@ pub(crate) struct Inner {
     /// With no network: when the node wakes, kept by the dispatcher.
     pub tick: Mutex<Option<osis_base::Mono>>,
     pub clock: Arc<dyn Clock>,
-    pub schemas: Mutex<Vec<Arc<Schema>>>,
     /// A runtime is configured (`Config::runtime`): timers run (`Inner::after`).
     pub timers: bool,
     /// Where sync's outputs go.
@@ -606,7 +605,6 @@ impl Osis {
             readings: Readings::default(),
             tick: Mutex::new(None),
             clock: clock.clone(),
-            schemas: Mutex::new(Vec::new()),
             timers: !matches!(cfg.runtime, Runtime::None),
             net,
             store_dir,
@@ -1007,38 +1005,5 @@ impl Osis {
     /// `settle` for this process's own calls alone (the port never waits on another node).
     pub(crate) fn settle_here(&self) {
         self.inner.dispatch.settle(&Arc::downgrade(&self.inner));
-    }
-
-    /// Registers a `*.osis` schema source in this process (it reaches no node this process is a
-    /// client of): `aspect_key` then types its aspects, and undo and large values follow the
-    /// schema. `name` appears in its errors (name:line:col). Generated keys carry their schema and
-    /// need no registration. The newest registration of an aspect types `aspect_key` for this
-    /// session; the store keeps the highest revision.
-    /// A schema of an app declares no core aspect.
-    pub fn register_schema(&self, name: &str, source: &str) -> Result<()> {
-        let s = osis_schema::parse(name, source).map_err(|e| Error::Invalid(e.to_string()))?;
-        if s.declares_core() {
-            return Err(Error::Invalid("an app schema declares no core AK".into()));
-        }
-        let s = Arc::new(s);
-        self.engine(|e| e.register_schema(s.clone()))?;
-        let mut v = lock(&self.inner.schemas);
-        v.retain(|x| x.aspects.keys().any(|k| !s.aspects.contains_key(k)));
-        v.push(s);
-        Ok(())
-    }
-}
-
-impl Reads {
-    /// The key named `ak`: typed by the registered schema that declares it, else untyped.
-    pub fn aspect_key(&self, ak: &str) -> Result<crate::DynamicAspectKey> {
-        let ak = osis_base::Ak::new(ak).map_err(|_| Error::Invalid(format!("bad AK {ak:?}")))?;
-        let core = crate::keys::core_schema();
-        let schema = if core.aspects.contains_key(ak.as_str()) {
-            Some(core)
-        } else {
-            lock(&self.inner.schemas).iter().rev().find(|s| s.aspects.contains_key(ak.as_str())).cloned()
-        };
-        Ok(crate::DynamicAspectKey { ak, schema })
     }
 }

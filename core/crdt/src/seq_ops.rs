@@ -37,8 +37,9 @@ fn contents<V: View>(w: &mut Writer, text: bool, view: &V, items: &[Value]) -> R
         }
     } else {
         let ev = view.element().ok_or(Error::Mismatch("list without element type"))?;
-        for it in items {
-            out.push(SeqContent::Frag(Box::new(crate::ops::create(w, &ev, it)?)));
+        let each = view.items().unwrap_or_default();
+        for (i, it) in items.iter().enumerate() {
+            out.push(SeqContent::Frag(Box::new(crate::ops::create(w, each.get(i).unwrap_or(&ev), it)?)));
         }
     }
     Ok(out)
@@ -311,7 +312,7 @@ pub(crate) type NestedUndo<'a> = dyn FnMut(&mut Writer, &Fragment, Option<&Fragm
 
 /// Undo of a sequence delta (spec/history.md §14 Undo) against the current state `cur` and the state
 /// `before` the undone commit; `u` tells elements the undone commit created.
-pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, before: Option<&Seq>, u: &Undone, view: &V, nested: &mut NestedUndo) -> Result<Option<Seq>, Error> {
+pub(crate) fn undo(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, before: Option<&Seq>, u: &Undone, nested: &mut NestedUndo) -> Result<Option<Seq>, Error> {
     let made = |d: &Dot| u.made(d);
     let text = undone.text;
     let r = w.delta_stamp();
@@ -320,7 +321,7 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
     // where each element moved stood before: by the write it was placed by, which need not be its latest (§6.2)
     let moved: std::collections::BTreeSet<&Dot> = undone.elems().iter().filter(|(d, e)| e.pos.iter().any(|p| p.0.dot != **d)).map(|(d, _)| d).collect();
     let stood = before.filter(|_| !moved.is_empty()).map(|b| crate::linearize::chosen(b.elems(), &moved)).unwrap_or_default();
-    let mut reinsert: Vec<(Dot, Value)> = Vec::new();
+    let mut reinsert: Vec<(Dot, Fragment, Value)> = Vec::new();
     for (dot, el) in &expand(undone.elems().clone()) {
         let now = cur.and_then(|c| c.elems().elem(dot));
         let now = now.as_deref();
@@ -349,7 +350,7 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
                     // a list element: its value re-inserted with a fresh dot after the old element
                     w.copy_dot(dot);
                     w.copy_from(f);
-                    reinsert.push((dot.clone(), v));
+                    reinsert.push((dot.clone(), (**f).clone(), v));
                 }
             }
             Some((_, false)) if pre.is_some_and(SeqElem::deletes) => {
@@ -383,12 +384,9 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
         let st = w.fresh();
         out.elems_mut().entry(d).or_insert_with(SeqElem::bare).pos.push((st, a, Some(k)));
     }
-    if !reinsert.is_empty() {
-        let ev = view.element().ok_or(Error::Mismatch("list without element type"))?;
-        for (d, v) in reinsert {
-            let c = SeqContent::Frag(Box::new(crate::ops::create(w, &ev, &v)?));
-            insert_run(w, &mut out, Anchor::Dot(d), vec![c]);
-        }
+    for (d, f, v) in reinsert {
+        let c = SeqContent::Frag(Box::new(crate::ops::create(w, &crate::view::AsWas::of(&f), &v)?));
+        insert_run(w, &mut out, Anchor::Dot(d), vec![c]);
     }
     Ok((!out.elems().is_empty()).then_some(out))
 }

@@ -27,7 +27,7 @@ pub type Notify = Arc<dyn Fn(Heard) + Send + Sync>;
 struct Editor {
     session: TextSession,
     /// The field it edits, read to tell pending typing.
-    field: (osis::DynamicAspectKey, osis::Path),
+    field: (osis::Aspect<osis::Value>, osis::Path),
     /// What the widget shows. A merge reaches the session before the widget does, so the
     /// widget's typing is a change of this, not of the session's text.
     shown: String,
@@ -61,7 +61,7 @@ impl Sessions {
             e.merged.lock().unwrap_or_else(|p| p.into_inner()).clear();
             return Ok(e.shown.clone());
         }
-        let ak = d.db.aspect_key(&key.2)?;
+        let ak = d.registry.key(&key.2)?;
         let path = key.3.as_ref().map_or_else(osis::Path::root, |k| osis::Path::root().push(k.as_str()));
         let merged: Arc<Mutex<Vec<Splice>>> = Arc::default();
         let (m, k, notify) = (merged.clone(), key.clone(), self.notify.borrow().clone());

@@ -612,7 +612,7 @@ fn named_keys_with_schema_plan_cli_1() {
     assert_eq!(call(&["fire", t, "todo:ping+~0", "1"], "").0, 0);
     assert!(call(&["set", t, "todo:ping+~0", "1"], "").2.contains("fire"));
     assert!(call(&["fire", t, "todo:count.0", "1"], "").2.contains("set"));
-    assert_eq!(call(&["get", t, "todo:ping+~0"], "").0, 3, "absent");
+    assert!(call(&["get", t, "todo:ping+~0"], "").2.contains("signal"));
     assert!(!call(&["show", t], "").1.contains("todo:ping+~0"));
     assert_eq!(call(&["schema", "check", f.to_str().unwrap()], "").1, "ok revision 1\n");
     // a schema that does not parse: exit 7

@@ -12,7 +12,7 @@ fn sync2(a: &Osis, b: &Osis) {
     deliver(b, a);
 }
 
-const DOC_SCHEMA: &str = "revision 1;\naspect x:doc.0: struct { name 0: string, tags 1: set<string>, extra 2: enum { none 0, some 1 (struct { notes 0: set<string> }) }, items 3: list<string> };\n";
+const DOC_SCHEMA: &str = "aspect x:doc.0: struct { name 0: string, tags 1: set<string>, extra 2: enum { none 0, some 1 (struct { notes 0: set<string> }) }, items 3: list<string> };\n";
 
 fn field(id: u64) -> osis::Step {
     osis::Step::Field(id)
@@ -24,9 +24,6 @@ fn field(id: u64) -> osis::Step {
 #[test]
 fn a_revert_is_exact() {
     let (a, b, _) = shared();
-    for d in [&a, &b] {
-        d.register_schema("doc.osis", DOC_SCHEMA).unwrap();
-    }
     let doc = ak("x:doc.0");
     // accessible history: undo writes back what the undone write replaced, which no compaction may drop
     // first (spec/history.md §14)
@@ -38,12 +35,12 @@ fn a_revert_is_exact() {
         })
         .unwrap();
     a.commit_with(|w| {
-        w.at(t, osis::DynamicAspectKey::untyped(doc.clone())).path(osis::Path(vec![field(0)])).set(&"n".to_string())?;
-        w.at(t, osis::DynamicAspectKey::untyped(doc.clone())).path(osis::Path(vec![field(2)])).set(&Value::Enum(1, Some(Box::new(Value::Map(Default::default())))))
+        w.at(t, crate::common::of(&doc)).path(osis::Path(vec![field(0)])).set(&"n".to_string())?;
+        w.at(t, crate::common::of(&doc)).path(osis::Path(vec![field(2)])).set(&Value::Enum(1, Some(Box::new(Value::Map(Default::default())))))
     })
     .unwrap();
     sync2(&a, &b);
-    let before = a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap();
+    let before = a.at(t, crate::common::of(&doc)).get().unwrap();
     let spots: [(&str, osis::Path); 3] = [
         ("struct field set", osis::Path(vec![field(1)])),
         ("enum payload set", osis::Path(vec![field(2), osis::Step::Case(1), field(0)])),
@@ -51,28 +48,28 @@ fn a_revert_is_exact() {
     ];
     let write = |d: &Osis, p: &osis::Path, item: &str| {
         let item = item.to_string();
-        let key = d.aspect_key("x:doc.0").unwrap();
+        let key = typed(DOC_SCHEMA, "x:doc.0");
         commit_with(d, |w| if p.0.len() == 1 && p.0[0] == field(3) { w.at(t, key.clone()).path(p.clone()).splice(0..0, &vec![item]) } else { w.at(t, key.clone()).path::<osis::Value>(p.clone()).add(&item) })
     };
     for (name, p) in &spots {
         let x = write(&a, p, "x");
-        assert_ne!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
+        assert_ne!(a.at(t, crate::common::of(&doc)).get().unwrap(), before, "{name}");
         revert(&a, x).unwrap();
-        assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
+        assert_eq!(a.at(t, crate::common::of(&doc)).get().unwrap(), before, "{name}");
         // seen: b's write is held when a undoes, so only a's write goes
         sync2(&a, &b);
         let y = write(&b, p, "y");
         sync2(&a, &b);
-        let b_only = a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap();
+        let b_only = a.at(t, crate::common::of(&doc)).get().unwrap();
         let x = write(&a, p, "x");
         revert(&a, x).unwrap();
-        assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), b_only, "{name}: b's held write stays");
+        assert_eq!(a.at(t, crate::common::of(&doc)).get().unwrap(), b_only, "{name}: b's held write stays");
         // back to the start for the next spot: b undoes its write (a's undone write's
         // tombstone carries no value, so it does not block the reset)
         sync2(&a, &b);
         revert(&b, y).unwrap();
         sync2(&a, &b);
-        assert_eq!(a.at(t, osis::DynamicAspectKey::untyped(doc.clone())).get().unwrap(), before, "{name}");
+        assert_eq!(a.at(t, crate::common::of(&doc)).get().unwrap(), before, "{name}");
     }
 }
 
@@ -81,8 +78,7 @@ fn a_revert_is_exact() {
 fn one_moment_many_commits_lose_none_api_commits() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    typed_any(&db, &["t:x.0"]);
-    let k = kept(&db, &ak("t:x.0"));
+    let k = crate::common::of(&ak("t:x.0"));
     let t = db.commit_with(|w| { let t = w.create_held()?; keep_all(w, t); Ok(t) }).unwrap();
     let made: Vec<_> = (0..5).map(|i| {
         let id = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(i)));
@@ -118,19 +114,18 @@ fn one_moment_many_commits_lose_none_api_commits() {
 fn purged_part_lists_until_its_expiry() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    typed_any(&db, &["t:x.0"]);
     let k = ak("t:x.0");
     let t = db.commit_with(|w| w.create_held()).unwrap();
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&setting(&[("t:x.0", osis::History::Forever)]))).unwrap();
     let set = |v: i64, expires: bool| {
         let mut w = db.write();
-        w.at(t, kept(&db, &k)).ends(expires.then_some(osis::Time(T0 + 60_000))).set(&Value::Int(v)).unwrap();
+        w.at(t, crate::common::of(&k)).ends(expires.then_some(osis::Time(T0 + 60_000))).set(&Value::Int(v)).unwrap();
         w.commit().unwrap().unwrap()
     };
     let (lasting, brief) = (set(0, false), set(1, true));
     set(2, false);
     for id in [lasting, brief] {
-        db.commit_with(|w| w.at(t, kept(&db, &k)).purge(osis::Purge::Commit(id))).unwrap();
+        db.commit_with(|w| w.at(t, crate::common::of(&k)).purge(osis::Purge::Commit(id))).unwrap();
     }
     let listed = |db: &Osis| {
         let h = db.history(&Scope::Aspects(vec![(t, k.clone())]), osis::Start::Newest, usize::MAX).unwrap().items;

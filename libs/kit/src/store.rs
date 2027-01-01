@@ -83,19 +83,8 @@ impl Deref for Data {
 }
 
 impl Data {
-    /// Registers the kit's schema, so `db.aspect_key` types its aspects (the raw view).
     pub fn new(db: Osis, registry: Registry) -> Data {
-        // a store error here shows again at the first write
-        let d = Data::from_parts(Parts(db, Undo::default(), Arc::new(registry)));
-        if let Err(e) = d.register(&crate::schema::SCHEMA) {
-            eprintln!("osis-kit: schema: {e}");
-        }
-        d
-    }
-
-    /// Registers a schema of the app's own, so that `db.aspect_key` types its aspects.
-    pub fn register(&self, s: &osis::generated::StaticSchema) -> Result<()> {
-        self.osis.register_schema(s.file(), s.source())
+        Data::from_parts(Parts(db, Undo::default(), Arc::new(registry)))
     }
 
     /// What another thread may hold (`Data` carries the UI thread's graph handles).
@@ -649,7 +638,7 @@ impl Data {
     /// Sets `key` on home to `v`, unless it is that already.
     fn set_look<T: osis::Codec + PartialEq + 'static>(&self, key: osis::generated::Aspect<T>, v: T) -> Result<()> {
         let home = self.home()?;
-        if self.db.at(home, key).get()?.as_ref() == Some(&v) {
+        if self.db.at(home, key.clone()).get()?.as_ref() == Some(&v) {
             return Ok(());
         }
         self.commit(|w| w.at(home, key).set(&v))

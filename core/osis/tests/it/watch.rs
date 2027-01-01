@@ -277,12 +277,12 @@ fn a_dropped_watch_is_called_no_more() {
     let (entered, rx) = channel();
     let (go, wait) = channel::<()>();
     let d = done.clone();
-    let h = db.on_fire(t, untyped("t:ring+~0"), move |_| {
+    let h = db.on_fire(t, signal("t:ring+~0"), move |_| {
         entered.send(()).unwrap();
         let _ = wait.recv();
         d.fetch_add(1, Ordering::SeqCst);
     });
-    db.commit_fire(t, untyped("t:ring+~0"), &Value::Int(1)).unwrap();
+    db.commit_fire(t, signal("t:ring+~0"), &Value::Int(1)).unwrap();
     recv(&rx);
     let on = std::thread::spawn(move || go.send(()).unwrap());
     drop(h);
@@ -463,7 +463,7 @@ fn a_position_reads_and_hears_itself() {
         put("k2", 0);
         let load = |whole: bool, v: i64| {
             let w = told(&db);
-            w.read(|r| if whole { drop(get(r, t, "t:m.0")) } else { drop(r.at(t, untyped("t:m.0")).path(p!["k1"]).get::<Value>().unwrap()) });
+            w.read(|r| if whole { drop(get(r, t, "t:m.0")) } else { drop(r.at(t, untyped("t:m.0")).path::<Value>(p!["k1"]).get().unwrap()) });
             if !whole {
                 put("k3", v);
                 assert_eq!(w.calls(&db), 0, "the entry beside it");
@@ -494,7 +494,7 @@ fn an_expiry_and_a_purge_are_told_where_they_change_something() {
     let cid = commit_with(&db, |w| w.at(t, m()).path(p!["c"]).set(&Value::Int(1)));
     let ws: Vec<Told> = ["a", "b", "c"].into_iter().map(|k| {
         let w = told(&db);
-        assert_eq!(w.read(|r| r.at(t, m()).path(p![k]).get::<i64>().unwrap()), Some(1));
+        assert_eq!(w.read(|r| r.at(t, m()).path::<i64>(p![k]).get().unwrap()), Some(1));
         w
     }).collect();
     let calls = || ws.iter().map(|w| w.calls(&db)).collect::<Vec<_>>();
@@ -621,7 +621,7 @@ fn a_watch_reads_as_its_handle() {
     type What = fn(&Reads, Tid) -> String;
     let all: [What; 5] = [
         |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).get()),
-        |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).path(osis::Path::root()).get::<Value>()),
+        |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).path::<Value>(osis::Path::root()).get()),
         |r, t| format!("{:?}", r.aspects(t)),
         |r, t| format!("{:?}", r.at(t, osis::core::GRANTS).get()),
         |r, t| format!("{:?}", r.history(&Scope::Thing(t), Start::Newest, 9).map(|p| p.items)),
@@ -795,9 +795,8 @@ fn a_page_of_commits_hears_the_address() {
 fn a_commit_read_hears_its_commit_alone() {
     let db = pumped(0);
     let t = thing(&db);
-    typed_any(&db, &["t:k.0"]);
     keep_day(&db, t, &["t:k.0"]);
-    let k = kept(&db, &ak("t:k.0"));
+    let k = crate::common::of(&ak("t:k.0"));
     let c = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(1)));
     db.settle().unwrap();
     let w = told(&db);

@@ -294,7 +294,6 @@ pub(crate) struct CoreMark {
     ix: Indexes,
     perm: held::PermMark,
     trusted: crate::sides::Kept,
-    schemas: JMap<String, Arc<osis_schema::Schema>>,
     events: (usize, usize),
     pub(crate) work: work::Work,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
@@ -602,7 +601,6 @@ impl Core {
     fn committed(&mut self) {
         self.closure.committed();
         self.ix.commit();
-        self.schemas.commit();
         self.work.written.clear();
         self.work.counted.clear();
         self.work.dirty = false;
@@ -625,7 +623,6 @@ impl Core {
             ix: self.ix.clone(),
             perm: self.perm.mark(),
             trusted: self.trusted.clone(),
-            schemas: self.schemas.clone(),
             events: self.events.queued(),
             work: self.work.clone(),
             records: self.store_rows.get(),
@@ -644,7 +641,6 @@ impl Core {
     fn moved_since(&mut self, m: &CoreMark) -> Vec<&'static str> {
         [
             ("indexes", self.ix.writes() != m.ix.writes()),
-            ("schemas", self.schemas.writes() != m.schemas.writes()),
             ("events", self.events.queued() != m.events),
             ("work", self.work.moved_since(&m.work)),
             ("records", self.store_rows.get() != m.records),
@@ -679,7 +675,6 @@ impl Core {
         self.ix = m.ix;
         self.ix.held.restore(old_held);
         self.perm.restore(m.perm);
-        self.schemas = m.schemas;
         self.events.truncate(m.events);
         self.work = m.work;
     }
@@ -732,7 +727,6 @@ impl Core {
                 id,
                 perm: held::Perms::default(),
                 ix: Indexes::default(),
-                schemas: JMap::default(),
                 time: Default::default(),
                 key_salt,
             },
@@ -1046,13 +1040,6 @@ impl Engine {
     /// The node's first start (`flows::node::first_start`).
     fn bootstrap(&mut self) -> Result<()> {
         self.run(crate::flows::node::first_start)
-    }
-
-    /// Registers an app schema: typed views of its AKs for undo and large-value write-back
-    /// (local writes through typed keys register theirs). Kept in the store: an open
-    /// knows every schema registered before.
-    pub fn register_schema(&mut self, s: Arc<osis_schema::Schema>) -> Result<()> {
-        self.run(|tx| crate::engine::write::keep_schema(tx, &s, true))
     }
 
     /// A local record of the API layer (`osis`), never synced.

@@ -291,20 +291,32 @@ pub type ActorNames = BTreeMap<ActorId, [u8; 32]>;
 /// What `actor.0` and `seeds.0` hold: hidden values by data key (`osis_crypto::seal_hidden`).
 pub type Hidden = BTreeMap<KeyId, Vec<u8>>;
 
-pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
+/// The names of those others name as text.
+pub mod names {
+    pub const CREATED: &str = "created.0";
+    pub const KEYS: &str = "keys.0";
+    pub const ROLES: &str = "roles.0";
+    pub const ACTOR: &str = "actor.0";
+    pub const SEEDS: &str = "seeds.0";
+    pub const VOUCHES: &str = "vouches.0";
+    pub const RETENTION: &str = "retention^.0";
+    pub const PURGE: &str = "purge.0";
+}
+
+pub const CREATED: Aspect<CreationRecord> = Aspect::new(names::CREATED, &CORE);
 pub const ROLES: Aspect<Grants> = roles();
 /// `roles.0`, read as `T`.
 pub const fn roles<T>() -> Aspect<T> {
-    Aspect::new("roles.0", &CORE)
+    Aspect::new(names::ROLES, &CORE)
 }
 /// `vouches.0`: what a vouch writes (spec/actors.md §5).
-pub const VOUCHES: Aspect<Time> = Aspect::new("vouches.0", &CORE);
-pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
+pub const VOUCHES: Aspect<Time> = Aspect::new(names::VOUCHES, &CORE);
+pub const KEYS: Aspect<Keys> = Aspect::new(names::KEYS, &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
 /// `actor.0`: the thing's actors (spec/actors.md §7), each value a hidden `ActorNames`.
-pub const ACTOR: Aspect<Hidden> = Aspect::new("actor.0", &CORE);
+pub const ACTOR: Aspect<Hidden> = Aspect::new(names::ACTOR, &CORE);
 /// `seeds.0`: the seeds of the thing's actors, each value a hidden `Seeds`.
-pub const SEEDS: Aspect<Hidden> = Aspect::new("seeds.0", &CORE);
+pub const SEEDS: Aspect<Hidden> = Aspect::new(names::SEEDS, &CORE);
 pub const LINK: Aspect<KeptLink> = Aspect::new("link.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.
@@ -323,9 +335,9 @@ pub const CAPS: Aspect<BTreeMap<ActorId, Caps>> = Aspect::new("caps^.0", &CORE);
 /// `clients^.0` on a node root: by the actor each client is.
 pub const CLIENTS: Aspect<BTreeMap<ActorId, Client>> = Aspect::new("clients^.0", &CORE);
 /// `retention^.0`: what the thing keeps of replaced content (spec/history.md §3); fixed retention.
-pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);
+pub const RETENTION: Aspect<RetentionSetting> = Aspect::new(names::RETENTION, &CORE);
 /// `purge.0`: what carries a purge request on each thing it names; fixed retention (spec/history.md §8, §2).
-pub const PURGE: Aspect<Time> = Aspect::new("purge.0", &CORE);
+pub const PURGE: Aspect<Time> = Aspect::new(names::PURGE, &CORE);
 pub const NAME: Aspect<String> = Aspect::new("name.0", &CORE);
 pub const BODY: Aspect<String> = Aspect::new("body.0", &CORE);
 pub const TAG: Aspect<Tag> = Aspect::new("tag.0", &CORE);

@@ -3,11 +3,10 @@
 //! Writes, Errors, Footguns closed).
 
 use crate::common::TestReads as _;
-use osis::internals::schema::RawKey as _;
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{Error, MemStore, Osis, Role, Value, p};
+use osis::{AnyKey, Error, MemStore, Osis, Role, Value, p};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::schemas::example;
@@ -17,23 +16,23 @@ fn task(title: &str) -> Task {
     Task { title: title.into(), done: false, tags: BTreeSet::new(), priority: None, due: None, status: None, weight: osis::internals::schema::osis_base::Float::new(1.0) }
 }
 
-// notes/api.md Keys: a schema registered at run time types `Key` reads (reader defaults) and
-// validates writes; unknown AKs stay untyped.
+/// The key of `k` in `src`, as an app reads a schema at run time.
+fn key_in(src: &str, k: &str) -> osis::Result<Option<AnyKey>> {
+    Ok(osis::Schema::parse("t.osis", src)?.key(&ak(k)))
+}
+
+// notes/api.md: a key of a schema read at run time types reads (reader defaults) and validates writes; where none
+// declares the aspect there is no key, and an untyped one takes anything. osis's own aspects are in every schema, and no
+// app declares one.
 #[test]
-fn registered_schema_key() {
+fn a_key_of_a_schema_read_at_run_time() {
     let db = db(0);
-    db.register_schema("example.osis", example::SCHEMA.source()).unwrap();
-    assert!(db.register_schema("bad.osis", "schema nonsense").is_err());
-    // a schema declaring a core AK is the core schema's business, not an app's
-    assert!(db.register_schema("core.osis", "revision 1;\naspect name.0: int;\n").is_err());
-    assert_eq!(db.aspect_key("name.0").unwrap().schema().map(|s| s.declares_core()), Some(true));
-    // a later registration of an AK types it
-    db.register_schema("n2.osis", "revision 5;\naspect note:title.0: int;\n").unwrap();
-    assert_eq!(db.aspect_key("note:title.0").unwrap().schema().map(|s| s.revision), Some(5));
-    db.register_schema("example.osis", example::SCHEMA.source()).unwrap();
-    let title = db.aspect_key("note:title.0").unwrap();
-    assert!(title.schema().is_some());
-    assert!(db.aspect_key("other:x.0").unwrap().schema().is_none());
+    let src = example::SCHEMA.source();
+    assert!(matches!(key_in("schema nonsense", "t:x.0"), Err(Error::Invalid(_))));
+    assert!(matches!(key_in("revision 1;\naspect name.0: int;\n", "name.0"), Err(Error::Invalid(_))));
+    assert_eq!(key_in(src, "name.0").unwrap().unwrap().value_type().unwrap().name(), "string");
+    assert!(key_in(src, "other:x.0").unwrap().is_none());
+    let Some(AnyKey::Aspect(title)) = key_in(src, "note:title.0").unwrap() else { panic!("a value") };
     let mut w = db.write();
     let n = w.create_held().unwrap();
     assert!(matches!(w.at(n, title.clone()).set(&Value::Int(1)), Err(Error::Type { .. })));
@@ -45,8 +44,8 @@ fn registered_schema_key() {
     t.insert(Value::Int(3), Value::Set(osis_base::ValueSet::new()));
     w.at(n, untyped("note:tasks.0")).set(&Value::List(vec![Value::Map(t.into_iter().collect())])).unwrap();
     w.commit().unwrap();
-    let tasks = db.aspect_key("note:tasks.0").unwrap();
-    let v = db.at(n, tasks).path(p![0, task::WEIGHT]).get::<osis::Value>().unwrap();
+    let Some(AnyKey::Aspect(tasks)) = key_in(src, "note:tasks.0").unwrap() else { panic!("a value") };
+    let v = db.at(n, tasks).path::<osis::Value>(p![0, task::WEIGHT]).get().unwrap();
     assert_eq!(v, Some(Value::float(1.0)));
 }
 
@@ -63,7 +62,7 @@ fn ops_never_write_engine_aspects() {
     let t = db.commit_with(|w| w.create_held()).unwrap();
     for ak in ["roles.0", "keys.0", "vouches.0", "created.0"] {
         let mut w = db.write();
-        let r = w.at(t, osis::DynamicAspectKey::untyped(osis::Ak::new(ak).unwrap())).set(&Value::Int(1));
+        let r = w.at(t, crate::common::untyped(ak)).set(&Value::Int(1));
         assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains("written only by the engine")), "{ak}: {r:?}");
     }
 }
@@ -75,24 +74,24 @@ fn write_ops() {
     let mut w = db.write();
     let t = w.create_held().unwrap();
     let (m, st, c) = (ak("t:map.0"), ak("t:set.0"), ak("t:reg.0"));
-    w.at(t, osis::DynamicAspectKey::untyped(m.clone())).path(p!["a"]).set(&1i64).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(m.clone())).path(p!["b"]).set(&2i64).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(st.clone())).add(&"x".to_string()).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(st.clone())).add(&"y".to_string()).unwrap();
+    w.at(t, crate::common::of(&m)).path(p!["a"]).set(&1i64).unwrap();
+    w.at(t, crate::common::of(&m)).path(p!["b"]).set(&2i64).unwrap();
+    w.at(t, crate::common::of(&st)).add(&"x".to_string()).unwrap();
+    w.at(t, crate::common::of(&st)).add(&"y".to_string()).unwrap();
     w.at(t, example::TASKS).set(&vec![task("a"), task("b"), task("c")]).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(c.clone())).set(&s("one")).unwrap();
+    w.at(t, crate::common::of(&c)).set(&s("one")).unwrap();
     w.commit().unwrap();
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(m.clone())).path::<osis::Value>(p!["a"]).remove().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(m.clone())).path(p!["b"]).set(&5i64).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(st.clone())).path::<osis::Value>(p!["x"]).remove().unwrap();
+    w.at(t, crate::common::of(&m)).path::<osis::Value>(p!["a"]).remove().unwrap();
+    w.at(t, crate::common::of(&m)).path(p!["b"]).set(&5i64).unwrap();
+    w.at(t, crate::common::of(&st)).path::<osis::Value>(p!["x"]).remove().unwrap();
     w.at(t, example::TASKS).splice(0..0, &vec![task("z")]).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(c.clone())).set(&s("two")).unwrap();
+    w.at(t, crate::common::of(&c)).set(&s("two")).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(m.clone())).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(s("b"), Value::Int(5))]))));
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(st.clone())).get().unwrap(), Some(Value::Set(osis_base::ValueSet::from([s("y")]))));
+    assert_eq!(db.at(t, crate::common::of(&m)).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(s("b"), Value::Int(5))]))));
+    assert_eq!(db.at(t, crate::common::of(&st)).get().unwrap(), Some(Value::Set(osis_base::ValueSet::from([s("y")]))));
     assert_eq!(titles(&db, t), ["z", "a", "b", "c"]);
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(c.clone())).get().unwrap(), Some(s("two")));
+    assert_eq!(db.at(t, crate::common::of(&c)).get().unwrap(), Some(s("two")));
     let mut w = db.write();
     w.at(t, example::TASKS).splice(0..1, &Vec::new()).unwrap();
     w.at(t, example::TASKS).path::<osis::Value>(p![2]).remove().unwrap();
@@ -102,9 +101,9 @@ fn write_ops() {
     w.commit().unwrap();
     assert_eq!(titles(&db, t), ["b", "a"]);
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(m.clone())).path::<osis::Value>(p!["b"]).remove().unwrap();
+    w.at(t, crate::common::of(&m)).path::<osis::Value>(p!["b"]).remove().unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(m.clone())).get().unwrap(), Some(Value::Map(osis_base::ValueMap::new())));
+    assert_eq!(db.at(t, crate::common::of(&m)).get().unwrap(), Some(Value::Map(osis_base::ValueMap::new())));
     // counter, max, enum case, text splice through typed keys
     let mut w = db.write();
     w.at(t, example::VIEWS).edit(&0, &2).unwrap();
@@ -122,8 +121,7 @@ fn write_ops() {
     w.commit().unwrap();
     assert_eq!(db.at(t, example::TASKS).get().unwrap().unwrap()[0].priority, Some(example::Priority::High));
     // max: edits made apart keep the largest
-    db.register_schema("t.osis", "revision 1;\naspect t:max.0: max<int>;\n").unwrap();
-    let mx = db.aspect_key("t:max.0").unwrap();
+    let mx = crate::common::typed("aspect t:max.0: max<int>;", "t:max.0");
     let mut w = db.write();
     w.at(t, mx.clone()).edit(&Value::Int(0), &Value::Int(7)).unwrap();
     w.at(t, mx.clone()).edit(&Value::Int(0), &Value::Int(3)).unwrap();
@@ -131,13 +129,13 @@ fn write_ops() {
     assert_eq!(db.at(t, mx).get().unwrap(), Some(Value::Int(7)));
     // remove the aspect; a field cannot be removed by path
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(c.clone())).remove().unwrap();
+    w.at(t, crate::common::of(&c)).remove().unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(c)).get().unwrap(), None);
+    assert_eq!(db.at(t, crate::common::of(&c)).get().unwrap(), None);
     let mut w = db.write();
     assert!(matches!(w.at(t, example::TASKS).path::<osis::Value>(p![0, task::DONE]).remove(), Err(Error::Invalid(_))));
     // a set element is atomic
-    assert!(matches!(w.at(t, osis::DynamicAspectKey::untyped(st)).path(osis::Path(vec![osis::Step::Elem(s("y"))])).set(&1i64), Err(Error::Invalid(_))));
+    assert!(matches!(w.at(t, crate::common::of(&st)).path(osis::Path(vec![osis::Step::Elem(s("y"))])).set(&1i64), Err(Error::Invalid(_))));
 }
 
 // notes/api.md Writes, Footguns closed: `edit(base, new)` keeps a change made to another field
@@ -149,26 +147,26 @@ fn edit_keeps_concurrent_change_set_clobbers() {
     let form = |a: &str, b: &str| Value::Map(osis_base::ValueMap::from([(Value::Int(0), s(a)), (Value::Int(1), s(b))]));
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&form("a", "b")).unwrap();
+    w.at(t, crate::common::of(&k)).set(&form("a", "b")).unwrap();
     w.commit().unwrap();
-    let shown = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap().unwrap();
+    let shown = db.at(t, crate::common::of(&k)).get().unwrap().unwrap();
     // meanwhile another writer changes field 1
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![Value::Int(1)]).set(&s("B")).unwrap();
+    w.at(t, crate::common::of(&k)).path(p![Value::Int(1)]).set(&s("B")).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(form("a", "B")));
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(form("a", "B")));
     // the user edits field 0 of what they were shown
     let edited = form("A", "b");
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).edit(&shown, &edited).unwrap();
+    w.at(t, crate::common::of(&k)).edit(&shown, &edited).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(form("A", "B")));
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(form("A", "B")));
     // `set` of the edited value clobbers the concurrent change
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![Value::Int(1)]).set(&s("C")).unwrap();
+    w.at(t, crate::common::of(&k)).path(p![Value::Int(1)]).set(&s("C")).unwrap();
     w.commit().unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &edited).unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k)).get().unwrap(), Some(form("A", "b")));
+    db.commit_set(t, crate::common::of(&k), &edited).unwrap();
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(form("A", "b")));
 }
 
 // notes/api.md Reads, Large values: a value above the read limit fails TooLarge
@@ -185,12 +183,12 @@ fn materialization_bound() {
     let mid = Value::Bytes(vec![1u8; 100 * 1024]);
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Map(osis_base::ValueMap::from([(Value::Int(0), big), (Value::Int(1), s("small")), (Value::Int(2), mid)]))).unwrap();
+    w.at(t, crate::common::of(&k)).set(&Value::Map(osis_base::ValueMap::from([(Value::Int(0), big), (Value::Int(1), s("small")), (Value::Int(2), mid)]))).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![osis::FieldId(1)]).get::<String>().unwrap().as_deref(), Some("small"));
-    assert!(matches!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![osis::FieldId(0)]).get::<osis::Value>(), Err(Error::TooLarge { .. })));
-    assert!(matches!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![osis::FieldId(2)]).get::<osis::Value>(), Err(Error::TooLarge { .. })));
+    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
+    assert_eq!(db.at(t, crate::common::of(&k)).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(0)]).get(), Err(Error::TooLarge { .. })));
+    assert!(matches!(db.at(t, crate::common::of(&k)).path::<osis::Value>(p![osis::FieldId(2)]).get(), Err(Error::TooLarge { .. })));
 }
 
 // notes/api.md Reads, Large values: listing a thing's aspects that would hold an unpaged state
@@ -201,7 +199,7 @@ fn aspects_past_the_bound_are_too_large() {
     let mut cf = cfg(0, MemStore::new(), &c);
     cf.app.read_limit = 1000;
     let db = osis::internals::create(cf).unwrap();
-    let k = osis::DynamicAspectKey::untyped(ak("t:many.0"));
+    let k = crate::common::untyped("t:many.0");
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.at(t, k.clone()).set(&Value::Map((0..100).map(|i| (s(&format!("someone{i}@example.org")), Value::Int(i))).collect())).unwrap();
@@ -256,7 +254,7 @@ fn a_whole_read_loads_at_most_its_bound() {
         assert!(got == Err(Error::TooLarge { limit }), "n={n}: {:?}", got.map(|v| v.map(|v| osis::internals::schema::osis_base::cbor::encoded_len(&v))));
         let read = osis::internals::costs::take().into_iter().find(|x| x.0 == "state page load").map_or(0, |x| x.2);
         assert!(db.engine(|e| e.core.states.values().flatten().all(|f| f.approx_bytes() < limit)), "n={n}: the read left none of it loaded");
-        assert_eq!(db.at(t, k.clone()).path(p![osis::Step::Key(Value::Int(7))]).get::<Value>().unwrap(), Some(Value::Int(7)));
+        assert_eq!(db.at(t, k.clone()).path::<Value>(p![osis::Step::Key(Value::Int(7))]).get().unwrap(), Some(Value::Int(7)));
         (read, listed)
     };
     let (small, big) = (pages_read(2_000), pages_read(8_000));
@@ -317,7 +315,7 @@ fn an_unreadable_link_fails_only_its_position() {
         b.engine(|e| e.ingest(&pk.bytes, Vec::new()).unwrap());
     }
     assert_eq!(b.at(t, k.clone()).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(Value::Int(1), s("small"))]))));
-    assert_eq!(b.at(t, k.clone()).path(p![osis::FieldId(1)]).get::<String>().unwrap().as_deref(), Some("small"));
+    assert_eq!(b.at(t, k.clone()).path::<String>(p![osis::FieldId(1)]).get().unwrap().as_deref(), Some("small"));
     assert!(crate::common::notified(&b).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Unreadable(x) if x.thing.0 == t)), "an unreadable link told");
 }
 
@@ -354,7 +352,7 @@ fn local_rights_check() {
     assert_eq!(w.commit(), Err(Error::NotActing { actor: a.author() }));
     // signals need write too
     let mut w = b.write();
-    w.at(t, untyped("t:sig+~0")).fire(&Value::Int(1)).unwrap();
+    w.at(t, signal("t:sig+~0")).fire(&Value::Int(1)).unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
 }
 
@@ -371,16 +369,16 @@ fn expired_unseen_before_tick() {
     w.commit().unwrap();
     for (key, v) in [(&k, "hi"), (&e, "typing")] {
         let mut w = db.write();
-        w.at(t, osis::DynamicAspectKey::untyped(key.clone())).ends(Some(osis::Time(T0 + 60_000))).set(&s(v)).unwrap();
+        w.at(t, crate::common::of(key)).ends(Some(osis::Time(T0 + 60_000))).set(&s(v)).unwrap();
         w.commit().unwrap();
     }
     c.advance(59_999);
-    assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e.clone())).get().unwrap()), (Some(s("hi")), Some(s("typing"))));
+    assert_eq!((db.at(t, crate::common::of(&k)).get().unwrap(), db.at(t, crate::common::of(&e)).get().unwrap()), (Some(s("hi")), Some(s("typing"))));
     c.advance(1);
-    assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e)).get().unwrap()), (None, None));
+    assert_eq!((db.at(t, crate::common::of(&k)).get().unwrap(), db.at(t, crate::common::of(&e)).get().unwrap()), (None, None));
     // a time already past is refused
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k)).ends(Some(osis::Time(T0))).set(&s("late")).unwrap();
+    w.at(t, crate::common::of(&k)).ends(Some(osis::Time(T0))).set(&s("late")).unwrap();
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 }
 
@@ -429,7 +427,7 @@ fn created_reads_through_run_time_key() {
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let v = db.at(t, db.aspect_key("created.0").unwrap()).get().unwrap().unwrap();
+    let v = db.at(t, crate::common::typed("", "created.0")).get().unwrap().unwrap();
     assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::bytes(crate::common::me(&db).as_bytes()))));
 }
 
@@ -446,11 +444,11 @@ fn a_large_blob_is_read_by_stream() {
     let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Bytes(data.clone())).unwrap();
+    w.at(t, crate::common::of(&k)).set(&Value::Bytes(data.clone())).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(osis::p![]).stream().unwrap().map(|s| s.len()), Some(300_000));
-    let mut st = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(osis::p![]).stream().unwrap().unwrap();
+    assert_eq!(db.at(t, crate::common::of(&k)).get(), Err(Error::TooLarge { limit: 64 * 1024 }));
+    assert_eq!(db.at(t, crate::common::of(&k)).stream().unwrap().map(|s| s.len()), Some(300_000));
+    let mut st = db.at(t, crate::common::of(&k)).stream().unwrap().unwrap();
     let mut all = Vec::new();
     st.read_to_end(&mut all).unwrap();
     assert!(all == data, "whole payload");
@@ -477,11 +475,11 @@ fn a_large_blob_is_read_by_stream() {
     assert_eq!(st.seek(SeekFrom::End(10)).unwrap(), 300_000, "past the end clamps to the end");
     // a small value streams too; absent reads None; a non-string fails
     let small = ak("t:small.0");
-    db.commit_set(t, osis::DynamicAspectKey::untyped(small.clone()), &s("hello")).unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(small.clone())).path(osis::p![]).stream().unwrap().map(|s| s.len()), Some(5));
-    assert_eq!(db.at(t, untyped("t:none.0")).path(osis::p![]).stream().unwrap().map(|s| s.len()), None);
+    db.commit_set(t, crate::common::of(&small), &s("hello")).unwrap();
+    assert_eq!(db.at(t, crate::common::of(&small)).stream().unwrap().map(|s| s.len()), Some(5));
+    assert_eq!(db.at(t, untyped("t:none.0")).stream().unwrap().map(|s| s.len()), None);
     db.commit_set(t, untyped("t:n.0"), &Value::Int(1)).unwrap();
-    assert!(matches!(db.at(t, untyped("t:n.0")).path(osis::p![]).stream(), Err(Error::Invalid(_))));
+    assert!(matches!(db.at(t, untyped("t:n.0")).stream(), Err(Error::Invalid(_))));
 }
 
 // notes/api.md Handle (close): close() from a callback fails at once (it would wait on the
@@ -506,11 +504,11 @@ fn call_in_progress(db: &Osis) -> (osis::Hearing, std::sync::mpsc::Sender<()>) {
     let t = db.commit_with(|w| w.create_held()).unwrap();
     let (entered, rx) = std::sync::mpsc::channel();
     let (go, wait) = std::sync::mpsc::channel::<()>();
-    let h = db.on_fire(t, untyped("t:ring+~0"), move |_| {
+    let h = db.on_fire(t, signal("t:ring+~0"), move |_| {
         let _ = entered.send(());
         let _ = wait.recv();
     });
-    db.commit_fire(t, untyped("t:ring+~0"), &Value::Int(1)).unwrap();
+    db.commit_fire(t, signal("t:ring+~0"), &Value::Int(1)).unwrap();
     recv(&rx);
     (h, go)
 }
@@ -561,21 +559,21 @@ fn aspects_agrees_with_reads_after_a_purge() {
     let k = ak("t:x.0");
     let mut w = db.write();
     let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(1)).unwrap();
+    w.at(t, crate::common::of(&k)).set(&Value::Int(1)).unwrap();
     let first = w.commit().unwrap().unwrap();
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(2)).unwrap();
+    w.at(t, crate::common::of(&k)).set(&Value::Int(2)).unwrap();
     let last = w.commit().unwrap().unwrap();
     let purge = |c| {
         let mut w = db.write();
-        w.at(t, osis::DynamicAspectKey::untyped(k.clone())).purge(osis::Purge::Commit(c)).unwrap();
+        w.at(t, crate::common::of(&k)).purge(osis::Purge::Commit(c)).unwrap();
         w.commit().unwrap();
     };
     purge(last);
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(Value::Int(1)));
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(Value::Int(1)));
     assert!(db.aspects(t).unwrap().contains(&k));
     purge(first);
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), None);
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), None);
     assert!(!db.aspects(t).unwrap().contains(&k));
 }
 
@@ -588,31 +586,31 @@ fn the_empty_path_is_the_whole_value() {
     // minted with the account's home as admin, in its unit
     let t = db.commit_with(|w| {
         let t = w.create_held()?;
-        w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(1))?;
+        w.at(t, crate::common::of(&k)).set(&Value::Int(1))?;
         Ok(t)
     }).unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(Value::Int(1)));
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(Value::Int(1)));
     let n = db.engine(|e| e.commit_ids().len());
     for ends in [None, Some(osis::Time(T0 + 60_000))] {
         let mut w = db.write();
-        w.at(t, osis::DynamicAspectKey::untyped(k.clone())).ends(ends).set(&Value::Int(1)).unwrap();
+        w.at(t, crate::common::of(&k)).ends(ends).set(&Value::Int(1)).unwrap();
         assert_eq!(w.commit().unwrap(), None, "a set of a value that is so for that long already writes nothing");
     }
     assert_eq!(db.engine(|e| e.commit_ids().len()), n);
-    commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Bytes(b"bytes".to_vec())));
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(Value::Bytes(b"bytes".to_vec())));
-    commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).remove());
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), None);
+    commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&Value::Bytes(b"bytes".to_vec())));
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), Some(Value::Bytes(b"bytes".to_vec())));
+    commit_with(&db, |w| w.at(t, crate::common::of(&k)).remove());
+    assert_eq!(db.at(t, crate::common::of(&k)).get().unwrap(), None);
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p!["a"]).set(&Value::Int(1)).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(l.clone())).add(&Value::Int(1)).unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(l.clone())).add(&Value::Int(2)).unwrap();
+    w.at(t, crate::common::of(&k)).path(p!["a"]).set(&Value::Int(1)).unwrap();
+    w.at(t, crate::common::of(&l)).add(&Value::Int(1)).unwrap();
+    w.at(t, crate::common::of(&l)).add(&Value::Int(2)).unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k)).path(p!["a"]).get::<Value>().unwrap(), Some(Value::Int(1)));
+    assert_eq!(db.at(t, crate::common::of(&k)).path::<Value>(p!["a"]).get().unwrap(), Some(Value::Int(1)));
     let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(l.clone())).path::<osis::Value>(p![Value::Int(1)]).remove().unwrap();
+    w.at(t, crate::common::of(&l)).path::<osis::Value>(p![Value::Int(1)]).remove().unwrap();
     w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(l)).get().unwrap(), Some(Value::Set([Value::Int(2)].into_iter().collect())));
+    assert_eq!(db.at(t, crate::common::of(&l)).get().unwrap(), Some(Value::Set([Value::Int(2)].into_iter().collect())));
 }
 
 // notes/api.md Writes. One splice for a list and for text: replaces a range, an empty range inserts, no items delete
@@ -660,46 +658,40 @@ fn waiting_calls_are_send() {
 // notes/api.md Reads: a key tells an app the shape of its values, recursive types included, with no schema in sight
 #[test]
 fn value_type_describes_a_key_api_design() {
-    use osis::ValueType as V;
-    let db = db(0);
-    db.register_schema(
-        "t.osis",
-        "revision 1;
+    use osis::Shape as V;
+    let src = "revision 1;
 type tree = struct { label 0: string, kids 1: list<tree> };
 type mood = enum { calm 0, odd 1 (int) };
 type rec = struct { name 0: string, when 1: timestamp, span 2: duration, nick 3: option<string>, mood 4: mood, tags 5: set<string>, sizes 6: map<string, int>, n 7: counter<int>, body 8: markdown, who 9: weak, data 10: blob, ok 11: bool, x 12: float, tree 13: tree };
 aspect t:rec.0: rec;
-",
-    )
-    .unwrap();
-    let key = db.aspect_key("t:rec.0").unwrap();
+";
+    let key = key_in(src, "t:rec.0").unwrap().unwrap();
     assert_eq!(key.value_type().unwrap().name(), "rec");
-    let V::Record(f) = key.value_type().unwrap().get() else { panic!("a record") };
+    let V::Record(f) = key.value_type().unwrap().shape() else { panic!("a record") };
     let by = |n: &str| f.iter().find(|x| x.name == n).unwrap().clone();
-    assert!(matches!(by("name").ty.get(), V::String));
-    assert!(matches!(by("when").ty.get(), V::Time));
-    assert!(matches!(by("span").ty.get(), V::Duration));
-    assert!(matches!(by("body").ty.get(), V::Text));
-    assert!(matches!(by("who").ty.get(), V::Weak));
-    assert!(matches!(by("data").ty.get(), V::Bytes));
-    assert!(matches!(by("ok").ty.get(), V::Bool));
-    assert!(matches!(by("x").ty.get(), V::Float));
-    assert!(matches!(by("n").ty.get(), V::Counter(_)));
-    assert!(matches!(by("tags").ty.get(), V::Set(_)));
-    assert!(matches!(by("sizes").ty.get(), V::Map(_, _)));
+    assert!(matches!(by("name").ty.shape(), V::String));
+    assert!(matches!(by("when").ty.shape(), V::Time));
+    assert!(matches!(by("span").ty.shape(), V::Duration));
+    assert!(matches!(by("body").ty.shape(), V::Text));
+    assert!(matches!(by("who").ty.shape(), V::Weak));
+    assert!(matches!(by("data").ty.shape(), V::Bytes));
+    assert!(matches!(by("ok").ty.shape(), V::Bool));
+    assert!(matches!(by("x").ty.shape(), V::Float));
+    assert!(matches!(by("n").ty.shape(), V::Counter(_)));
+    assert!(matches!(by("tags").ty.shape(), V::Set(_)));
+    assert!(matches!(by("sizes").ty.shape(), V::Map(_, _)));
     let nick = by("nick");
     assert_eq!((nick.ty.name().as_str(), nick.default.clone()), ("option<string>", Some(Value::Enum(0, None))));
-    assert!(matches!(nick.ty.get(), V::Optional(p) if p.get() == V::String));
-    let V::Cases(c) = by("mood").ty.get() else { panic!("cases") };
+    assert!(matches!(nick.ty.shape(), V::Optional(p) if p.shape() == V::String));
+    let V::Cases(c) = by("mood").ty.shape() else { panic!("cases") };
     assert_eq!((c[0].id, c[0].name.as_str(), c[0].value.is_none()), (0, "calm", true));
-    assert!(matches!(c[1].value.as_ref().unwrap().get(), V::Int));
+    assert!(matches!(c[1].value.as_ref().unwrap().shape(), V::Int));
     // a recursive type describes one level per ask
-    let V::Record(t) = by("tree").ty.get() else { panic!("a record") };
-    let V::List(kids) = t[1].ty.get() else { panic!("a list") };
-    assert!(matches!(kids.get(), V::Record(_)));
+    let V::Record(t) = by("tree").ty.shape() else { panic!("a record") };
+    let V::List(kids) = t[1].ty.shape() else { panic!("a list") };
+    assert!(matches!(kids.shape(), V::Record(_)));
     // no schema: nothing to say
-    assert_eq!(db.aspect_key("t:other.0").unwrap().value_type(), None);
-    assert_eq!(untyped("t:rec.0").value_type(), None);
+    assert_eq!(AnyKey::untyped(&ak("t:rec.0")).value_type(), None);
 }
 
 // notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place comes before what was written then; a place past the last time there is names the end, whichever way a page goes
@@ -707,7 +699,7 @@ aspect t:rec.0: rec;
 fn commit_places_and_text_forms_api_design() {
     use osis::{Start as F, Place as P, Time};
     let db = db(0);
-    let k = db.aspect_key("t:x.0").unwrap();
+    let k = untyped("t:x.0");
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("t:x.0", osis::History::Forever)])).unwrap();
@@ -742,18 +734,15 @@ fn commit_places_and_text_forms_api_design() {
 
 fn w_ephemeral(db: &Osis, t: osis::Tid) -> osis::CommitId {
     let mut w = db.write();
-    w.at(t, db.aspect_key("t:cursor+.0").unwrap()).set(&Value::Int(1)).unwrap();
+    w.at(t, untyped("t:cursor+.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap().unwrap()
 }
 
-// spec/data-model.md §3 (standard named types); notes/api.md Keys: a description sees through aliases and generics to what a type is, `timestamp`, `date` and the like by their own words; what a schema cannot declare never reaches it
+// spec/data-model.md §3 (standard named types); notes/api.md: a description sees through aliases and generics to what a type is, `timestamp`, `date` and the like by their own words; what a schema cannot declare never reaches it
 #[test]
 fn value_type_through_aliases_and_generics_api_design() {
-    use osis::ValueType as V;
-    let db = db(0);
-    db.register_schema(
-        "t.osis",
-        "revision 1;
+    use osis::Shape as V;
+    let src = "revision 1;
 type stamp = timestamp;
 type stamp2 = stamp;
 type seal<T> = struct { v 0: T };
@@ -761,29 +750,28 @@ type maybe = option<int>;
 type rec = struct { a 0: stamp2, b 1: seal<stamp>, c 2: maybe, d 3: date, e 4: localtime, f 5: map<string, option<duration>>, g 6: list<seal<seal<date>>> };
 aspect t:rec.0: rec;
 aspect t:when.0: stamp;
-",
-    )
-    .unwrap();
-    assert_eq!(db.aspect_key("t:when.0").unwrap().value_type().unwrap().get(), V::Time);
-    assert_eq!(db.aspect_key("t:when.0").unwrap().value_type().unwrap().name(), "stamp");
-    let V::Record(f) = db.aspect_key("t:rec.0").unwrap().value_type().unwrap().get() else { panic!("a record") };
+";
+    let ty = |k: &str| key_in(src, k).unwrap().unwrap().value_type().unwrap();
+    assert_eq!(ty("t:when.0").shape(), V::Time);
+    assert_eq!(ty("t:when.0").name(), "stamp");
+    let V::Record(f) = ty("t:rec.0").shape() else { panic!("a record") };
     let by = |n: &str| f.iter().find(|x| x.name == n).unwrap().ty.clone();
-    assert_eq!(by("a").get(), V::Time);
-    let V::Record(b) = by("b").get() else { panic!("a record") };
-    assert_eq!(b[0].ty.get(), V::Time, "a parameter is filled in");
-    assert!(matches!(by("c").get(), V::Optional(p) if p.get() == V::Int), "an option by another name");
-    assert_eq!((by("d").get(), by("e").get()), (V::Date, V::LocalTime));
-    let V::Map(k, v) = by("f").get() else { panic!("a map") };
-    assert_eq!(k.get(), V::String);
-    assert!(matches!(v.get(), V::Optional(p) if p.get() == V::Duration));
-    let V::List(g) = by("g").get() else { panic!("a list") };
-    let V::Record(o) = g.get() else { panic!("a record") };
-    let V::Record(i) = o[0].ty.get() else { panic!("a record") };
-    assert_eq!(i[0].ty.get(), V::Date);
+    assert_eq!(by("a").shape(), V::Time);
+    let V::Record(b) = by("b").shape() else { panic!("a record") };
+    assert_eq!(b[0].ty.shape(), V::Time, "a parameter is filled in");
+    assert!(matches!(by("c").shape(), V::Optional(p) if p.shape() == V::Int), "an option by another name");
+    assert_eq!((by("d").shape(), by("e").shape()), (V::Date, V::LocalTime));
+    let V::Map(k, v) = by("f").shape() else { panic!("a map") };
+    assert_eq!(k.shape(), V::String);
+    assert!(matches!(v.shape(), V::Optional(p) if p.shape() == V::Duration));
+    let V::List(g) = by("g").shape() else { panic!("a list") };
+    let V::Record(o) = g.shape() else { panic!("a record") };
+    let V::Record(i) = o[0].ty.shape() else { panic!("a record") };
+    assert_eq!(i[0].ty.shape(), V::Date);
     assert_eq!(format!("{:?}", by("a")), "stamp2", "a type's debug form is its name, not its whole schema");
     // types that never reach a shape, or take a standard name, are refused before a key sees them
     for bad in ["type a = a; aspect t:a.0: a;", "type a = b; type b = a; aspect t:a.0: a;", "type a<T> = a<list<T>>; aspect t:a.0: a<int>;", "type c = counter<c>; aspect t:a.0: c;", "type timestamp = string; aspect t:a.0: timestamp;"] {
-        assert!(matches!(db.register_schema("bad.osis", &format!("revision 1; {bad}")), Err(Error::Invalid(_))), "{bad}");
+        assert!(matches!(key_in(&format!("revision 1; {bad}"), "t:a.0"), Err(Error::Invalid(_))), "{bad}");
     }
 }
 
@@ -862,7 +850,7 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
                 _ => assert!(now == Some(s("one")) || now == Some(s("two")), "{fault:?} write {n}: {now:?}"),
             }
             if large && now == Some(s("two")) {
-                let len = db.at(t, untyped(big)).path(osis::p![]).stream().unwrap().map(|s| s.len());
+                let len = db.at(t, untyped(big)).stream().unwrap().map(|s| s.len());
                 assert_eq!(len, Some(300_000), "{fault:?} write {n}: the large value landed with its commit");
             }
             db.commit_set(t, untyped(k), &s("three")).unwrap();
@@ -913,7 +901,7 @@ fn a_store_failing_for_good_gives_no_wrong_answer() {
     let all: Vec<Read> = vec![
         read(move |r| r.at(t, untyped("t:y.0")).get()),
         read(move |r| r.at(t, untyped("t:x.0")).get()),
-        read(move |r| r.at(t, untyped("t:x.0")).path(p![7]).get::<Value>()),
+        read(move |r| r.at(t, untyped("t:x.0")).path::<Value>(p![7]).get()),
         read(move |r| r.at(t, untyped("t:big.0")).get()),
         read(move |r| r.at(t, untyped("t:none.0")).get()),
         read(move |r| r.aspects(t)),

@@ -693,14 +693,12 @@ fn a_strong_to_a_granted_thing_syncs_it() {
 }
 
 /// The typed aspects `nested_edits_merge_and_a_removed_entry_stays_gone` and `ephemeral_writes_converge` write.
-const MERGES: &str = "revision 1;
-aspect w:m.0: map<string, map<string, int>>;
+const MERGES: &str = "aspect w:m.0: map<string, map<string, int>>;
 ephemeral aspect w:e+.0: int;
 ";
 
-fn typed(w: &World, i: usize, ak: &str) -> osis::DynamicAspectKey {
-    let _ = w.db(i).register_schema("merges.osis", MERGES);
-    w.db(i).aspect_key(ak).unwrap()
+fn typed(ak: &str) -> osis::Aspect<Value> {
+    crate::common::typed(MERGES, ak)
 }
 
 // promise: edits-merge, removal-final
@@ -710,8 +708,8 @@ fn typed(w: &World, i: usize, ak: &str) -> osis::DynamicAspectKey {
 #[test]
 fn nested_edits_merge_and_a_removed_entry_stays_gone() {
     let (mut w, t) = World::sharing(28, 2, &[Role::Write]);
-    let m = typed(&w, 0, "w:m.0");
-    typed(&w, 1, "w:m.0");
+    let m = typed("w:m.0");
+    typed("w:m.0");
     let set = |w: &World, i: usize, a: &str, b: &str, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, m.clone()).path(osis::p![a, b]).set(&Value::Int(v))).unwrap();
     set(&w, 0, "x", "a", 1);
     set(&w, 0, "y", "c", 3);
@@ -739,18 +737,17 @@ fn nested_edits_merge_and_a_removed_entry_stays_gone() {
 #[test]
 fn ephemeral_writes_converge() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
-    let e: Vec<_> = (0..3).map(|i| typed(&w, i, "w:e+.0")).collect();
+    let e = typed("w:e+.0");
     w.quiet();
     w.online(1, false);
-    let fire = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, e[i].clone()).set(&Value::Int(v))).unwrap();
+    let fire = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, e.clone()).set(&Value::Int(v))).unwrap();
     fire(&w, 0, 1);
     fire(&w, 1, 2);
     w.quiet();
-    let reads = |w: &World| (0..3).map(|i| w.db(i).at(t, e[i].clone()).get().unwrap()).collect::<Vec<_>>();
+    let reads = |w: &World| (0..3).map(|i| w.db(i).at(t, e.clone()).get().unwrap()).collect::<Vec<_>>();
     let r = reads(&w);
     assert!(r[0].is_some() && r.iter().all(|x| *x == r[0]), "{r:?}");
     w.restart(2);
-    typed(&w, 2, "w:e+.0");
     fire(&w, 1, 3);
     w.quiet();
     assert_eq!(reads(&w), vec![Some(Value::Int(3)); 3]);
@@ -1430,8 +1427,8 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
 }
 
 // promise: unknown-schemas
-// Node 0 writes a typed map under a schema node 1 never registers; node 2 reaches node 0 only
-// through node 1. Node 1 takes and passes the map on: node 2, registering the schema, reads it.
+// Node 0 writes a typed map under a schema nothing on node 1 has; node 2 reaches node 0 only
+// through node 1. Node 1 takes and passes the map on: node 2 reads it by the schema.
 // A value of another type at one of node 2's typed aspects arrives too: node 2's typed read of it
 // reads absent, its untyped read the value (spec/versioning.md §5).
 #[test]
@@ -1443,7 +1440,7 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
     w.share(0, t, 1, Role::Read).unwrap();
     w.grant(0, t, 2, Role::Read, false).unwrap();
     w.hand(1, t, 2).unwrap();
-    let m = typed(&w, 0, "w:m.0");
+    let m = typed("w:m.0");
     let n = crate::common::untyped("w:n.0");
     crate::common::TestWrites::commit_with(w.db(0), |x| {
         x.at(t, m.clone()).path(osis::p!["x", "a"]).set(&Value::Int(1))?;
@@ -1452,11 +1449,10 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
     .unwrap();
     w.quiet();
     w.check();
-    let m2 = typed(&w, 2, "w:m.0");
+    let m2 = typed("w:m.0");
     let want = Value::Map([(Value::Str("x".into()), Value::Map([(Value::Str("a".into()), Value::Int(1))].into()))].into());
     assert_eq!(w.db(2).at(t, m2).get().unwrap(), Some(want), "through a node without the schema");
-    w.db(2).register_schema("other.osis", "revision 1;\naspect w:n.0: int;\n").unwrap();
-    let n2 = w.db(2).aspect_key("w:n.0").unwrap();
+    let n2 = crate::common::typed("aspect w:n.0: int;", "w:n.0");
     assert_eq!(w.db(2).at(t, n2).get().unwrap(), None, "a typed read of the wrong type reads absent");
     assert_eq!(w.db(2).at(t, n).get().unwrap(), Some(Value::Str("not an int".into())), "the value is held");
 }
@@ -1881,7 +1877,7 @@ fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {
 /// (`Engine::commit_hostile`), and sends the commit as made to each node of `to`, which takes it
 /// as from a peer, judging it (`Ingested::Applied`): the forger's own judgement would serve none
 /// of it. The commit.
-fn forge(w: &World, i: usize, t: Tid, k: &osis::DynamicAspectKey, v: Value, to: &[usize]) -> osis::internals::RawCommitId {
+fn forge(w: &World, i: usize, t: Tid, k: &osis::Aspect<Value>, v: Value, to: &[usize]) -> osis::internals::RawCommitId {
     let (c, bytes) = osis::internals::with_engine(w.db(i), |e| {
         let mut m = osis::internals::engine::Mutation::new();
         m.set(t, k, &v).unwrap();

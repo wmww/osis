@@ -33,7 +33,7 @@ fn minting_an_account() {
     assert_eq!(db.settings_thing().unwrap(), Some(a.thing()));
     assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node_actor(), role: Role::Admin }]);
     let p = a.realm().profile(&db).unwrap().expect("a profile");
-    let of = db.aspect_key("realm:of.0").unwrap();
+    let of = osis::internals::untyped("realm:of.0");
     assert_eq!(db.at(p, of).get().unwrap(), Some(osis::Value::bytes(a.actor().as_bytes())));
     assert_eq!(db.at(p, osis::core::GRANTS).get().unwrap().unwrap_or_default().into_keys().collect::<Vec<_>>(), [a.actor()], "the account's alone");
     let key = dials(&db, a.thing());

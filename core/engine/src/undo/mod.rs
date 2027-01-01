@@ -17,7 +17,7 @@ use osis_commit::{Decoded, Form, Header, Kind};
 use osis_base::{ActorId, Ak, CommitId, Role, Tid, Ts};
 use osis_schema::RawKey;
 use osis_schema::core_types::CREATED;
-use osis_crdt::{AnyView, CounterRange, Dot, Fragment, Source, Undone, Writer};
+use osis_crdt::{CounterRange, Dot, Fragment, Source, Undone, Writer};
 use std::collections::BTreeSet;
 
 /// What a revert did.
@@ -267,12 +267,9 @@ pub(crate) type Copies = BTreeSet<Option<u64>>;
 /// (the undo's `ts`) is stripped from `pre` first, and the caller strips what the node holds
 /// gone (`remove_gone_writes`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn undo_expiring(mut w: Writer, undone: &Undone, state: &Fragment, mut pre: Fragment, schema: Option<&osis_schema::Schema>, ak: &Ak, wall: u64, expiry: &dyn Fn(&Dot) -> Option<u64>) -> Result<Option<(Fragment, CounterRange, Copies)>> {
+pub(crate) fn undo_expiring(mut w: Writer, undone: &Undone, state: &Fragment, mut pre: Fragment, wall: u64, expiry: &dyn Fn(&Dot) -> Option<u64>) -> Result<Option<(Fragment, CounterRange, Copies)>> {
     pre.remove_gone(&|d| expiry(d).is_some_and(|t| t <= wall));
-    let out = match schema.and_then(|s| s.view(ak.as_str())) {
-        Some(v) => osis_crdt::undo(&mut w, undone, state, &pre, &v)?,
-        None => osis_crdt::undo(&mut w, undone, state, &pre, &AnyView)?,
-    };
+    let out = osis_crdt::undo(&mut w, undone, state, &pre)?;
     let copies = w.copied().iter().map(expiry).filter(|t| t.is_none_or(|t| t > wall)).collect();
     Ok(out.map(|f| (f, w.range(), copies)))
 }
@@ -418,8 +415,7 @@ struct Undoing {
 }
 
 /// The undo's deltas of `parts` in `form`, each as its thing's setting says (`settle`) but ending
-/// with what it copies back, never by its key's default (spec/history.md §14): the undone commit
-/// may have overridden that, and undoing it must not need what it did not.
+/// with what it copies back, and purgeable by whom the undone part is (spec/history.md §14).
 fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) -> Result<Vec<Resolved>> {
     let own = form.own_source(by, CommitId([0; 32]));
     let mut deltas = Vec::new();
@@ -427,7 +423,6 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) 
     for p in parts {
         let Undoing { a, delta, source, pre, carried, .. } = p;
         let undone = Undone { delta, source, range: CounterRange { lo: a.lo, hi: a.hi } };
-        let schema = schema_of(tx.core, &a.ak);
         // the undo reads the current state along the delta's paths, or whole where the aspect was
         // absent before. A spot it resets is judged by its read (it may be made absent again), so
         // an undo whose reset reaches a paged collection held in part runs again on the whole
@@ -451,11 +446,11 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) 
             let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
             let core = &*tx.core;
             let expiry = |d: &Dot| copied_expiry(core, &a.tid, &a.ak, carried, d);
-            let out = undo_expiring(w, &undone, state, pre.clone(), schema.as_deref(), &a.ak, ts.wall_ms().0, &expiry)?;
+            let out = undo_expiring(w, &undone, state, pre.clone(), ts.wall_ms().0, &expiry)?;
             #[cfg(debug_assertions)]
             if let Some(whole) = &p.whole {
                 let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
-                let all = osis_base::costs::paused(|| undo_expiring(w, &undone, state, whole.clone(), schema.as_deref(), &a.ak, ts.wall_ms().0, &expiry))?;
+                let all = osis_base::costs::paused(|| undo_expiring(w, &undone, state, whole.clone(), ts.wall_ms().0, &expiry))?;
                 let enc = |o: &Option<(Fragment, CounterRange, Copies)>| o.as_ref().map(|(f, r, c)| (crate::engine::state::encode(f).ok(), r.lo, r.hi, c.clone()));
                 assert_eq!(enc(&out), enc(&all), "the undo from the state before at its positions differs from the whole join's");
                 assert_eq!(pre.present(), whole.present(), "the state before at its positions reads present otherwise");
@@ -470,18 +465,11 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) 
             next = r.hi;
             let expires = copy_expiry(&e)?;
             let (core, memory, own) = (&*tx.core, tx.txn.is_memory(), Default::default());
-            let as_key = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, schema.as_deref(), false, Asked { expires: expires.map(Some), ..Asked::default() })?;
-            let settled = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, None, false, Asked { purge_by: Some(as_key.purge_by), expires: expires.map(Some), ..Asked::default() })?;
+            let settled = settle(core, &own, memory, Kind::Content, ts, &a.tid, &a.ak, None, false, Asked { purge_by: Some(a.purge_by), expires: expires.map(Some), ..Asked::default() })?;
             deltas.push(Resolved { tid: a.tid, ak: a.ak.clone(), fragment: f, lo: r.lo, hi: r.hi, settled, replaces: None, original_floor: 0, snapshot: None, chunks: Vec::new() });
         }
     }
     Ok(deltas)
-}
-
-/// The schema an undo writes `ak` under, so its writes take the aspect's purge-by and expiry
-/// defaults as any write of it does: the registered one, else the core schema for a core key.
-fn schema_of(core: &Core, ak: &Ak) -> Option<std::sync::Arc<osis_schema::Schema>> {
-    core.schemas.get(ak.as_str()).cloned().or_else(|| osis_schema::core_types::is_core_key(ak.as_str()).then(|| std::sync::Arc::new(osis_schema::core_schema().clone())))
 }
 
 /// A held commit as the `osis` commit query reads it: its signed header.

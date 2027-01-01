@@ -4,9 +4,9 @@
 
 use crate::common::Held as _;
 use crate::common::{TestReads as _, TestWrites as _};
-use crate::common::{Dir, ak, cfg, clock, untyped};
+use crate::common::{Dir, ak, cfg, clock, signal, typed, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{ActorId, AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
+use osis::{ActorId, AppConfig, Aspect, ClientSecret, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
@@ -44,7 +44,7 @@ fn connect(net: &ManualNet, c: &Arc<ManualClock>, addr: &osis::Address, secret: 
     ready(Osis::connect(&NodeLogin::Client { addr: addr.clone(), secret: secret.clone() }, app(net, c)))
 }
 
-fn v() -> DynamicAspectKey {
+fn v() -> Aspect<Value> {
     untyped("x:v.0")
 }
 
@@ -311,7 +311,7 @@ fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
 /// A WRITE of nonce `nonce` setting `t`'s `x:v.0` to `n`.
 fn write_call(nonce: u64, by: ActorId, t: Tid, n: i64) -> Msg {
     let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(0), Value::Int(n)])])]);
-    let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(by.as_bytes())]), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
+    let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(by.as_bytes())]), Value::List(vec![]), Value::List(vec![Value::List(vec![Value::Str("x:v.0".into()), Value::List(vec![])])]), Value::List(vec![op])];
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
 
@@ -324,7 +324,7 @@ fn a_malformed_write_is_refused() {
     let l = Value::List;
     let write = |nonce, ops: Vec<Value>| {
         let Msg::Call { id, max_reply, method, mut args } = write_call(nonce, w.a.author(), w.t, 6) else { unreachable!() };
-        let Value::List(good) = &mut args[3] else { unreachable!() };
+        let Value::List(good) = &mut args[4] else { unreachable!() };
         good.extend(ops);
         Msg::Call { id, max_reply, method, args }
     };
@@ -346,6 +346,16 @@ fn a_malformed_write_is_refused() {
     ].into_iter().enumerate() {
         let got = run(i as u64 + 1, vec![op]);
         assert!(matches!(outcome(&got), Outcome::Err { code: ApiCode::INVALID, detail } if matches!(&detail[..], [Value::Str(m)] if m.starts_with("malformed"))), "{what}: {got:?}");
+        assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)), "{what}");
+    }
+    // an aspect by a schema that is none, is not sent, or does not declare it
+    let (s, other) = (osis::internals::schema::parse("t", "revision 1; aspect x:w.0: int;").unwrap().to_value(), Value::List(vec![u(0)]));
+    for (i, (what, schemas, of)) in [("no schema", vec![u(1)], other.clone()), ("none sent", vec![], other.clone()), ("another's", vec![s], other)].into_iter().enumerate() {
+        let Msg::Call { id, max_reply, method, mut args } = write_call(50 + i as u64, w.a.author(), w.t, 6) else { unreachable!() };
+        args[2] = l(schemas);
+        args[3] = l(vec![l(vec![Value::Str("x:v.0".into()), of])]);
+        let got = osis::internals::port_answers(&w.a, 50 + i as u64, true, vec![auth_as(None, 1), Msg::Call { id, max_reply, method, args }]).remove(1);
+        assert!(matches!(outcome(&got), Outcome::Err { code: ApiCode::INVALID, .. }), "{what}: {got:?}");
         assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)), "{what}");
     }
     assert!(matches!(outcome(&run(100, vec![])), Outcome::Ok { .. }), "the write alone is taken");
@@ -580,9 +590,12 @@ fn a_socket_client_over_a_real_socket() {
     drop(cl);
 }
 
+/// The schema `every_op` writes by. No node knows it.
+const OPS: &str = "aspect x:v.0: int; aspect x:m.0: map<string, any>; aspect x:o.0: string; aspect x:l.0: list<int>; aspect x:s.0: set<int>; aspect x:gone.0: int; aspect x:c.0: counter<int>;";
+
 /// One write of every kind of op on `t` and on `n`, through `db`.
 fn every_op(db: &Osis, t: Tid, n: Tid) {
-    let k = |a: &str| db.aspect_key(a).unwrap();
+    let k = |a: &str| typed(OPS, a);
     let mut x = db.write();
     x.at(n, k("x:v.0")).set(&Value::Int(1)).unwrap();
     x.at(t, k("x:m.0")).path(osis::p!["b"]).set(&Value::Int(2)).unwrap();
@@ -590,23 +603,25 @@ fn every_op(db: &Osis, t: Tid, n: Tid) {
     x.at(t, k("x:l.0")).set(&Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)])).unwrap();
     x.at(t, k("x:s.0")).add(&Value::Int(4)).unwrap();
     x.at(t, k("x:gone.0")).set(&Value::Int(0)).unwrap();
+    x.at(t, k("x:c.0")).edit(&Value::Int(0), &Value::Int(1)).unwrap();
     x.commit().unwrap();
     let mut x = db.write();
     x.at(t, k("x:l.0")).splice(1..2, &Value::List(vec![Value::Int(9), Value::Int(8)])).unwrap();
     x.at(t, k("x:l.0")).move_range(0..1, 3).unwrap();
     x.at(t, k("x:m.0")).edit(&Value::Map(Default::default()), &Value::Map([(Value::Str("c".into()), Value::Bool(true))].into_iter().collect())).unwrap();
     x.at(t, k("x:gone.0")).remove().unwrap();
+    // two edits of a counter both count, where whoever writes it knows it is one
+    x.at(t, k("x:c.0")).edit(&Value::Int(0), &Value::Int(2)).unwrap();
     x.at(t, k("x:o.0")).purge_by(osis::PurgeBy::Admin).set(&Value::Str("p".into())).unwrap();
     x.commit().unwrap();
 }
 
-// notes/client-port.md, Wire: a write's ops cross the port as they were recorded, the node
-// typing each aspect by its own schemas: the same ops through a thin client and on the node
+// notes/client-port.md, Wire: a write's ops cross the port as they were recorded, with what of the writer's schema they
+// need: the same ops through a thin client and on the node
 // itself read alike, on the node and through the client.
 #[test]
 fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
     let w = world(Some(Role::Admin));
-    w.a.register_schema("t.osis", "revision 1;\naspect x:l.0: list<int>;\n").unwrap();
     let (here, n_here, n_there) = w.a.commit_with(|x| {
         Ok((x.create_held()?, x.create_held()?, x.create_held()?))
     })
@@ -615,13 +630,14 @@ fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     every_op(&w.a, here, n_here);
     every_op(&cl, w.t, n_there);
-    for a in ["x:m.0", "x:o.0", "x:l.0", "x:s.0", "x:gone.0"] {
-        let k = DynamicAspectKey::untyped(ak(a));
+    for a in ["x:m.0", "x:o.0", "x:l.0", "x:s.0", "x:gone.0", "x:c.0"] {
+        let k = crate::common::untyped(a);
         let local = w.a.at(here, k.clone()).get().unwrap();
         assert_eq!(w.a.at(w.t, k.clone()).get().unwrap(), local, "{a}");
         assert_eq!(cl.at(w.t, k).get().unwrap(), local, "{a} through the client");
     }
     assert_eq!(w.a.at(n_there, v()).get().unwrap(), w.a.at(n_here, v()).get().unwrap());
+    assert_eq!(cl.at(w.t, typed(OPS, "x:c.0")).get().unwrap(), Some(Value::Int(3)));
 }
 
 // spec/sync-transport.md §6 (Write nonces), notes/client-port.md Writes: a node keeps the last
@@ -780,8 +796,8 @@ fn daemon(net: &ManualNet, c: &Arc<ManualClock>, seed: u64, name: &str) -> (Dir,
     (dir, a, cl)
 }
 
-fn signal() -> DynamicAspectKey {
-    untyped("x:log~0")
+fn log() -> osis::Signal<Value> {
+    signal("x:log~0")
 }
 
 fn text(x: &str) -> Value {
@@ -801,9 +817,9 @@ fn history(db: &Osis) -> (Tid, osis::CommitId) {
         })
         .unwrap();
     crate::common::commit_with(db, |w| w.at(t, v()).set(&Value::Int(2)));
-    let o = crate::common::commit_with(db, |w| w.at(t, signal()).fire(&text("one")));
-    crate::common::commit_with(db, |w| w.at(t, signal()).fire(&text("other")));
-    crate::common::commit_with(db, |w| w.at(t, signal()).replace(o, &text("two")).map(drop));
+    let o = crate::common::commit_with(db, |w| w.at(t, log()).fire(&text("one")));
+    crate::common::commit_with(db, |w| w.at(t, log()).fire(&text("other")));
+    crate::common::commit_with(db, |w| w.at(t, log()).replace(o, &text("two")).map(drop));
     (t, o)
 }
 
@@ -855,17 +871,17 @@ fn fires_through_a_socket_notes_client_port() {
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-listen");
     let (t, _) = history(&a);
     let ((txf, fires), (txh, here)) = (channel(), channel());
-    let f = cl.on_fire(t, signal(), move |c| txf.send(c.unwrap()).unwrap());
-    let _h = a.on_fire(t, signal(), move |c| txh.send(c.unwrap()).unwrap());
+    let f = cl.on_fire(t, log(), move |c| txf.send(c.unwrap()).unwrap());
+    let _h = a.on_fire(t, log(), move |c| txh.send(c.unwrap()).unwrap());
     // (another's fires are heard once the node was asked)
     cl.settle().unwrap();
-    let fired = crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("new")));
+    let fired = crate::common::commit_with(&a, |w| w.at(t, log()).fire(&text("new")));
     crate::common::commit_with(&cl, |w| w.at(t, v()).set(&Value::Int(3)));
     let heard = events(&cl, &fires, t, "x:log~0");
     assert_eq!(heard, vec![(fired, osis::Body::Value(Some(text("new"))))]);
     assert_eq!(heard, events(&a, &here, t, "x:log~0"));
     drop(f);
-    crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("later")));
+    crate::common::commit_with(&a, |w| w.at(t, log()).fire(&text("later")));
     assert_eq!(events(&cl, &fires, t, "x:log~0"), vec![]);
 }
 

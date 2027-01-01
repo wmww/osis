@@ -33,8 +33,6 @@ pub const PURGES_NAMED: &[u8] = b"pn/";
 /// commit ID + part index (4 bytes), in its commit's class; written when the part is applied,
 /// gone with the part.
 pub const PAGE_INDEX: &[u8] = b"pi/";
-/// The local schema of each app AK (`Core::schemas`): `d/` + AK, the schema's canonical form.
-pub const SCHEMAS: &[u8] = b"d/";
 /// Records the API layer keeps (identity choices, settings): `u/` + name.
 pub const APP: &[u8] = b"u/";
 /// What must be kept of the trust set (`crate::sides`), one record.

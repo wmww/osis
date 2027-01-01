@@ -8,7 +8,7 @@ use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
-    Store, CommitId, DynamicAspectKey, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
+    Store, AnyKey, Aspect, CommitId, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, Scope, Start, SyncState, Tid, Value,
 };
 use std::future::Future;
 use std::sync::mpsc;
@@ -443,7 +443,11 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let tid = ctx.tid(&t)?;
             let commit = commit.as_deref().map(parse_id).transpose()?;
             let mut w = db.write();
-            w.at(tid, ctx.aspect_key(&ak)?).purge(commit.map_or(osis::Purge::All, osis::Purge::Commit))?;
+            let what = commit.map_or(osis::Purge::All, osis::Purge::Commit);
+            match ctx.key(&parse_ak(&ak, "AK")?) {
+                AnyKey::Aspect(k) => w.at(tid, k).purge(what)?,
+                AnyKey::Signal(k) => w.at(tid, k).purge(what)?,
+            }
             let done = w.commit()?;
             emit_commit(ctx, done)
         }
@@ -647,7 +651,7 @@ fn get(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, stream: bool, l
     let db = ctx.db.clone();
     if stream || len {
         let p = write::path(ctx, t, &key, path.unwrap_or(""), false)?;
-        let s = db.at(t, key.clone()).path(p).stream()?;
+        let s = db.at(t, key.clone()).path::<Value>(p).stream()?;
         let Some(mut s) = s else { return Err(absent(t, ak)) };
         if len {
             let n = s.len();
@@ -657,11 +661,11 @@ fn get(ctx: &mut Ctx<'_>, t: &str, ak: &str, path: Option<&str>, stream: bool, l
         return Ok(());
     }
     let (v, pty) = match path {
-        None | Some("") => (db.at(t, key.clone()).get()?, write::type_of(&key)),
+        None | Some("") => (db.at(t, key.clone()).get()?, write::type_of(&AnyKey::Aspect(key))),
         Some(p) => {
             let p = write::path(ctx, t, &key, p, false)?;
-            let pty = write::type_at(&key, &p);
-            (db.at(t, key.clone()).path(p).get::<osis::Value>()?, pty)
+            let pty = write::type_at(&AnyKey::Aspect(key.clone()), &p);
+            (db.at(t, key).path::<Value>(p).get()?, pty)
         }
     };
     let Some(v) = v else { return Err(absent(t, ak)) };
@@ -678,7 +682,7 @@ fn edit(ctx: &mut Ctx<'_>, t: &str, ak: &str, base: Option<String>) -> anyhow::R
     let t = ctx.tid(t)?;
     let key = ctx.aspect_key(ak)?;
     let db = ctx.db.clone();
-    let ty = write::type_of(&key);
+    let ty = write::type_of(&AnyKey::Aspect(key.clone()));
     let ty = ty.as_ref();
     let (base, new) = match base {
         Some(b) => {
@@ -782,9 +786,9 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
     for ak in &aks {
         let key = ctx.aspect_key(ak.as_str())?;
         let (s, j) = match db.at(t, key.clone()).get() {
-            Ok(Some(v)) => show_value(ctx, &v, write::type_of(&key).as_ref()),
+            Ok(Some(v)) => show_value(ctx, &v, write::type_of(&AnyKey::Aspect(key)).as_ref()),
             // a value its schema does not read (a `mismatch` notification): shown untyped
-            Ok(None) => match db.at(t, DynamicAspectKey::untyped(ak.clone())).get() {
+            Ok(None) => match db.at(t, untyped(ak)).get() {
                 Ok(Some(v)) => show_value(ctx, &v, None),
                 _ => ("(absent)".to_string(), J::Null),
             },
@@ -805,8 +809,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
 
 /// A line of `watch`: what `ak` of `t` reads, its value printed by type `ty`, else by its aspect's.
 fn change_line(ctx: &Ctx<'_>, t: Tid, ak: &osis::Ak, v: &osis::Result<Option<Value>>, initial: bool, ty: Ty<'_>) -> String {
-    let key = ctx.aspect_key(ak.as_str()).ok();
-    let own = key.as_ref().and_then(write::type_of);
+    let own = write::type_of(&ctx.key(ak));
     let ty = ty.or(own.as_ref());
     let (vt, vj) = match v {
         Ok(Some(v)) => show_value(ctx, v, ty),
@@ -932,6 +935,11 @@ pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count
     Ok(())
 }
 
+/// The key of value aspect `ak`, by no schema.
+fn untyped(ak: &osis::Ak) -> Aspect<Value> {
+    Aspect::read(ak.clone(), None)
+}
+
 /// What each aspect asked for reads now.
 type Read = std::collections::BTreeMap<osis::Ak, osis::Result<Option<Value>>>;
 type ReadFn = Box<dyn Fn(&Reads) -> osis::Result<Read> + Send>;
@@ -949,19 +957,19 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
             let key = ctx.aspect_key(ak)?;
             match path {
                 None | Some("") => {
-                    pty = write::type_of(&key);
-                    Box::new(move |r| Ok([(a.clone(), r.at(t, DynamicAspectKey::untyped(a.clone())).get())].into()))
+                    pty = write::type_of(&AnyKey::Aspect(key));
+                    Box::new(move |r| Ok([(a.clone(), r.at(t, untyped(&a)).get())].into()))
                 }
                 Some(p) => {
                     let p = write::path(ctx, t, &key, p, false)?;
-                    pty = write::type_at(&key, &p);
+                    pty = write::type_at(&AnyKey::Aspect(key.clone()), &p);
                     // (a path the schema does not have)
-                    ctx.db.at(t, key.clone()).path(p.clone()).get::<Value>()?;
-                    Box::new(move |r| Ok([(a.clone(), r.at(t, key.clone()).path(p.clone()).get::<Value>())].into()))
+                    ctx.db.at(t, key.clone()).path::<Value>(p.clone()).get()?;
+                    Box::new(move |r| Ok([(a.clone(), r.at(t, key.clone()).path::<Value>(p.clone()).get())].into()))
                 }
             }
         }
-        None => Box::new(move |r| Ok(r.aspects(t)?.into_iter().map(|a| (a.clone(), r.at(t, DynamicAspectKey::untyped(a)).get())).collect())),
+        None => Box::new(move |r| Ok(r.aspects(t)?.into_iter().map(|a| (a.clone(), r.at(t, untyped(&a)).get())).collect())),
     };
     let (tx, rx) = mpsc::channel();
     let mut last: Option<Read> = None;
@@ -992,14 +1000,17 @@ fn history(ctx: &mut Ctx<'_>, of: Scope, l: &ListArgs) -> anyhow::Result<()> {
         let (tx, rx) = mpsc::channel::<osis::Result<osis::Commit>>();
         let signal = match &of {
             Scope::Aspects(v) => match v.as_slice() {
-                [(t, ak)] if ak.signal() => Some((*t, ak.clone())),
+                [(t, ak)] => match AnyKey::untyped(ak) {
+                    AnyKey::Signal(k) => Some((*t, k)),
+                    AnyKey::Aspect(_) => None,
+                },
                 _ => None,
             },
             _ => None,
         };
         // one of the two
         let (_watch, _hearing) = match signal {
-            Some((t, ak)) => (None, Some(db.on_fire(t, DynamicAspectKey::untyped(ak), move |c| drop(tx.send(c))))),
+            Some((t, k)) => (None, Some(db.on_fire(t, k, move |c| drop(tx.send(c))))),
             None => {
                 let max = l.max;
                 let mut seen: Option<std::collections::HashMap<CommitId, osis::Commit>> = None;
@@ -1174,7 +1185,7 @@ fn held(r: &Reads, root: Tid) -> osis::Result<Vec<Tid>> {
         };
         for ak in r.aspects(t)?.into_iter().filter(|a| !a.ephemeral()) {
             if !ak.signal() {
-                r.at(t, DynamicAspectKey::untyped(ak)).get()?.iter().for_each(|v| v.each_reference_or_link(&mut note));
+                r.at(t, untyped(&ak)).get()?.iter().for_each(|v| v.each_reference_or_link(&mut note));
                 continue;
             }
             let (of, mut from) = (Scope::Aspects(vec![(t, ak)]), Start::Newest);
@@ -1239,7 +1250,7 @@ fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
 
 /// One notification as `notifications` prints it (text or a JSON line): its kind, count, message, details
 /// and what its kind names (`about`), at the type `key` (the node's `notification~0` key) gives it.
-fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey>, json: bool) -> String {
+fn notification_line(n: &osis::core::Notification, key: Option<&AnyKey>, json: bool) -> String {
     use osis::Codec as _;
     let kind = kind_name(n.kind.as_ref());
     let about = match n.kind.as_ref().map(|k| k.to_value()) {
@@ -1287,7 +1298,7 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     let db = ctx.db.clone();
     let json_out = ctx.g.json;
     let node = db.node_root();
-    let key = db.aspect_key(osis::core::NOTIFICATION.name().as_str()).ok();
+    let key = crate::core_key(&osis::core::NOTIFICATION.name());
     let (tx, rx) = mpsc::channel::<String>();
     // first, so nothing fired meanwhile is missed (one may show twice)
     let _sub = if follow {
@@ -1334,7 +1345,7 @@ impl Verbose {
     fn start(db: &Osis, json: bool) -> anyhow::Result<(Verbose, mpsc::Receiver<String>)> {
         let (tx, rx) = mpsc::channel();
         let node = db.node_root();
-        let key = db.aspect_key(osis::core::NOTIFICATION.name().as_str()).ok();
+        let key = crate::core_key(&osis::core::NOTIFICATION.name());
         let hearing = db.on_fire(node, osis::core::NOTIFICATION, move |c| {
             if let Some(n) = c.ok().and_then(|c| notification_of(node, &c)) {
                 let _ = tx.send(notification_line(&n, key.as_ref(), json));
@@ -1530,7 +1541,7 @@ mod tests {
     fn a_notification_prints_what_its_kind_names() {
         use osis::core::NotificationKind as K;
         let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
-        let key = db.aspect_key("notification~0").ok();
+        let key = crate::core_key(&osis::core::NOTIFICATION.name());
         let (a, b) = (db.node_root(), osis::Tid::from_bytes([7; 24]));
         let kind = K::NotHeld(osis::core::NotHeld { thing: osis::Weak(a), target: osis::Weak(b) });
         let n = osis::core::Notification { kind: Some(kind), message: "m".into(), details: String::new(), count: 1, first: osis::Time(0), last: osis::Time(0) };

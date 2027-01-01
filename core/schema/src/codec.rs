@@ -1,4 +1,4 @@
-//! Rust types to and from values (notes/api.md Keys): `Codec`, its impls for standard types, the
+//! Rust types to and from values (notes/api.md): `Codec`, its impls for standard types, the
 //! `codec_struct!` macro used by the core types and generated code.
 //!
 //! `from_value` takes a typed-read value (reader defaults filled, spec/versioning.md §5), so a

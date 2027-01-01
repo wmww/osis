@@ -3,7 +3,7 @@
 
 use osis::core::{HOLDS, RETENTION, RetentionEntry, RetentionSetting};
 use osis::internals::ManualClock;
-use osis::{Ak, CommitId, DynamicAspectKey, Error, History, MemStore, Osis, Scope, Store, Strong, Tid, Time, Value};
+use osis::{Ak, CommitId, Error, History, MemStore, Osis, Scope, Store, Strong, Tid, Time, Value};
 use osis_undo::Undo;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,8 +22,8 @@ fn ak(k: &str) -> Ak {
     Ak::new(k).unwrap()
 }
 
-fn key(k: &str) -> DynamicAspectKey {
-    DynamicAspectKey::untyped(ak(k))
+fn key(k: &str) -> osis::Aspect<Value> {
+    osis::internals::untyped(k)
 }
 
 fn day() -> RetentionEntry {

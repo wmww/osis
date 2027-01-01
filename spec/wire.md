@@ -333,7 +333,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md ย
   | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md ยง8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's actor may read |
   | 7 | role on | `[tid] -> Opt(role)`, the session's actor's |
   | 8 | created | `[tid] -> Opt(stamp)` |
-  | 10 | write | `[nonce, Opt(acts_as), [ak*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses), at most `MAX_WRITE_OPS` ops |
+  | 10 | write | `[nonce, Opt(acts_as), [schema*], [[ak, Opt(index)]*], [op*]] -> Opt(commit)`, `acts_as` the actor whose commit it is to be (none: whom the node chooses); `index` the schema the client writes the aspect by, a value of the type `schema` of schema/meta.osis, which the node then writes it by (none: untyped, or a core aspect); at most `MAX_WRITE_OPS` ops, aspects and schemas |
   | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
   | 12 | redo | `[nonce, scope] -> Opt(commit)` |
   | 13 | revert | `[nonce, commit id] -> commit` |

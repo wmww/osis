@@ -21,7 +21,7 @@ fn commits(db: &Osis) -> (usize, usize) {
 
 /// A typed read of `t`'s string as an int: a `mismatch` noted.
 fn mistyped_read(db: &Osis, t: Tid) {
-    assert_eq!(db.at(t, untyped("t:x.0")).path(osis::p![]).get::<i64>().unwrap(), None);
+    assert_eq!(db.at(t, untyped("t:x.0")).path::<i64>(osis::p![]).get().unwrap(), None);
 }
 
 // notes/notifications.md, Coalescing and the bound: a flood of k occurrences from s
@@ -151,5 +151,5 @@ fn an_unknown_kind_still_reads_as_text() {
     assert_eq!((n.kind, n.message.as_str(), n.details.as_str(), n.count), (None, "something new happened", "the details", 2));
     let db = db(0);
     let node = db.node_root();
-    assert!(db.commit_with(|w| w.at(node, untyped("notification~0")).fire(&raw)).is_err(), "not stored");
+    assert!(db.commit_with(|w| w.at(node, signal("notification~0")).fire(&raw)).is_err(), "not stored");
 }

@@ -640,7 +640,7 @@ impl World {
         let u = Undone { delta: &c.d, source: &c.src, range: c.range };
         let src = source(&rep.msrc);
         let mut w = Writer::new(ts(t), src.clone(), rep.lo);
-        let full = undo(&mut w, &u, &rep.st, &c.before, &self.view);
+        let full = undo(&mut w, &u, &rep.st, &c.before);
         assert!(crate::undo::restores(&u) || w.copied().is_empty(), "an undo restoring nothing by kind copies nothing back");
         let Ok(Some(ud)) = full else { return };
         let range = w.range();

@@ -1,6 +1,7 @@
 //! What a Data knows: its facets and view types. Only this list names them; kit's and an app's
 //! both register here.
 
+use osis::{AnyKey, Aspect, Schema, Value};
 use super::Facet;
 use crate::views::ViewType;
 
@@ -8,12 +9,14 @@ use crate::views::ViewType;
 pub struct Registry {
     pub facets: Vec<&'static dyn Facet>,
     pub views: Vec<&'static ViewType>,
+    /// Those whose aspects the raw view and its forms type.
+    pub schemas: Vec<Schema>,
 }
 
 impl Registry {
     /// Kit's facets of core aspects and its generic view types.
     pub fn kit() -> Registry {
-        Registry { facets: crate::facets::kit().to_vec(), views: crate::views::kit().to_vec() }
+        Registry { facets: crate::facets::kit().to_vec(), views: crate::views::kit().to_vec(), schemas: Vec::new() }.with_schema(&crate::schema::SCHEMA)
     }
 
     pub fn facet(&self, id: &str) -> Option<&'static dyn Facet> {
@@ -22,6 +25,22 @@ impl Registry {
 
     pub fn view(&self, id: &str) -> Option<&'static ViewType> {
         self.views.iter().copied().find(|v| v.id == id)
+    }
+
+    /// Adds a schema of the app's own.
+    pub fn with_schema(mut self, s: &osis::generated::StaticSchema) -> Registry {
+        // (compiled in, and so checked as its keys were)
+        self.schemas.extend(Schema::parse(s.file(), s.source()));
+        self
+    }
+
+    /// The key of the aspect `ak` with a value, typed where a schema here declares it.
+    pub fn key(&self, ak: &str) -> osis::Result<Aspect<Value>> {
+        let ak = osis::Ak::new(ak).map_err(|_| osis::Error::Invalid(format!("bad AK {ak:?}")))?;
+        match self.schemas.iter().find_map(|s| s.key(&ak)).unwrap_or_else(|| AnyKey::untyped(&ak)) {
+            AnyKey::Aspect(k) => Ok(k),
+            AnyKey::Signal(_) => Err(osis::Error::Invalid(format!("{ak} is a signal: it has no value"))),
+        }
     }
 
     /// Inserts a facet before `before` (summary order).

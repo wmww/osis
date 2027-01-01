@@ -57,7 +57,7 @@ fn kit_alone_opens_things() {
     let mut w = d.write();
     let u = w.create(d.me().unwrap(), None).unwrap();
     w.at(home, osis::core::HOLDS).add(&osis::Strong(u)).unwrap();
-    w.at(u, osis::DynamicAspectKey::untyped(osis::Ak::new("x:y.0").unwrap())).set(&osis::Value::Int(1)).unwrap();
+    w.at(u, osis::internals::untyped("x:y.0")).set(&osis::Value::Int(1)).unwrap();
     w.commit().unwrap();
     assert_eq!(view_type(&d, u), "raw");
 }

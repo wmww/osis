@@ -6,7 +6,7 @@
 
 use crate::store::Data;
 use crate::view::{Act, Action, Block, Cx, Do, Facet, FormRow, Input, Section};
-use osis::{Float, NestedType, Path, Result, Step, Tid, Value, ValueType};
+use osis::{AnyKey, Float, Path, Result, Shape, Step, Tid, Type, Value};
 
 /// How a row's text is turned back into a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +48,7 @@ impl crate::store::Reader {
         // an aspect shown as one read-only row
         let opaque = |ak: &str, ty: &str, value: String| Row { ak: ak.into(), path: Path::root(), depth: 0, label: ak.into(), ty: ty.into(), value, edit: Edit::None, optional: false };
         for ak in aks {
-            let key = self.db.aspect_key(&ak)?;
+            let key = self.registry.key(&ak)?;
             let value = match self.db.at(t, key.clone()).get() {
                 Ok(v) => v,
                 // shown read-only: an empty editable row could overwrite it
@@ -58,8 +58,8 @@ impl crate::store::Reader {
                 }
                 Err(e) => return Err(e),
             };
-            match key.value_type() {
-                Some(ty) => flatten(&ak, &ty.name(), &ty.get(), value.as_ref(), Path::root(), ak.clone(), 0, &mut rows),
+            match AnyKey::Aspect(key).value_type() {
+                Some(ty) => flatten(&ak, &ty.name(), &ty.shape(), value.as_ref(), Path::root(), ak.clone(), 0, &mut rows),
                 None => rows.push(opaque(&ak, "untyped", value.map(|v| show(&v)).unwrap_or_default())),
             }
         }
@@ -70,7 +70,7 @@ impl crate::store::Reader {
 impl Data {
     /// Writes the text of an edited row. An unparsable number or case is `Invalid`.
     pub fn set_field(&self, t: Tid, row: &Row, text: &str) -> Result<()> {
-        let key = self.db.aspect_key(&row.ak)?;
+        let key = self.registry.key(&row.ak)?;
         let text = text.trim();
         let v = if row.optional && text.is_empty() {
             Value::Enum(0, None)
@@ -86,9 +86,12 @@ impl Data {
                     _ => return Err(osis::Error::Invalid(format!("{text:?}: true or false"))),
                 }),
                 Edit::Case => {
-                    let ty = key.value_type().ok_or_else(|| osis::Error::Invalid("untyped".into()))?.get();
-                    let ty = type_at(ty, &row.path, row.optional).ok_or_else(|| osis::Error::Invalid("no type".into()))?;
-                    let ValueType::Cases(cases) = ty else { return Ok(()) };
+                    let ty = AnyKey::Aspect(key.clone()).value_type().and_then(|t| t.at(&row.path)).ok_or_else(|| osis::Error::Invalid("no type".into()))?;
+                    let ty = match ty.shape() {
+                        Shape::Optional(p) if row.optional => p.shape(),
+                        t => t,
+                    };
+                    let Shape::Cases(cases) = ty else { return Ok(()) };
                     let id = cases.iter().find(|c| c.name == text).map(|c| c.id).ok_or_else(|| osis::Error::Invalid(format!("{text:?}: one of {}", cases.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))))?;
                     Value::Enum(id, None)
                 }
@@ -99,35 +102,17 @@ impl Data {
     }
 }
 
-/// The type at `path` below `ty` (through an `option` when `optional`: the row's own type is the
-/// payload's).
-fn type_at(mut ty: ValueType, path: &Path, optional: bool) -> Option<ValueType> {
-    for step in path.steps() {
-        ty = match (&ty, step) {
-            (ValueType::Record(fields), Step::Field(id)) => fields.iter().find(|f| f.id == *id)?.ty.get(),
-            (ValueType::Cases(cases), Step::Case(id)) => cases.iter().find(|c| c.id == *id)?.value.as_ref()?.get(),
-            (ValueType::Optional(p), Step::Case(1)) => p.get(),
-            (ValueType::Map(_, v), Step::Key(_)) => v.get(),
-            _ => return None,
-        };
-    }
-    if optional && let ValueType::Optional(p) = &ty {
-        ty = p.get();
-    }
-    Some(ty)
-}
-
 #[allow(clippy::too_many_arguments)]
-fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, label: String, depth: usize, out: &mut Vec<Row>) {
+fn flatten(ak: &str, name: &str, ty: &Shape, v: Option<&Value>, path: Path, label: String, depth: usize, out: &mut Vec<Row>) {
     let row = |value: String, edit: Edit, optional: bool| Row { ak: ak.into(), path: path.clone(), depth, label: label.clone(), ty: name.to_string(), value, edit, optional };
-    let nested = |t: &NestedType, v: Option<&Value>, path: Path, label: String, out: &mut Vec<Row>| flatten(ak, &t.name(), &t.get(), v, path, label, depth + 1, out);
-    if let ValueType::Optional(inner) = ty {
+    let nested = |t: &Type, v: Option<&Value>, path: Path, label: String, out: &mut Vec<Row>| flatten(ak, &t.name(), &t.shape(), v, path, label, depth + 1, out);
+    if let Shape::Optional(inner) = ty {
         // an option of a scalar is one row; of anything else, its payload's rows when set
         let payload = match v {
             Some(Value::Enum(1, Some(p))) => Some(&**p),
             _ => None,
         };
-        match scalar(&inner.get()) {
+        match scalar(&inner.shape()) {
             Some(edit) => out.push(row(payload.map(show).unwrap_or_default(), edit, true)),
             None => {
                 out.push(row(if payload.is_some() { String::new() } else { "none".into() }, Edit::None, false));
@@ -140,7 +125,7 @@ fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, 
     }
     if let Some(edit) = scalar(ty) {
         let text = match (v, ty) {
-            (Some(Value::Enum(id, _)), ValueType::Cases(cases)) => cases.iter().find(|c| c.id == *id).map(|c| c.name.clone()).unwrap_or_default(),
+            (Some(Value::Enum(id, _)), Shape::Cases(cases)) => cases.iter().find(|c| c.id == *id).map(|c| c.name.clone()).unwrap_or_default(),
             (Some(v), _) => show(v),
             (None, _) => String::new(),
         };
@@ -148,7 +133,7 @@ fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, 
         return;
     }
     match ty {
-        ValueType::Record(fields) => {
+        Shape::Record(fields) => {
             out.push(row(String::new(), Edit::None, false));
             for f in fields {
                 let fv = match v {
@@ -158,7 +143,7 @@ fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, 
                 nested(&f.ty, fv.or(f.default.as_ref()), path.clone().push(Step::Field(f.id)), f.name.clone(), out);
             }
         }
-        ValueType::Cases(cases) => {
+        Shape::Cases(cases) => {
             let (id, payload) = match v {
                 Some(Value::Enum(id, p)) => (Some(*id), p.as_deref()),
                 _ => (None, None),
@@ -171,7 +156,7 @@ fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, 
                 nested(pt, Some(p), path.clone().push(Step::Case(c.id)), c.name.clone(), out);
             }
         }
-        ValueType::Map(_, vt) => {
+        Shape::Map(_, vt) => {
             let m = match v {
                 Some(Value::Map(m)) => m.clone(),
                 _ => Default::default(),
@@ -186,17 +171,17 @@ fn flatten(ak: &str, name: &str, ty: &ValueType, v: Option<&Value>, path: Path, 
 }
 
 /// How a scalar type is edited; `None` for a composite.
-fn scalar(t: &ValueType) -> Option<Edit> {
+fn scalar(t: &Shape) -> Option<Edit> {
     Some(match t {
-        ValueType::String => Edit::Text,
+        Shape::String => Edit::Text,
         // a text (a body) is edited in its own session, which merges per character; a
         // one-line row would also flatten its lines
-        ValueType::Text => Edit::None,
-        ValueType::Int | ValueType::Time | ValueType::Duration | ValueType::Date | ValueType::LocalTime => Edit::Int,
-        ValueType::Float => Edit::Float,
-        ValueType::Bool => Edit::Bool,
-        ValueType::Cases(c) if c.iter().all(|c| c.value.is_none()) => Edit::Case,
-        ValueType::Strong | ValueType::Weak | ValueType::Ref | ValueType::Bytes => Edit::None,
+        Shape::Text => Edit::None,
+        Shape::Int | Shape::Time | Shape::Duration | Shape::Date | Shape::LocalTime => Edit::Int,
+        Shape::Float => Edit::Float,
+        Shape::Bool => Edit::Bool,
+        Shape::Cases(c) if c.iter().all(|c| c.value.is_none()) => Edit::Case,
+        Shape::Strong | Shape::Weak | Shape::Ref | Shape::Bytes => Edit::None,
         _ => return None,
     })
 }

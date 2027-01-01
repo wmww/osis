@@ -89,6 +89,23 @@ impl Schema {
         self.aspects.get(ak).map(|a| AspectDefaults { purge_by: a.purge_by, expires: a.expires })
     }
 
+    /// What of this schema the aspects `aks` need: them, and the types theirs name, at any depth.
+    pub fn only(&self, aks: &BTreeSet<&str>) -> Schema {
+        let mut out = Schema::new(self.revision);
+        out.aspects = self.aspects.iter().filter(|(k, _)| aks.contains(k.as_str())).map(|(k, a)| (k.clone(), a.clone())).collect();
+        let mut todo: Vec<&Type> = self.aspects.iter().filter(|(k, _)| aks.contains(k.as_str())).map(|(_, a)| &a.ty).collect();
+        while let Some(t) = todo.pop() {
+            if let Type::Named(n, _) = t
+                && let Some(d) = self.types.get(n).filter(|_| !out.types.contains_key(n))
+            {
+                out.types.insert(n.clone(), d.clone());
+                todo.push(&d.body);
+            }
+            todo.extend(t.children());
+        }
+        out
+    }
+
     /// How many arguments the named type (standard or declared) `n` takes, and its definition if declared.
     fn named(&self, n: &str, args: usize) -> Result<Option<&TypeDef>, String> {
         let (takes, def) = match n {

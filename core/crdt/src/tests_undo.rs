@@ -83,11 +83,26 @@ fn nested_types() -> Vec<Ty> {
     ]
 }
 
-/// The undo of `d`, and the state after it.
+/// Whether every position `f` writes is in the encoding its type has. The undo is told no type: it makes again what was there.
+fn typed(f: &Fragment, view: &TyView) -> bool {
+    use crate::view::View;
+    let all = |mut it: &mut dyn Iterator<Item = (Option<TyView>, &Fragment)>| (&mut it).all(|(v, f)| v.is_some_and(|v| typed(f, &v)));
+    f.is_empty() || view.encoding().is_none_or(|e| e == f.encoding())
+        && match f {
+            Fragment::Struct(s) => all(&mut s.fields.iter().map(|(id, f)| (view.field(*id), f))),
+            Fragment::Enum(e) => all(&mut e.payloads.iter().map(|(id, f)| (view.case(*id), f))),
+            Fragment::Map(m) => all(&mut m.entries.values().filter_map(|e| Some((view.element(), e.frag.as_deref()?)))),
+            Fragment::Seq(x) => all(&mut x.elems().values().filter_map(|e| if let crate::seq::SeqContent::Frag(f) = &e.content { Some((view.element(), &**f)) } else { None })),
+            _ => true,
+        }
+}
+
+/// The undo of `u`, its range, and the state after it.
 fn undone(s: &Fragment, before: &Fragment, u: &Undone, t: u64, view: &TyView) -> (Fragment, crate::stamp::CounterRange, Fragment) {
     let mut w = Writer::new(ts(t << 16), u.source.clone(), u.range.hi);
-    let d = undo(&mut w, u, s, before, view).unwrap().unwrap_or_default();
+    let d = undo(&mut w, u, s, before).unwrap().unwrap_or_default();
     assert!(crate::undo::restores(u) || w.copied().is_empty());
+    assert!(typed(&d, view), "the undo writes another encoding than the type's: {d:?}");
     let after = joined(s, &d);
     (d, w.range(), after)
 }

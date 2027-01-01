@@ -830,34 +830,37 @@ pub(crate) fn is_visible(e: &SeqElem, text: bool) -> bool {
 
 /// The read of a present sequence: string or list (§5.7 Read, §6).
 pub(crate) fn read(s: &Seq) -> Option<Value> {
-    let vis = visible(s);
-    Some(if s.text {
-        Value::Str(vis.chars(s).map(|x| x.1).collect())
-    } else {
-        // visible elements mostly follow each other in dot order (a run typed or pasted): step
-        // to the next record, searching only where the order jumps
-        let mut it = s.elems.range::<Dot, _>(..);
-        let mut out = Vec::with_capacity(vis.len());
-        for d in vis.iter() {
-            let mut cur = it.next();
-            if cur.is_none_or(|c| c.0 != d) {
-                it = s.elems.range::<Dot, _>(d..);
-                cur = it.next().filter(|c| c.0 == d);
-                if cur.is_none() {
-                    // held in part: a record outside the pages loaded is a miss
-                    s.uncovered(d);
-                }
-            }
-            if let Some((_, SeqElem { content: SeqContent::Frag(f), .. })) = cur
-                && let Some(v) = f.read()
-            {
-                out.push(v);
-            }
-        }
-        Value::List(out)
+    Some(match s.text {
+        true => Value::Str(visible(s).chars(s).map(|x| x.1).collect()),
+        false => Value::List(shown(s).into_iter().filter_map(Fragment::read).collect()),
     })
 }
 
+/// The content of each element of list `s` that it reads, in order.
+pub(crate) fn shown(s: &Seq) -> Vec<&Fragment> {
+    let vis = visible(s);
+    // visible elements mostly follow each other in dot order (a run typed or pasted): step
+    // to the next record, searching only where the order jumps
+    let mut it = s.elems.range::<Dot, _>(..);
+    let mut out = Vec::with_capacity(vis.len());
+    for d in vis.iter() {
+        let mut cur = it.next();
+        if cur.is_none_or(|c| c.0 != d) {
+            it = s.elems.range::<Dot, _>(d..);
+            cur = it.next().filter(|c| c.0 == d);
+            if cur.is_none() {
+                // held in part: a record outside the pages loaded is a miss
+                s.uncovered(d);
+            }
+        }
+        if let Some((_, SeqElem { content: SeqContent::Frag(f), .. })) = cur
+            && f.present()
+        {
+            out.push(&**f);
+        }
+    }
+    out
+}
 
 /// `Fragment::filter_by` of a sequence, element by element.
 pub(crate) fn filter_by(s: &mut Seq, ts: &[&Seq], keep: crate::lifecycle::Keep) {

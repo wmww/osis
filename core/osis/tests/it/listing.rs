@@ -13,8 +13,8 @@ fn msg() -> osis::Ak {
     ak("t:msg.0")
 }
 
-fn key(k: osis::Ak) -> osis::DynamicAspectKey {
-    osis::DynamicAspectKey::untyped(k)
+fn key(k: osis::Ak) -> osis::Aspect<Value> {
+    crate::common::of(&k)
 }
 
 fn db_at(n: u64) -> Osis {
@@ -86,14 +86,13 @@ fn page_and_listener() {
 fn listed_while_in_read_or_kept_api_commits() {
     let c = clock();
     let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
-    typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let (plain, decl) = (ak("t:plain.0"), ak("t:kept.0"));
     let held = |v: &str| Body::Value(Some(s(v)));
     for v in ["a", "b", "c"] {
         db.commit_set(t, key(plain.clone()), &s(v)).unwrap();
         assert_eq!(bodies(&db, t, &plain), vec![], "no history: nothing is listed");
-        db.commit_set(t, kept(&db, &decl), &s(v)).unwrap();
+        db.commit_set(t, crate::common::of(&decl), &s(v)).unwrap();
         say(&db, t, v);
     }
     assert_eq!(bodies(&db, t, &decl), vec![held("a"), held("b"), held("c")], "kept a day");
@@ -111,12 +110,11 @@ fn listed_while_in_read_or_kept_api_commits() {
 fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     let c = clock();
     let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
-    typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let (k, plain) = (ak("t:kept.0"), ak("t:plain.0"));
     let timer = || db.engine(|e| e.clock_next().map(|t| t.0));
-    let x = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("x")));
-    commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("y")));
+    let x = commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("x")));
+    commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("y")));
     let first = timer();
     assert!(first.is_some(), "the kept aspect's wake, listened or not");
     let p = thing(&db);
@@ -126,8 +124,8 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert_eq!(timer(), first, "no history kept: no wake of its own");
     let u = thing(&db);
     let (_before, rx) = watch(&db, u, k.clone());
-    let a = commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("a")));
-    commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("b")));
+    let a = commit_with(&db, |w| w.at(u, crate::common::of(&k)).set(&s("a")));
+    commit_with(&db, |w| w.at(u, crate::common::of(&k)).set(&s("b")));
     // replaced while no listener was on it
     let (_late, rx2) = watch(&db, t, k.clone());
     heard(&db, &rx);
@@ -138,7 +136,7 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert!(!heard(&db, &rx).unwrap().contains(&a), "told leaving");
     assert_eq!(heard(&db, &rx2), Some(vec![live(t)]), "{x:?} to a watch begun after its replacement too");
     assert_eq!(bodies(&db, u, &k), vec![Body::Value(Some(s("b")))], "as a page reads");
-    commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("d")));
+    commit_with(&db, |w| w.at(u, crate::common::of(&k)).set(&s("d")));
     assert!(!heard(&db, &rx).unwrap().contains(&a), "never listed again");
     assert_eq!(bodies(&db, u, &k), vec![Body::Value(Some(s("b"))), Body::Value(Some(s("d")))]);
 }
@@ -151,11 +149,10 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
 fn a_purge_lists_no_part_that_had_left_the_listing() {
     let c = clock();
     let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
-    typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let k = ak("t:kept.0");
-    let a = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("a")));
-    let b = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("b")));
+    let a = commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("a")));
+    let b = commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("b")));
     c.advance(2 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(bodies(&db, t, &k), vec![Body::Value(Some(s("b")))], "a left the listing");
@@ -163,7 +160,7 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     assert_eq!(bodies(&db, t, &k), vec![Body::Value(Some(s("b")))], "purged by commit: a stays unlisted");
     // b is live, but its keep counted from its own `ts` has passed: purged, it lists nowhere;
     // c, written now, lists as purged
-    let c = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("c")));
+    let c = commit_with(&db, |w| w.at(t, crate::common::of(&k)).set(&s("c")));
     let mut w = db.write();
     for x in [b, c] {
         w.at(t, key(k.clone())).purge(osis::Purge::Commit(x)).unwrap();
@@ -178,8 +175,7 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
 #[test]
 fn a_commit_lists_with_its_parts_in_the_scope() {
     let db = db(0);
-    db.register_schema("n.osis", "revision 1;\naspect t:n.0: int;\n").unwrap();
-    let n = db.aspect_key("t:n.0").unwrap();
+    let n = typed("aspect t:n.0: int;", "t:n.0");
     let (a, b) = (thing(&db), crate::common::thing_keeping(&db, &[("t:n.0", DAY)]));
     let mut w = db.write();
     w.at(a, untyped("t:msg.0")).set(&s("on a")).unwrap();

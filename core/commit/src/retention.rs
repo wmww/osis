@@ -13,28 +13,28 @@ pub const ROLE_PURGE_BY: PurgeBy = PurgeBy::Admin;
 pub const EPHEMERAL_PURGE_BY: PurgeBy = PurgeBy::Writer;
 
 /// The AK of the creation record.
-pub const CREATED: &str = osis_schema::core_types::CREATED.as_str();
+pub const CREATED: &str = osis_schema::core_types::names::CREATED;
 
 /// The AK of what a role commit writes of its thing's keys in the clear.
-pub const KEYS: &str = osis_schema::core_types::KEYS.as_str();
+pub const KEYS: &str = osis_schema::core_types::names::KEYS;
 
 /// The AK of a thing's grants.
-pub const ROLES: &str = osis_schema::core_types::ROLES.as_str();
+pub const ROLES: &str = osis_schema::core_types::names::ROLES;
 
 /// The AK of a thing's actors.
-pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
+pub const ACTOR: &str = osis_schema::core_types::names::ACTOR;
 
 /// The AK of the seeds of a thing's actors.
-pub const SEEDS: &str = osis_schema::core_types::SEEDS.as_str();
+pub const SEEDS: &str = osis_schema::core_types::names::SEEDS;
 
 /// The AK of what a vouch writes (spec/actors.md §5).
-pub const VOUCHES: &str = osis_schema::core_types::VOUCHES.as_str();
+pub const VOUCHES: &str = osis_schema::core_types::names::VOUCHES;
 
 /// The AK of a thing's history setting (spec/history.md §3 The setting).
-pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
+pub const RETENTION: &str = osis_schema::core_types::names::RETENTION;
 
 /// The AK of what carries a purge request on each thing it names.
-pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
+pub const PURGE: &str = osis_schema::core_types::names::PURGE;
 
 /// Fixed purge-by of an AK, if it has one (role aspects, `purge.0`): no
 /// setting governs it.

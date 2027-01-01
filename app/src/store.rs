@@ -53,6 +53,9 @@ fn seed(d: &Data) -> Result<()> {
 /// Kit's registry with the app's facets and view types.
 pub fn registry() -> Registry {
     Registry::kit()
+        .with_schema(&crate::schema::SCHEMA)
+        .with_schema(&crate::event::SCHEMA)
+        .with_schema(&crate::contact::SCHEMA)
         .with_facet_before("body", &facets::event_time::FACET)
         .with_facet_before("body", &facets::event_place::FACET)
         .with_facet_before("body", &facets::contact::FACET)
@@ -66,12 +69,6 @@ pub fn registry() -> Registry {
 /// The app's `Data` over `db`, a node acting for an account, its home seeded.
 pub fn data(db: osis::Osis) -> Result<Data> {
     let d = Data::new(db, registry());
-    for s in [&crate::schema::SCHEMA, &crate::event::SCHEMA, &crate::contact::SCHEMA] {
-        // a store error here shows again at the first write
-        if let Err(e) = d.register(s) {
-            eprintln!("osis-app: schema: {e}");
-        }
-    }
     seed(&d)?;
     Ok(d)
 }

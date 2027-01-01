@@ -12,8 +12,8 @@ fn log() -> osis::Ak {
     ak("t:log~0")
 }
 
-fn key() -> osis::DynamicAspectKey {
-    osis::DynamicAspectKey::untyped(log())
+fn key() -> osis::Signal<Value> {
+    signal("t:log~0")
 }
 
 /// A thing keeping its signal's fires for good.

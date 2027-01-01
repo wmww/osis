@@ -5,7 +5,7 @@ use crate::args::{CreateArgs, ExpiryFlags, FireArgs, OpArgs, RmArgs, ScriptCmd, 
 use crate::text::{self, PStep};
 use crate::{Ctx, parse_dur, parse_ts, usage};
 use clap::Parser;
-use osis::{WriteAt, DynamicAspectKey, Path, PurgeBy, Step, Tid, Time, Value, ValueType};
+use osis::{AnyKey, Aspect, Key, Path, PurgeBy, Shape, Step, Tid, Time, Value, WriteAt};
 use std::ops::Range;
 
 /// What a write command produced.
@@ -19,9 +19,9 @@ pub struct Did {
 /// there is a list, else a map key; for a write (`write: true`), a map key, and an error when
 /// the saved value there is a list (untyped lists take no index writes) or when this script
 /// already wrote the aspect (its pending state is invisible, so the saved one cannot decide).
-pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &DynamicAspectKey, s: &str, write: bool) -> anyhow::Result<Path> {
+pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &Aspect<Value>, s: &str, write: bool) -> anyhow::Result<Path> {
     let al = |w: &str| ctx.alias(w);
-    let ty = type_of(key);
+    let ty = type_of(&AnyKey::Aspect(key.clone()));
     let steps = text::parse_path(s, ty.as_ref(), &al).map_err(|e| usage(format!("bad path {s:?}: {e}")))?;
     let mut out = Vec::new();
     let mut cur: Option<Option<Value>> = None;
@@ -33,7 +33,7 @@ pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &DynamicAspectKey, s: &str, write: b
                     return Err(usage(format!("[{i}] on untyped {} written earlier in this script: list index or map key is unknown (register a schema, or write in a separate step)", key.name().as_str())));
                 }
                 if cur.is_none() {
-                    let untyped = DynamicAspectKey::untyped(key.name());
+                    let AnyKey::Aspect(untyped) = AnyKey::untyped(&key.name()) else { return Err(usage("a signal has no value")) };
                     cur = Some(ctx.db.at(t, untyped).get()?);
                 }
                 let here = cur.as_ref().and_then(|v| v.as_ref()).and_then(|v| osis_schema::value_at(v, &Path(out.clone())));
@@ -50,13 +50,13 @@ pub fn path(ctx: &mut Ctx<'_>, t: Tid, key: &DynamicAspectKey, s: &str, write: b
 }
 
 /// The type a registered schema gives `key`'s values.
-pub fn type_of(key: &DynamicAspectKey) -> Option<ValueType> {
-    key.value_type().map(|t| t.get())
+pub fn type_of(key: &AnyKey) -> Option<Shape> {
+    key.value_type().map(|t| t.shape())
 }
 
 /// The type it gives what is at a path in them.
-pub fn type_at(key: &DynamicAspectKey, p: &Path) -> Option<ValueType> {
-    key.value_type()?.at(p).map(|t| t.get())
+pub fn type_at(key: &AnyKey, p: &Path) -> Option<Shape> {
+    key.value_type()?.at(p).map(|t| t.shape())
 }
 
 fn ends(e: &ExpiryFlags) -> anyhow::Result<Option<Time>> {
@@ -67,7 +67,7 @@ fn ends(e: &ExpiryFlags) -> anyhow::Result<Option<Time>> {
     })
 }
 
-fn with_flags<'w, 'd>(mut a: WriteAt<'w, 'd, DynamicAspectKey>, f: &WriteFlags) -> anyhow::Result<WriteAt<'w, 'd, DynamicAspectKey>> {
+fn with_flags<'w, 'd, K: Key>(mut a: WriteAt<'w, 'd, K>, f: &WriteFlags) -> anyhow::Result<WriteAt<'w, 'd, K>> {
     if let Some(v) = &f.purge_by {
         a = a.purge_by(purge_by(v)?);
     }
@@ -114,7 +114,7 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     w.at(place, osis::core::HOLDS).add(&osis::Strong(t))?;
     for pair in a.pairs.chunks(2) {
         let key = ctx.aspect_key(&pair[0])?;
-        let v = ctx.value(&pair[1], type_of(&key).as_ref())?;
+        let v = ctx.value(&pair[1], type_of(&AnyKey::Aspect(key.clone())).as_ref())?;
         w.at(t, key).set(&v)?;
     }
     if let Some(n) = &a.as_ {
@@ -135,11 +135,11 @@ fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs) -> anyhow::Resul
         };
         let mut b = Vec::new();
         ctx.stdin.read_to_end(&mut b)?;
-        let v = match type_at(&key, &p) {
-            Some(ValueType::Text | ValueType::String) => Value::Str(String::from_utf8(b).map_err(|_| usage("not UTF-8"))?),
+        let v = match type_at(&AnyKey::Aspect(key.clone()), &p) {
+            Some(Shape::Text | Shape::String) => Value::Str(String::from_utf8(b).map_err(|_| usage("not UTF-8"))?),
             _ => Value::Bytes(b),
         };
-        with_flags(w.at(t, key.clone()), &a.w)?.path(p).set(&v)?;
+        with_flags(w.at(t, key.clone()), &a.w)?.path::<Value>(p).set(&v)?;
         return Ok(());
     }
     let (p, val) = match a.rest.as_slice() {
@@ -147,16 +147,16 @@ fn set(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &SetArgs) -> anyhow::Resul
         [p, v] => (path(ctx, t, &key, p, true)?, v),
         _ => return Err(usage("expected [PATH] VALUE")),
     };
-    let pt = type_at(&key, &p);
+    let pt = type_at(&AnyKey::Aspect(key.clone()), &p);
     let v = ctx.value(val, pt.as_ref())?;
-    with_flags(w.at(t, key.clone()), &a.w)?.path(p).set(&v)?;
+    with_flags(w.at(t, key.clone()), &a.w)?.path::<Value>(p).set(&v)?;
     Ok(())
 }
 
 fn fire(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &FireArgs) -> anyhow::Result<()> {
     let t = ctx.tid(&a.t)?;
-    let key = ctx.aspect_key(&a.ak)?;
-    let v = ctx.value(&a.value, type_of(&key).as_ref())?;
+    let key = ctx.signal_key(&a.ak)?;
+    let v = ctx.value(&a.value, type_of(&AnyKey::Signal(key.clone())).as_ref())?;
     let at = with_flags(w.at(t, key.clone()), &a.w)?;
     match &a.replaces {
         Some(c) => at.replace(crate::cmd::parse_id(c)?, &v)?,
@@ -177,7 +177,7 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
     let t = ctx.tid(&a.t)?;
     let key = ctx.aspect_key(&a.ak)?;
     let p = path(ctx, t, &key, &a.path, true)?;
-    let pt = type_at(&key, &p);
+    let pt = type_at(&AnyKey::Aspect(key.clone()), &p);
     let et = pt.as_ref().and_then(text::element_type);
     let ety = et.as_ref();
     let args = &a.args;
@@ -196,8 +196,8 @@ fn op(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &OpArgs) -> anyhow::Result<
             }
             let r = range(&args[0])?;
             if args.len() == 1 {
-                pw.splice(r, &if matches!(pt, Some(ValueType::Text)) { Value::Str(String::new()) } else { Value::List(Vec::new()) })?
-            } else if matches!(pt, Some(ValueType::Text)) {
+                pw.splice(r, &if matches!(pt, Some(Shape::Text)) { Value::Str(String::new()) } else { Value::List(Vec::new()) })?
+            } else if matches!(pt, Some(Shape::Text)) {
                 n(2)?;
                 let s = ctx.arg_text(&args[1])?;
                 let s = if s.starts_with('"') {

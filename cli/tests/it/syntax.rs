@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use osis::{Tid, Value};
-use osis::internals::{schema::Schema};
 use osis_cli::json;
 use osis_cli::text::{self, no_aliases, parse, print};
 use osis_schema::osis_base::{CanonicalBytes, Unknown};
@@ -61,8 +60,10 @@ type rec = struct { title 0: string, done 1: bool, when 2: timestamp, tags 3: se
 aspect t:rec.0: rec;
 ";
 
-fn schema() -> Schema {
-    osis_schema::parse("t.osis", SRC).unwrap()
+/// The type of `t:rec.0`.
+fn rec_type() -> osis::Shape {
+    let key = osis::Schema::parse("t.osis", SRC).unwrap().key(&osis::Ak::new("t:rec.0").unwrap());
+    key.unwrap().value_type().unwrap().shape()
 }
 
 fn rec() -> impl Strategy<Value = Value> {
@@ -127,8 +128,7 @@ proptest! {
     // notes/cli.md Value syntax: named forms (fields, cases, timestamps, durations) read back.
     #[test]
     fn named_round_trip(v in rec()) {
-        let sc = schema();
-        let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());
+        let ty = rec_type();
         let s = print(&v, Some(&ty));
         prop_assert_eq!(parse(&s, Some(&ty), &no_aliases), Ok(v.clone()), "{}", s);
         // numbered text reads at the type too
@@ -199,8 +199,7 @@ fn input_forms_plan_cli_3() {
     assert_eq!(parse("[weak(home)]", None, &al), Ok(Value::List(vec![Value::Weak(t)])));
     assert!(parse("[home]", None, &al).is_err(), "an untyped reference names its kind");
     // with a schema, JSON objects read as the struct
-    let sc = schema();
-    let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());
+    let ty = rec_type();
     let v = parse(r#"{"title": "x", "done": true, "when": 0}"#, Some(&ty), &no_aliases).unwrap();
     assert_eq!(v, m(vec![(Value::Int(0), Value::Str("x".into())), (Value::Int(1), Value::Bool(true)), (Value::Int(2), Value::Int(0))]));
 }
@@ -209,8 +208,7 @@ fn input_forms_plan_cli_3() {
 // impossible dates and the i64 extremes are handled.
 #[test]
 fn time_keys_and_edges_notes_cli() {
-    let sc = schema();
-    let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());
+    let ty = rec_type();
     let v = parse("{at: {2026-01-02T03:04:05Z: 1, 2026-01-02: 2}, lens: {1h30m: true, -5s: false}}", Some(&ty), &no_aliases).unwrap();
     assert_eq!(print(&v, Some(&ty)), "{at: {2026-01-02T00:00:00Z: 2, 2026-01-02T03:04:05Z: 1}, lens: {1h30m: true, -5s: false}}");
     assert!(parse("{at: {2026-02-31T00:00:00Z: 1}}", Some(&ty), &no_aliases).is_err());
@@ -225,8 +223,7 @@ fn time_keys_and_edges_notes_cli() {
 // notes/cli.md Value syntax: named forms with a schema.
 #[test]
 fn named_forms_notes_cli() {
-    let sc = schema();
-    let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());
+    let ty = rec_type();
     let src = r#"{title: "x", when: 2026-10-19T12:00:00.5+02:00, tags: #{"a"}, prio: #high(3), waits: {1: 1h30m}, score: #some(1.5), 99: 1}"#;
     let v = parse(src, Some(&ty), &no_aliases).unwrap();
     assert_eq!(
@@ -260,8 +257,7 @@ fn json_mapping_plan_cli_5() {
     }
     assert_eq!(j(&m(vec![(Value::Str("set".into()), Value::Int(1))])), r#"{"set":1}"#);
     assert_eq!(j(&Value::unknown(Unknown::new(259, CanonicalBytes::from_value(&Value::Int(7))).unwrap())), r#"{"$tag":259,"$bytes":"Bw"}"#);
-    let sc = schema();
-    let ty = osis::internals::of_schema(sc.clone().into(), sc.aspects["t:rec.0"].ty.clone());
+    let ty = rec_type();
     let v = parse(r#"{title: "x", prio: #high(3), waits: {1: 2s}}"#, Some(&ty), &no_aliases).unwrap();
     assert_eq!(json::value(&v, Some(&ty)).text(), r#"{"title":"x","prio":{"$case":"high","$payload":3},"waits":{"$map":[[1,2000]]}}"#);
     let mut m2 = BTreeMap::new();

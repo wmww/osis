@@ -996,7 +996,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, 
     let probe = osis_crdt::Stamp::new(Default::default(), osis_crdt::Source::commit(CommitId([0; 32])), 1);
     if !memory && osis_schema::core_types::is_content(ak.as_str()) && crate::engine::write::sweep_of(tx, &tid, &ak, &probe)?.is_some() {
         let mut m = crate::engine::write::Mutation::new();
-        m.sweep(tid, ak.clone(), tx.core.schemas.get(ak.as_str()).cloned());
+        m.sweep(tid, ak.clone());
         crate::engine::write::commit_in(tx, m)?;
     }
     let ts = tx.core.next_ts();

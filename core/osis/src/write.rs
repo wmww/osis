@@ -9,7 +9,6 @@
 
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use crate::keys::DynamicAspectKey;
 use crate::read::{Reader, ak_of};
 use osis_base::{ActorId, Ak, CreationRecord, Tid, Value, Time};
 use osis_commit::PurgeItem;
@@ -17,9 +16,8 @@ use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
 use osis_engine::undo::Reverted;
-use osis_schema::{AspectKey, SignalKey, ValueKey};
-use osis_schema::{Aspect, RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, Type, type_at, validate_write};
-use std::collections::BTreeMap;
+use osis_schema::{Aspect, Codec, Key, Path, PathError, PurgeBy, RawKey, Schema, SchemaRef, Signal, Step, Type, type_at, validate_write};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 /// What `WriteAt::purge` drops, for everyone. Each write goes only where the writer may purge
@@ -60,6 +58,9 @@ pub(crate) enum WriteOp {
     PurgeCommit { tid: Tid, key: u32, commit: osis_base::CommitId },
 }
 
+/// A write as the client port carries it: as whom, its schemas, its aspects each with the index of its schema, its ops.
+type Sent = (Option<ActorId>, Vec<Value>, Vec<(Ak, Option<usize>)>, Vec<WriteOp>);
+
 /// Writes that become one commit (two: below), all or nothing. Reads meanwhile do not see them. What cannot share
 /// a commit fails `commit` with `Invalid`, naming what clashed; writing it as several commits is up
 /// to the app:
@@ -83,7 +84,7 @@ pub struct Write<'d> {
     db: &'d Osis,
     ops: Vec<WriteOp>,
     /// The aspect keys the ops name, each once per (AK, schema).
-    keys: Vec<DynamicAspectKey>,
+    keys: Vec<Aspect<Value>>,
     /// `keys` by AK and the address of the writer's schema (0: untyped).
     key_ix: BTreeMap<(Ak, usize), u32>,
     acts_as: Option<ActorId>,
@@ -212,8 +213,8 @@ impl<'d> Write<'d> {
 
     /// Per thing written, the targets of the strongs its ops write (spec/sync-set.md §2 Not
     /// carried): O(the ops' values).
-    fn strongs_written(&self) -> BTreeMap<Tid, std::collections::BTreeSet<Tid>> {
-        let mut out: BTreeMap<Tid, std::collections::BTreeSet<Tid>> = BTreeMap::new();
+    fn strongs_written(&self) -> BTreeMap<Tid, BTreeSet<Tid>> {
+        let mut out: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
         for o in &self.ops {
             let (tid, vals): (Tid, Vec<&Value>) = match o {
                 WriteOp::Path { tid, op, .. } => {
@@ -236,29 +237,48 @@ impl<'d> Write<'d> {
         out
     }
 
-    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[Opt(actor),
-    /// [ak*], [op*]]`, the nonce put before it as it is sent.
+    /// The write as the client port carries it (`WRITE`, notes/client-port.md §2): `[Opt(actor), [schema*], [[ak, Opt(schema
+    /// index)]*], [op*]]`, the nonce put before it as it is sent. Of a schema, what its keys of this write need.
     fn wire(self) -> Vec<Value> {
         use crate::port::codec::Form;
-        let aks: Vec<Ak> = self.keys.iter().map(|k| k.ak.clone()).collect();
-        vec![self.acts_as.to_wire(), aks.to_wire(), self.ops.to_wire()]
+        let mut by: Vec<(&Schema, BTreeSet<&str>)> = Vec::new();
+        let mut aks: Vec<(Ak, Option<usize>)> = Vec::with_capacity(self.keys.len());
+        for k in &self.keys {
+            // (a core aspect's is the node's own)
+            let s = k.schema().filter(|_| !osis_schema::core_types::is_core_key(k.as_str()));
+            let at = s.map(|s| by.iter().position(|x| std::ptr::eq(x.0, s)).unwrap_or_else(|| {
+                by.push((s, BTreeSet::new()));
+                by.len() - 1
+            }));
+            if let Some((_, of)) = at.and_then(|i| by.get_mut(i)) {
+                of.insert(k.as_str());
+            }
+            aks.push((k.name(), at));
+        }
+        let schemas: Vec<Value> = by.into_iter().map(|(s, of)| s.only(&of).to_value()).collect();
+        vec![self.acts_as.to_wire(), schemas.to_wire(), aks.to_wire(), self.ops.to_wire()]
     }
 
-    /// The write a client port's `WRITE` carries (`wire`), on `db`, its keys typed as `db` types
-    /// them; refused past `MAX_WRITE_OPS` ops.
+    /// The write a client port's `WRITE` carries (`wire`), on `db`; refused past `MAX_WRITE_OPS` ops, or aspects.
     pub(crate) fn from_wire(db: &'d Osis, args: Vec<Value>) -> Result<Write<'d>> {
         use crate::port::codec::Form;
-        let (acts_as, aks, ops): (Option<ActorId>, Vec<Ak>, Vec<WriteOp>) = Form::from_wire(Value::List(args))?;
-        if ops.len() > crate::port::MAX_WRITE_OPS {
+        let (acts_as, schemas, aks, ops): Sent = Form::from_wire(Value::List(args))?;
+        if ops.len().max(aks.len()).max(schemas.len()) > crate::port::MAX_WRITE_OPS {
             return Err(Error::Invalid(format!("a write through a connection has at most {} ops", crate::port::MAX_WRITE_OPS)));
         }
+        let schemas: Vec<SchemaRef> = schemas.iter().map(|v| {
+            let s = osis_schema::Schema::from_value(v).map_err(|e| Error::Invalid(format!("the write's schema: {e}")))?;
+            Ok(SchemaRef::Shared(std::sync::Arc::new(s)))
+        }).collect::<Result<_>>()?;
         let mut w = db.write();
         w.acts_as = acts_as;
-        for a in aks {
-            let k = db.aspect_key(a.as_str())?;
-            let i = u32::try_from(w.keys.len()).unwrap_or(u32::MAX);
-            w.key_ix.insert((a, 0), i);
-            w.keys.push(k);
+        for (a, of) in aks {
+            let schema = match of {
+                _ if osis_schema::core_types::is_core_key(a.as_str()) => Some(SchemaRef::Static(&osis_schema::CORE)),
+                Some(i) => Some(schemas.get(i).filter(|s| s.aspects.contains_key(a.as_str())).ok_or_else(|| Error::Invalid(format!("{a}: no schema of this write declares it")))?.clone()),
+                None => None,
+            };
+            w.keys.push(Aspect::read(a, schema));
         }
         for o in ops {
             if let WriteOp::Create(r) = &o {
@@ -272,14 +292,14 @@ impl<'d> Write<'d> {
     /// The index of `key` (AK `ak`) in the key table: one entry, and one copy of its schema,
     /// per (AK, schema) of the write. A schema is told apart by address: keys borrow theirs
     /// from a static or an `Arc` the table shares, so the address is not reused meanwhile.
-    fn intern<K: AspectKey>(&mut self, ak: Ak, key: &K) -> u32 {
+    fn intern<K: Key>(&mut self, ak: Ak, key: &K) -> u32 {
         let at = key.schema().map_or(0, |s: &Schema| std::ptr::from_ref(s).addr());
         let id = (ak, at);
         if let Some(i) = self.key_ix.get(&id) {
             return *i;
         }
         let i = u32::try_from(self.keys.len()).unwrap_or(u32::MAX);
-        self.keys.push(DynamicAspectKey { ak: id.0.clone(), schema: key.shared_schema() });
+        self.keys.push(Aspect::read(id.0.clone(), key.shared_schema()));
         self.key_ix.insert(id, i);
         i
     }
@@ -312,7 +332,7 @@ impl<'d> Write<'d> {
     }
 
     /// One aspect of a thing, to write there.
-    pub fn at<K: AspectKey>(&mut self, tid: Tid, key: K) -> WriteAt<'_, 'd, K> {
+    pub fn at<K: Key>(&mut self, thing: Tid, key: K) -> WriteAt<'_, 'd, K> {
         let ix = match ak_of(&key) {
             Err(e) => Err(e),
             Ok(ak) => match not_writable(ak.as_str()) {
@@ -320,7 +340,7 @@ impl<'d> Write<'d> {
                 None => Ok(self.intern(ak, &key)),
             },
         };
-        WriteAt { w: self, tid, ix, path: Path::root(), _k: std::marker::PhantomData }
+        WriteAt { w: self, tid: thing, ix, path: Path::root(), _k: std::marker::PhantomData }
     }
 
     /// Takes commit `id`, anyone's, back: each aspect it wrote reads again as it did before, where nothing else changed it
@@ -432,36 +452,35 @@ impl<'d> Write<'d> {
                 }
                 // (a commit by itself: `commit`)
                 WriteOp::Revert(_) => {}
-                // a dynamic key's kind is known only now: a write of the other kind never
-                // silently does nothing
+                // (a client's write says itself what each key is)
                 WriteOp::Path { tid, key: k, op } => {
                     let k = key(k)?;
                     // as `at` refuses it: a write through the client port names its keys itself
-                    if let Some(why) = not_writable(k.ak.as_str()) {
+                    if let Some(why) = not_writable(k.name().as_str()) {
                         return Err(Error::Invalid(why));
                     }
                     if k.signal() {
-                        return Err(Error::Invalid(format!("{} is a signal: it is fired, not written (fire)", k.ak)));
+                        return Err(Error::Invalid(format!("{} is a signal: it is fired, not written (fire)", k.name())));
                     }
                     m.op(tid, k, op)?;
                 }
                 WriteOp::Fire { tid, key: k, v, replaces } => {
                     let k = key(k)?;
                     if !k.signal() {
-                        return Err(Error::Invalid(format!("{} is a value aspect: it is written, not fired (set)", k.ak)));
+                        return Err(Error::Invalid(format!("{} is a value aspect: it is written, not fired (set)", k.name())));
                     }
                     m.op(tid, k, PathOp { path: Vec::new(), op: Op::Set(v) })?;
                     // a replacement is written only where it is honored: never one standing as a
                     // fire of its own elsewhere (spec/history.md §7 Signals)
                     if let Some(o) = replaces {
-                        if k.ak.ephemeral() {
-                            return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.ak)));
+                        if k.name().ephemeral() {
+                            return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.name())));
                         }
                         // only its author replaces a fire, so the write is by that one; and a client only what it fired
                         let by = r.v.header(&o).map(|h| h.author());
                         let own = by.filter(|a| r.v.acts_as(a) && acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(&r.v, &o, *a, c)));
                         let own = match own {
-                            Some(a) if r.v.replaceable(&tid, &k.ak, &o, &a)? => a,
+                            Some(a) if r.v.replaceable(&tid, &k.name(), &o, &a)? => a,
                             _ => return Err(Error::Invalid(format!("{} on {tid} is not a fire of whoever this write is by listed here, valid, that replaces none itself", CommitId(o)))),
                         };
                         m.author(own);
@@ -485,10 +504,10 @@ impl<'d> Write<'d> {
                     if !(k.signal() || k.ephemeral()) {
                         m.op(tid, k, PathOp { path: Vec::new(), op: Op::RemoveAspect })?;
                     }
-                    m.purge(PurgeItem::Aspect { tid, ak: k.ak.clone() });
+                    m.purge(PurgeItem::Aspect { tid, ak: k.name() });
                 }
                 WriteOp::PurgeCommit { tid, key: k, commit } => {
-                    let ak = key(k)?.ak.clone();
+                    let ak = key(k)?.name();
                     // a fire's replacements held here go with it: a purge of a message purges
                     // every version of it
                     for v in r.v.claims_on(&tid, &ak, &commit) {
@@ -514,9 +533,9 @@ pub struct WriteAt<'w, 'd, K> {
     _k: std::marker::PhantomData<fn() -> K>,
 }
 
-impl<'w, 'd, K: AspectKey> WriteAt<'w, 'd, K> {
+impl<'w, 'd, K: Key> WriteAt<'w, 'd, K> {
     /// The key and its index.
-    fn key(&self) -> Result<(u32, &DynamicAspectKey)> {
+    fn key(&self) -> Result<(u32, &Aspect<Value>)> {
         let ix = self.ix.clone()?;
         let k = self.w.keys.get(ix as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()))?;
         Ok((ix, k))
@@ -591,8 +610,8 @@ impl<'w, 'd, K: AspectKey> WriteAt<'w, 'd, K> {
     }
 }
 
-impl<K: SignalKey> WriteAt<'_, '_, K> {
-    fn fires(self, v: &K::T, replaces: Option<osis_base::CommitId>) -> Result<()> {
+impl<T: Codec> WriteAt<'_, '_, Signal<T>> {
+    fn fires(self, v: &T, replaces: Option<osis_base::CommitId>) -> Result<()> {
         let v = self.checked(None, v)?;
         let (key, _) = self.key()?;
         self.w.ops.push(WriteOp::Fire { tid: self.tid, key, v, replaces });
@@ -602,8 +621,8 @@ impl<K: SignalKey> WriteAt<'_, '_, K> {
     /// Fires the signal with `v`: one commit that `on_fire` hears and, unless the key is
     /// ephemeral, `Reads::history` shows. A signal has no current value, so each fire counts, an equal
     /// value too. A `Write` fires a signal once on a thing (a `replace` counts); `Invalid` at
-    /// `commit` on a second fire, or on a dynamic key of a value aspect.
-    pub fn fire(self, v: &K::T) -> Result<()> {
+    /// `commit` on a second fire.
+    pub fn fire(self, v: &T) -> Result<()> {
         self.fires(v, None)
     }
 
@@ -615,13 +634,12 @@ impl<K: SignalKey> WriteAt<'_, '_, K> {
     /// is that actor's fire of this durable signal, in history here, and replaces none
     /// itself (`replace` the fire, never a replacement), or when the thing's setting refuses
     /// replacements (`RetentionEntry::refuse_replace`).
-    pub fn replace(self, original: CommitId, v: &K::T) -> Result<()> {
+    pub fn replace(self, original: CommitId, v: &T) -> Result<()> {
         self.fires(v, Some(original.0))
     }
 }
 
-/// The value writes. `Invalid` at `commit` on a dynamic key of a signal.
-impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
+impl<'w, 'd, T: Codec> WriteAt<'w, 'd, Aspect<T>> {
     /// A position inside the value, whose values read as `U`. Index paths resolve at commit time.
     pub fn path<U: Codec>(mut self, p: Path) -> WriteAt<'w, 'd, Aspect<U>> {
         self.path.0.extend(p.0);
@@ -640,7 +658,7 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
     /// long as it is set again, and a concurrent change inside the value survives, though a field the app did not touch is
     /// written back if it differs. For "must be exactly this"; what users edit takes `edit`. A map entry that does not exist
     /// yet is made.
-    pub fn set(self, v: &K::T) -> Result<()> {
+    pub fn set(self, v: &T) -> Result<()> {
         let v = self.checked(None, v)?;
         self.op(Op::Set(v))
     }
@@ -649,7 +667,7 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
     /// produced), against the value as it is now: a change made meanwhile to
     /// anything the user did not touch is kept. Of a counter, what `new` is above `base` is added, so edits made apart all
     /// count; of a maximum or minimum, `new` counts beside what others wrote.
-    pub fn edit(self, base: &K::T, new: &K::T) -> Result<()> {
+    pub fn edit(self, base: &T, new: &T) -> Result<()> {
         let n = self.checked(None, new)?;
         let b = base.to_value();
         let at = segs(&self.path)?;
@@ -688,7 +706,7 @@ impl<'w, 'd, K: ValueKey> WriteAt<'w, 'd, K> {
 
     /// Puts `with` in place of the range `at` of a list or text, which need not be read for it. An empty range inserts, and an
     /// empty `with` deletes.
-    pub fn splice(self, at: Range<usize>, with: &K::T) -> Result<()> {
+    pub fn splice(self, at: Range<usize>, with: &T) -> Result<()> {
         if at.start > at.end {
             return Err(Error::Invalid(format!("bad range {at:?}")));
         }

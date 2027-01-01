@@ -805,7 +805,6 @@ impl super::Core {
         put("pend", applying.pend.as_ref().map(|t| t.standing()).unwrap_or_default());
         put("keys owed", duties.standing());
         put("trusted", vec![(format!("{:?}", st.perm.peek().kept()), String::new())]);
-        put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());
         out
     }
 

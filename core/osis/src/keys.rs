@@ -1,75 +1,64 @@
-//! `DynamicAspectKey`: an aspect key by name, typed by a schema registered at run time (`Osis::aspect_key`), and the
-//! core keys apps write. Typed `Aspect<T>` and `Signal<T>` come from codegen (osis-schema).
+//! Keys of a schema read at run time (`Schema`), and the core keys apps use. `Aspect<T>` and `Signal<T>` constants come from
+//! codegen (osis-schema).
 
+use crate::error::{Error, Result};
 use osis_base::{Ak, Value};
-use osis_schema::{RawKey, Codec, PathError, Schema, typed_read};
+use osis_schema::{Aspect, RawKey, SchemaRef, Signal};
 use std::sync::Arc;
 
-/// An aspect key made at run time (`Osis::aspect_key`), its values plain `Value`s. Under a registered
-/// schema its reads are typed and its writes validated. Its kind (value aspect or signal, the `~`
-/// marker) is known only at run time, so it takes both kinds' calls: a read of the other kind
-/// reads absent or lists nothing, and a write of the other kind (a value write on a signal,
-/// `fire` on a value aspect) fails `commit` with `Invalid`.
+/// A `.osis` schema read at run time, for what handles aspects it was not compiled for: a form, a command line.
 #[derive(Clone, Debug)]
-pub struct DynamicAspectKey {
-    pub(crate) ak: Ak,
-    pub(crate) schema: Option<Arc<Schema>>,
-}
+pub struct Schema(Arc<osis_schema::Schema>);
 
-/// The core schema, one shared copy.
-pub(crate) fn core_schema() -> Arc<Schema> {
-    static CORE: std::sync::OnceLock<Arc<Schema>> = std::sync::OnceLock::new();
-    CORE.get_or_init(|| Arc::new(osis_schema::core_schema().clone())).clone()
-}
-
-impl DynamicAspectKey {
-    /// The key named `ak` with no schema, even where one is registered: any stored value as it is.
-    pub fn untyped(ak: Ak) -> DynamicAspectKey {
-        DynamicAspectKey { ak, schema: None }
+impl Schema {
+    /// The schema `source` says; `Invalid` names the place in it by `name`, as `name:line:column`. One that declares an aspect
+    /// of osis itself (`core`) is `Invalid`.
+    pub fn parse(name: &str, source: &str) -> Result<Schema> {
+        let s = osis_schema::parse(name, source).map_err(|e| Error::Invalid(e.to_string()))?;
+        if s.declares_core() {
+            return Err(Error::Invalid(format!("{name}: an app's schema declares no aspect of osis itself")));
+        }
+        Ok(Schema(Arc::new(s)))
     }
 
-    /// Its name.
-    pub fn name(&self) -> Ak {
-        self.ak.clone()
+    /// The key of `ak`, where this schema declares it, or osis itself does (`core`).
+    pub fn key(&self, ak: &Ak) -> Option<AnyKey> {
+        let core = osis_schema::core_schema().aspects.contains_key(ak.as_str());
+        if !core && !self.0.aspects.contains_key(ak.as_str()) {
+            return None;
+        }
+        Some(AnyKey::of(ak, Some(if core { SchemaRef::Static(&osis_schema::CORE) } else { SchemaRef::Shared(self.0.clone()) })))
+    }
+}
+
+/// A key known at run time alone, its values plain `Value`s.
+#[derive(Clone, Debug)]
+pub enum AnyKey {
+    /// Of an aspect with a value.
+    Aspect(Aspect<Value>),
+    /// Of a signal.
+    Signal(Signal<Value>),
+}
+
+impl AnyKey {
+    /// The key of `ak` by no schema: what is there is read as it is stored, and what is written is checked by nothing.
+    pub fn untyped(ak: &Ak) -> AnyKey {
+        AnyKey::of(ak, None)
     }
 
-    /// The type of its values, as its schema declares it (`None`: no schema declares it): `get()`
-    /// its shape, `name()` its declared name.
-    pub fn value_type(&self) -> Option<crate::NestedType> {
-        let s = self.schema.clone()?;
-        let ty = s.aspects.get(self.ak.as_str())?.ty.clone();
+    fn of(ak: &Ak, schema: Option<SchemaRef>) -> AnyKey {
+        if ak.signal() { AnyKey::Signal(Signal::read(ak.clone(), schema)) } else { AnyKey::Aspect(Aspect::read(ak.clone(), schema)) }
+    }
+
+    /// The type of its values; `None` where it is `untyped`.
+    pub fn value_type(&self) -> Option<crate::Type> {
+        let (schema, ak) = match self {
+            AnyKey::Aspect(k) => (k.shared_schema(), k.name()),
+            AnyKey::Signal(k) => (k.shared_schema(), k.name()),
+        };
+        let s = schema?;
+        let ty = s.aspects.get(ak.as_str())?.ty.clone();
         Some(crate::value_type::nested(s, ty))
-    }
-}
-
-impl osis_schema::AspectKey for DynamicAspectKey {}
-impl osis_schema::ValueKey for DynamicAspectKey {}
-impl osis_schema::SignalKey for DynamicAspectKey {}
-
-impl RawKey for DynamicAspectKey {
-    type T = Value;
-    fn ak(&self) -> &str {
-        self.ak.as_str()
-    }
-    fn schema(&self) -> Option<&Schema> {
-        self.schema.as_deref()
-    }
-    fn shared_schema(&self) -> Option<Arc<Schema>> {
-        self.schema.clone()
-    }
-    fn decode(&self, v: &Value) -> Result<Value, PathError> {
-        // `created.0` is typed by its exclusivity rule, not the missing-field rule
-        // (spec/data-model.md §9).
-        if self.schema.is_some() && self.ak.as_str() == osis_schema::core_types::CREATED.ak() {
-            return <osis_base::CreationRecord as Codec>::from_value(v).map(|_| v.clone());
-        }
-        match (self.schema.as_deref(), self.ty()) {
-            (Some(s), Some(t)) => typed_read(s, v, t),
-            _ => Ok(v.clone()),
-        }
-    }
-    fn encode(&self, t: &Value) -> Value {
-        t.clone()
     }
 }
 
@@ -116,8 +105,7 @@ pub mod core {
 }
 
 /// Which calls each key kind takes, checked at compile time: value operations do not compile on
-/// a `Signal`, signal operations not on an `Aspect` (a `DynamicAspectKey` takes both, checked
-/// at run time). The first test is the same setup taking every allowed call, so each failing
+/// a `Signal`, signal operations not on an `Aspect`. The first test is the same setup taking every allowed call, so each failing
 /// one fails for its one forbidden call.
 /// ```
 /// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
@@ -138,14 +126,14 @@ pub mod core {
 /// w.at(t, PING).replace(fire, &2).unwrap();
 /// w.commit().unwrap();
 /// let _ = db.at(t, N).get().unwrap();
-/// let _ = db.at(t, N).path(p![]).get::<i64>().unwrap();
+/// let _ = db.at(t, N).path::<i64>(p![]).get().unwrap();
 /// assert_eq!(db.history(&Scope::Aspects(vec![(t, PING.name())]), Start::Newest, 9).unwrap().items.len(), 1);
 /// assert_eq!(db.history(&Scope::Commit(fire), Start::Newest, 9).unwrap().items.len(), 2);
 /// let _ = db.on_fire(t, PING, |_| {});
 /// ```
 ///
 /// `get` on a signal:
-/// ```compile_fail,E0599
+/// ```compile_fail,E0308
 /// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
@@ -169,7 +157,7 @@ pub mod core {
 /// ```
 ///
 /// `on_fire` on a value key:
-/// ```compile_fail,E0277
+/// ```compile_fail,E0308
 /// # use osis::{Scope, Start, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();

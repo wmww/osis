@@ -13,15 +13,14 @@ use osis_base::{ActorId, Ak, BlobId, CommitId, CreationRecord, Tid, Role, Ts, Va
 use osis_crdt::{AnyView, DeltaBuilder, CounterRange, Delta, Fragment, Op, PathOp, Source, View, Writer, encode_delta};
 use osis_blob::{BlobWriter, Framing};
 use osis_schema::core_types::{self as ct, CREATED, is_role_aspect};
-use osis_schema::{RawKey, PurgeBy, Schema};
+use osis_schema::{RawKey, PurgeBy, Schema, SchemaRef};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// Ops on one aspect.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AspectMut {
     pub ops: Vec<PathOp>,
-    pub schema: Option<Arc<Schema>>,
+    pub schema: Option<SchemaRef>,
     pub purge_by: Option<PurgeBy>,
     /// Instead of the setting's default (`settle`).
     pub purge_on_replace: Option<bool>,
@@ -165,8 +164,8 @@ impl Mutation {
     }
 
     /// Resets the hidden records of `(tid, ak)` (`Fragment::sweep`); the schema gives its purge-by.
-    pub(crate) fn sweep(&mut self, tid: Tid, ak: Ak, schema: Option<Arc<Schema>>) {
-        self.aspects.entry((tid, ak.clone())).or_default().schema = schema;
+    pub(crate) fn sweep(&mut self, tid: Tid, ak: Ak) {
+        self.aspects.entry((tid, ak.clone())).or_default();
         self.sweeps.insert((tid, ak));
     }
 
@@ -823,7 +822,6 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }
-    let core_schema = Arc::new(osis_schema::core_schema().clone());
     let memory = tx.txn.is_memory();
     // made once: its record may be held ahead of the commit making it
     for (t, rec) in &m.creates {
@@ -838,7 +836,7 @@ fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation, then: &mut Then<'_>) -> Res
     tx.core.work.wrote_on.extend(unheld);
     for (&t, rec) in &m.creates {
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();
-        e.schema = Some(core_schema.clone());
+        e.schema = Some(SchemaRef::Static(&osis_schema::CORE));
         e.ops.push(PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) });
         e.expires = Some(rec.expires);
     }
@@ -1062,9 +1060,6 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
         chunks.iter().try_for_each(|b| tx.blobs.release(b, memory))?;
         return Ok(None);
     };
-    if let Some(s) = &am.schema {
-        keep_schema(tx, s, false)?;
-    }
     Ok(Some(Resolved { tid, ak, fragment, lo: range.lo, hi: range.hi, settled, replaces: am.replaces, original_floor: am.original_floor, snapshot: None, chunks }))
 }
 
@@ -1084,29 +1079,5 @@ fn setting_whole(ops: &mut [PathOp]) -> Result<()> {
         return Err(Error::Misuse("retention^.0 with an entry out of range"));
     }
     *op = Op::Replace(v.clone());
-    Ok(())
-}
-
-/// Records schema `s` as the local schema of each AK it declares, in memory and in the store
-/// (`records::SCHEMAS`, one record per AK), unless the one kept has a higher revision (a stale
-/// app never downgrades it) or the same one and this is a local write, not a registration
-/// (`replace`). An equal one writes nothing (every open re-registers). Revisions of unrelated
-/// schemas claiming one AK compare too: a collision is the convention's failure (spec/versioning.md
-/// §3) and this keeps the choice deterministic. The core schema is compiled in, never kept.
-pub(crate) fn keep_schema(tx: &mut Tx<'_>, s: &Arc<osis_schema::Schema>, replace: bool) -> Result<()> {
-    if s.declares_core() {
-        return Ok(());
-    }
-    let mut bytes = None;
-    for ak in s.aspects.keys() {
-        if let Some(k) = tx.core.schemas.get(ak)
-            && (**k == **s || k.revision > s.revision || (!replace && k.revision == s.revision))
-        {
-            continue;
-        }
-        tx.core.schemas.insert(ak.clone(), s.clone());
-        let b = bytes.get_or_insert_with(|| s.canonical_bytes());
-        tx.txn.put_local(&[super::records::SCHEMAS, ak.as_bytes()].concat(), b, osis_store::Shred::No)?;
-    }
     Ok(())
 }

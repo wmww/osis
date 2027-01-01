@@ -528,7 +528,7 @@ fn list_undo_delete_skips_hidden_element() {
     let (d, src, range) = a.commit(4, &[op(Op::Delete { at: 0, len: 2 })], &view).unwrap();
     assert_eq!(a.state.read(), Some(Value::List(vec![])));
     let u = Undone { delta: &d, source: &src, range };
-    let ud = undo(&mut Writer::new(ts(5 << 16), node(1), a.lo), &u, &a.state, &before, &view).unwrap().unwrap();
+    let ud = undo(&mut Writer::new(ts(5 << 16), node(1), a.lo), &u, &a.state, &before).unwrap().unwrap();
     a.state.join(ud);
     assert_eq!(a.state.read(), before.read());
 }
@@ -543,7 +543,7 @@ fn move_undo() {
     assert_eq!(read_str(&a.state), "BARFOO");
     let u = Undone { delta: &d, source: &src, range };
     let mut w = Writer::new(ts(3 << 16), node(1), a.lo);
-    let full = undo(&mut w, &u, &a.state, &before, &text_view()).unwrap().unwrap();
+    let full = undo(&mut w, &u, &a.state, &before).unwrap().unwrap();
     assert!(crate::undo::restores(&u), "a move writes back the old anchors");
     a.state.join(full);
     assert_eq!(read_str(&a.state), "FOOBAR");
@@ -553,7 +553,7 @@ fn move_undo() {
     b.state.join(d.clone());
     b.commit(4, &[op(Op::Move { at: 3, len: 1, to: 0 })], &text_view());
     let mut w = Writer::new(ts(5 << 16), node(1), a.lo);
-    let x = undo(&mut w, &u, &b.state, &before, &text_view()).unwrap();
+    let x = undo(&mut w, &u, &b.state, &before).unwrap();
     assert!(x.is_some_and(|x| match x {
         Fragment::Seq(sq) => sq.elems().len() == 1,
         _ => false,
@@ -578,7 +578,7 @@ fn move_undo_keeps_sibling_order() {
     let (x, _, _) = b.commit(4, &[op(Op::Insert { at: 0, items: vec![s("x")] })], &text_view()).unwrap();
     let u = Undone { delta: &d, source: &src, range };
     let mut w = Writer::new(ts(5 << 16), node(1), a.lo);
-    let ud = undo(&mut w, &u, &a.state, &before, &text_view()).unwrap().unwrap();
+    let ud = undo(&mut w, &u, &a.state, &before).unwrap().unwrap();
     let back = wired(&ud, &src, w.range(), 5);
     assert_eq!(back, ud, "the undo round-trips as a writer's delta");
     let mut alone = joined(&a.state, &ud);
@@ -776,12 +776,12 @@ fn move_undo_chain() {
     let (m2, _, r2) = a.commit(3, &[op(Op::Move { at: 5, len: 1, to: 2 })], &text_view()).unwrap();
     assert_eq!(read_str(&a.state), "OOFBAR");
     let mut w = Writer::new(ts(4 << 16), node(1), a.lo);
-    let u2 = undo(&mut w, &Undone { delta: &m2, source: &src, range: r2 }, &a.state, &s1, &text_view()).unwrap().unwrap();
+    let u2 = undo(&mut w, &Undone { delta: &m2, source: &src, range: r2 }, &a.state, &s1).unwrap().unwrap();
     a.lo = w.range().hi;
     a.state.join(u2);
     assert_eq!(read_str(&a.state), "OOBARF");
     let mut w = Writer::new(ts(5 << 16), node(1), a.lo);
-    let u1 = undo(&mut w, &Undone { delta: &m1, source: &src, range: r1 }, &a.state, &s0, &text_view()).unwrap().unwrap();
+    let u1 = undo(&mut w, &Undone { delta: &m1, source: &src, range: r1 }, &a.state, &s0).unwrap().unwrap();
     a.state.join(u1);
     assert_eq!(read_str(&a.state), "FOOBAR");
 }
@@ -1534,7 +1534,7 @@ fn undo_copies_an_undeletes_char() {
     let src = node(3);
     let u = Undone { delta: &del, source: &src, range: CounterRange { lo: 1, hi: 2 } };
     let mut w = Writer::new(ts(4 << 16), node(4), 1);
-    assert!(undo(&mut w, &u, &state, &before, &text_view()).unwrap().is_some());
+    assert!(undo(&mut w, &u, &state, &before).unwrap().is_some());
     assert_eq!(*w.copied(), [st(2).dot].into(), "the undo's copies");
 }
 

@@ -761,7 +761,7 @@ fn sub(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u
         Asked::Wait(m, args) => return start_wait(db, conn, id, &h, m, args, answer),
         Asked::Fires(t, ak) => {
             let to = std::sync::Arc::downgrade(&db.inner);
-            Listens::Fires { _h: h.on_fire(t, crate::DynamicAspectKey::untyped(ak), move |c| {
+            Listens::Fires { _h: h.on_fire(t, osis_schema::Signal::<Value>::read(ak, None), move |c| {
                 if let Some(i) = to.upgrade() {
                     push(&crate::Osis::internal(i, None), conn, id, limit, outcome(c.map(|c| c.to_wire())).to_value());
                 }

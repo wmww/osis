@@ -3,7 +3,7 @@
 use osis_kit::testing::osis;
 use osis::internals::Internals as _;
 use osis::core::{BODY};
-use osis::{Ak, Tid, Value};
+use osis::{Tid, Value};
 use osis::internals::{ManualClock};
 use osis_kit::store::Data;
 use std::sync::Arc;
@@ -170,7 +170,7 @@ fn deleted_tag_is_gone() {
 fn remote_delete_of_the_open_thing() {
     let (a, b) = two();
     let n = a.create_note().unwrap();
-    let s = osis_kit::text_session::TextSession::open(osis(&a), osis_kit::testing::undo(&a), n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    let s = osis_kit::text_session::TextSession::open(osis(&a), osis_kit::testing::undo(&a), n, a.registry.key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
     s.edit("", "hello");
     s.commit().unwrap();
     sync(&a, &b);
@@ -194,7 +194,7 @@ fn malformed_aspects_do_not_break_reads() {
     let bad = |w: &mut osis_kit::store::Write<'_>, ak: &str, v: Value| -> osis::Result<()> {
         let t = w.create(a.me().unwrap(), None)?;
         w.at(home, osis::core::HOLDS).add(&osis::Strong(t))?;
-        w.at(t, osis::DynamicAspectKey::untyped(Ak::new(ak).unwrap())).set(&v)?;
+        w.at(t, osis::internals::untyped(ak)).set(&v)?;
         Ok(())
     };
     let mut w = a.write();
@@ -292,8 +292,8 @@ fn look_merges_and_tolerates_odd_values() {
     assert_eq!(a.look().unwrap().1, Mode::Dark);
     let home = a.home().unwrap();
     let mut w = a.write();
-    w.at(home, osis::DynamicAspectKey::untyped(Ak::new("ui:theme.0").unwrap())).set(&Value::Int(3)).unwrap();
-    w.at(home, osis::DynamicAspectKey::untyped(Ak::new("ui:mode.0").unwrap())).set(&Value::Enum(7, None)).unwrap();
+    w.at(home, osis::internals::untyped("ui:theme.0")).set(&Value::Int(3)).unwrap();
+    w.at(home, osis::internals::untyped("ui:mode.0")).set(&Value::Enum(7, None)).unwrap();
     w.commit().unwrap();
     assert_eq!(a.look().unwrap(), (None, Mode::Auto), "odd values read as unset");
     a.set_theme("no-such-theme").unwrap();

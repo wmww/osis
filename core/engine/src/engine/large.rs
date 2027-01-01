@@ -666,8 +666,8 @@ impl Engine {
         if a.expires.is_some_and(|t| t <= now) {
             return Ok(None);
         }
-        // the local schema of the AK, if any (none writes back untyped)
-        let schema: Option<Arc<Schema>> = self.core.schemas.get(ak.as_str()).cloned().or_else(|| osis_schema::core_types::is_core_key(ak.as_str()).then(|| Arc::new(osis_schema::core_schema().clone())));
+        // a core aspect's own; another's is written back untyped, as each is a whole value where one stood
+        let schema = osis_schema::core_types::is_core_key(ak.as_str()).then_some(osis_schema::SchemaRef::Static(&osis_schema::CORE));
         let Some(state) = self.state(tid, ak)? else { return Ok(None) };
         let Some(v) = state.read() else { return Ok(None) };
         let (sc, ty, _) = op_type(schema.as_deref(), ak.as_str(), &[]);

@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`, commits (`history`, `revert` in a `Write`, `Commit`) and `backlinks`. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`, commits (`history`, `revert` in a `Write`, `Commit`), `backlinks` and keys (`Schema`, `AnyKey`, `At`). An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -25,7 +25,7 @@ enum Login { Store(PathBuf), Client { at: Address, secret: Secret } }
 impl Reads {
     fn actor(&self) -> ActorId;                                   // whom this handle acts as
     fn node_root(&self) -> Result<Tid>;
-    fn at<K: Key>(&self, thing: Tid, key: K) -> At<K>;
+    fn at<T>(&self, thing: Tid, key: Aspect<T>) -> At<T>;
     fn aspects(&self, thing: Tid) -> Result<Vec<Ak>>;             // empty: nothing here
     fn backlinks(&self, thing: Tid, on: Option<&Ak>, after: Option<&Backlink>) -> Result<Page<Backlink>>;
     fn history(&self, of: &Scope, from: Start, limit: usize) -> Result<Page<Commit>>;
@@ -36,10 +36,10 @@ impl Reads {
     fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)>;
     fn status(&self, thing: Tid) -> Result<Status>;               // of it alone; the node root: of everything here; not here: UnknownThing
 }
-impl At<Aspect<T>> {
+impl At<T> {
     fn get(&self) -> Result<Option<T>>;
     fn stream(&self) -> Result<Option<Stream>>;                   // Read + Seek, a string or blob of any size
-    fn path<U>(&self, p: Path) -> At<Aspect<U>>;
+    fn path<U>(&self, p: Path) -> At<U>;
 }
 struct Page<T> { items: Vec<T>, more: bool }
 struct Backlink { thing: Tid, aspect: Ak, strong: bool }
@@ -117,15 +117,16 @@ impl Secret { fn random() -> Secret; fn hash(&self) -> [u8; 32]; }      // Displ
 
 // ---- keys and schemas
 Aspect<T>, Signal<T>                                              // generated constants; values of a schema read at run time
-impl Schema { fn parse(name: &str, source: &str) -> Result<Schema>; fn key(&self, ak: &Ak) -> Option<AnyKey>; }
-enum AnyKey { Aspect(Aspect<Value>), Signal(Signal<Value>) }      // AnyKey::untyped(ak): with no schema
-impl AnyKey { fn untyped(ak: &Ak) -> AnyKey; fn value_type(&self) -> Option<Type>; }
+impl Schema { fn parse(name: &str, source: &str) -> Result<Schema>; fn key(&self, ak: &Ak) -> Option<AnyKey>; }   // osis's own aspects too
+enum AnyKey { Aspect(Aspect<Value>), Signal(Signal<Value>) }
+impl AnyKey { fn untyped(ak: &Ak) -> AnyKey; fn value_type(&self) -> Option<Type>; }   // untyped: by no schema, as it is stored
+impl Type { fn name(&self) -> String; fn shape(&self) -> Shape; fn at(&self, path: &Path) -> Option<Type>; }
 
 // ---- errors
 enum Error { UnknownThing(Tid), UnknownActor(ActorId), Permission { thing: Tid, needs: Role }, Pending(Tid), LeavesNoAdmin(Tid),
              NotUndoable, TooLarge, Invalid(String), Network(String), OutcomeUnknown, NoStore, InUse, Storage(String), Closed }
 ```
-**Plain values**: `Tid`, `ActorId` (`PUBLIC`), `Ak`, `Time`, `Role`, `Value`, `ValueMap`, `ValueSet`, `Float`, `Ref`, `Strong`, `Weak`, `Path`, `Step`, `p!`, `PurgeBy`, `Address`, `CommitId`, `Place`, `Type` with its records and cases, and `Codec`, which generated types implement. Each that has a text form has it by `Display` and `FromStr`.
+**Plain values**: `Tid`, `ActorId` (`PUBLIC`), `Ak`, `Time`, `Role`, `Value`, `ValueMap`, `ValueSet`, `Float`, `Ref`, `Strong`, `Weak`, `Path`, `Step`, `p!`, `PurgeBy`, `Address`, `CommitId`, `Place`, `Shape` with `Field` and `Case`, and `Codec`, which generated types implement. Each that has a text form has it by `Display` and `FromStr`.
 
 **Core's own aspects** (`osis::core`), read, watched and where allowed written as any (S2): `NAME`, `BODY`, `TAG`, `HOLDS`, `RETENTION`; `GRANTS` (who holds which role; absent where this node is not shown it; changed by `set_role` alone); and on the node root `SETTINGS`, `DIAL_ON`, `CLIENTS`, `NOTIFICATION`. What only tools touch (`created.0`, `caps^.0`, `dial.0`) is reached by its name through core's schema.
 
@@ -206,7 +207,6 @@ let w = db.watch(move |w| {
 - **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
 - **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
 - **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
-- `register_schema`, `aspect_key`, `DynamicAspectKey` and the key traits: `Schema` and `AnyKey`, with no state in the node.
 
 ## What can no longer be done
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
@@ -233,11 +233,6 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element). What the code says of it (by reading):
-   - A generated `Aspect<T>` is `Copy` and points at a static schema. One of a schema read at run time has to hold it, so it cannot be: a key kept in a variable is then cloned, a constant is not.
-   - **Registering does more than type keys.** The store keeps the newest schema registered or written by for each aspect (`keep_schema` in osis-engine), and a revert's writes (`schema_of`), a snapshot's sweep and the references of large values go by it. A write teaches it too. So with `register_schema` gone, a node that never wrote an aspect reverts it untyped: judge first whether that differs.
-   - A write through the client port is typed again at the node, by what is registered there (`Write::from_wire`).
-   - `DynamicAspectKey` takes both kinds of call and is refused at commit. Its callers are the CLI, kit's form and text session, and most tests of `osis`.
 6. **The node root's data**: clients, dial, settings, notifications. A lead for taking a client away by one act, not checked: its entry names the thing behind its actor, and `destroy` of that thing ends the actor everywhere (spec/actors.md §9), so a session that also asks whether the thing is there ends with it, and the entry left over means nothing. osis-undo reads `clients()` to tell a client's commits from the node's.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
 
@@ -252,11 +247,6 @@ The surface as it stands, by area. Each contract is its rustdoc. The rules it is
 - `close()` answers `Closed` once nothing of the node is left on any runtime, or `StillOpen` at once while other handles exist.
 - Without a `runtime` everything local works, and calls that wait for another node fail `Network`. `Config::dial` is a list of nodes to try: never a filter, never stored.
 - `node_root()` is the node root, a thing; `node_actor()` the node's actor; `author()` whom a handle writes as: the node's actor, or a client's own. There is no `me`: a person's is their account, which is a library's concept.
-
-## Keys
-- The API takes a typed key, never a bare name: a generated constant, or a `DynamicAspectKey` typed by a schema registered at run time. A write is checked against the writer's schema.
-- **Value and signal keys differ at compile time** (notes/listeners.md, Key types).
-- `osis::core` exports only what apps read and write by key. The rest is reached through calls.
 
 ## Reads
 - `db.at(tid, key).get()`, `.path(p).get()`, `.path(p).stream()`. Values are plain snapshots.

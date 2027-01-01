@@ -2,7 +2,7 @@
 //! mapping (named with a schema, else ids).
 
 use crate::text::{Kind, Ty, case, field as field_of, float_text, kind_of, quote};
-use osis::{NestedType, Tid, Value};
+use osis::{Type, Tid, Value};
 use osis_schema::osis_base::base64url;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,7 +88,7 @@ fn b64(b: &[u8]) -> J {
 pub fn value(v: &Value, ty: Ty<'_>) -> J {
     let kind = kind_of(ty);
     let elem = match &kind {
-        Kind::List(e) | Kind::Set(e) => Some(e.get()),
+        Kind::List(e) | Kind::Set(e) => Some(e.shape()),
         _ => None,
     };
     let elem = elem.as_ref();
@@ -110,7 +110,7 @@ pub fn value(v: &Value, ty: Ty<'_>) -> J {
             };
             let mut f = vec![("$case".to_string(), cs.map_or_else(|| J::int(*c), |c| J::str(c.name.clone())))];
             if let Some(p) = p {
-                f.push(("$payload".into(), value(p, cs.and_then(|c| c.value.as_ref()).map(NestedType::get).as_ref())));
+                f.push(("$payload".into(), value(p, cs.and_then(|c| c.value.as_ref()).map(Type::shape).as_ref())));
             }
             J::Obj(f)
         }
@@ -119,14 +119,14 @@ pub fn value(v: &Value, ty: Ty<'_>) -> J {
         Value::Map(m) => {
             let (st, kt, vt) = match &kind {
                 Kind::Struct(st) => (Some(st), None, None),
-                Kind::Map(k, v) => (None, Some(k.get()), Some(v.get())),
+                Kind::Map(k, v) => (None, Some(k.shape()), Some(v.shape())),
                 _ => (None, None, None),
             };
             let field = |k: &Value| match (st, k) {
                 (Some(st), Value::Int(i)) => u64::try_from(*i).ok().and_then(|id| field_of(st, id)),
                 _ => None,
             };
-            let vty = |k: &Value| if st.is_some() { field(k).map(|f| f.ty.get()) } else { vt.clone() };
+            let vty = |k: &Value| if st.is_some() { field(k).map(|f| f.ty.shape()) } else { vt.clone() };
             // A typed struct is an object by field name; a map is an object only when every key
             // is a string and none is a marker, so an object never reads as a marker form.
             let is_struct = st.is_some() && m.keys().all(|k| matches!(k, Value::Int(i) if *i >= 0));

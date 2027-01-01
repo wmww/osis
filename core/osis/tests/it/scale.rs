@@ -5,7 +5,7 @@
 
 use crate::common::Held as _;
 use crate::common::{cfg, clock};
-use osis::{DynamicAspectKey, MemStore, Osis, Store, Tid, p};
+use osis::{Aspect, MemStore, Osis, Store, Tid};
 use std::io::{Read, Seek, SeekFrom};
 
 const MIB: usize = 1 << 20;
@@ -35,12 +35,12 @@ fn write(db: &Osis, mib: usize) -> Tid {
     t
 }
 
-fn key() -> DynamicAspectKey {
-    DynamicAspectKey::untyped(osis::Ak::new("t:blob.0").unwrap())
+fn key() -> Aspect<osis::Value> {
+    crate::common::untyped("t:blob.0")
 }
 
 /// Reads the value whole through `s` in 64 KiB reads, checking every byte.
-fn read_all(s: &mut osis::ValueStream, from: usize) {
+fn read_all(s: &mut osis::Stream, from: usize) {
     let mut buf = vec![0u8; 64 * 1024];
     let mut at = from;
     loop {
@@ -57,18 +57,18 @@ fn read_all(s: &mut osis::ValueStream, from: usize) {
 // notes/test-scale.md, Scale: large values stream; spec/data-model.md §6, spec/wire.md §6: from
 // n to 10n MiB a whole read fetches each chunk once and holds at most one chunk (256 KiB
 // at most) and the tree path, whatever the size; a read of the last MiB after a seek fetches only
-// that range's chunks (flat). Counted on `ValueStream`.
+// that range's chunks (flat). Counted on `Stream`.
 #[test]
 fn large_value_read_work_is_linear() {
     let run = |mib: usize| {
         let c = clock();
         let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
         let t = write(&db, mib);
-        let mut s = db.at(t, key()).path(p![]).stream().unwrap().unwrap();
+        let mut s = db.at(t, key()).stream().unwrap().unwrap();
         assert_eq!(s.len(), (mib * MIB) as u64);
         read_all(&mut s, 0);
         let (whole, held) = osis::internals::stream_work(&s);
-        let mut s = db.at(t, key()).path(p![]).stream().unwrap().unwrap();
+        let mut s = db.at(t, key()).stream().unwrap().unwrap();
         let tail = (mib - 1) * MIB;
         s.seek(SeekFrom::Start(tail as u64)).unwrap();
         let before = osis::internals::stream_work(&s).0;
@@ -95,7 +95,7 @@ fn reset_peak() {
 }
 
 // notes/test-scale.md, Scale: multi-GB single values; no whole value is needed in memory to
-// read one. spec/data-model.md §6: a value read back as a `ValueStream` grows peak RSS within a
+// read one. spec/data-model.md §6: a value read back as a `Stream` grows peak RSS within a
 // fixed bound. The write holds the value whole (`set_stream` reads it in first,
 // issues/api-deferred.md), so only the read is measured.
 #[test]
@@ -111,7 +111,7 @@ fn multi_gb_value_streams() {
     o.app.internals.clock = Some(c.clone());
     let db = osis::internals::create(o).unwrap();
     let t = write(&db, mib);
-    let mut s = db.at(t, key()).path(p![]).stream().unwrap().unwrap();
+    let mut s = db.at(t, key()).stream().unwrap().unwrap();
     reset_peak();
     let base = peak_kib();
     read_all(&mut s, 0);

@@ -51,7 +51,7 @@ fn form_apply(d: &Data, t: Tid, act: &FormAct, text: &str) -> Result<()> {
         // writing the whole struct first would overwrite a concurrent write to a sibling
         FormAct::Field(row) => d.set_field(t, row, text),
         FormAct::RenameKey { ak, old } if text != old => {
-            let key = d.db.aspect_key(ak)?;
+            let key = d.registry.key(ak)?;
             let entry = d.db.at(t, key.clone()).path(Path::root().push(old.as_str())).get()?.unwrap_or(Labeled { label: String::new(), pref: false });
             d.commit(|w| {
                 w.at(t, key.clone()).path::<osis::Value>(Path::root().push(old.as_str())).remove()?;
@@ -62,7 +62,7 @@ fn form_apply(d: &Data, t: Tid, act: &FormAct, text: &str) -> Result<()> {
             })
         }
         FormAct::AddKey { ak } if !text.is_empty() => {
-            let key = d.db.aspect_key(ak)?;
+            let key = d.registry.key(ak)?;
             d.commit(|w| w.at(t, key).path(Path::root().push(text)).set(&Labeled { label: String::new(), pref: false }))
         }
         FormAct::RenameKey { .. } | FormAct::AddKey { .. } => Ok(()),

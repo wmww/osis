@@ -10,7 +10,8 @@ use crate::view::graph::{Costs, NodeReads};
 use crate::view::keyed::steps;
 use crate::view::{Block, Cx, QUERY, Section, Surface, TICK, Tree, ViewSpec, WindowState};
 use crate::views::ViewType;
-use osis::{Ak, DynamicAspectKey, Tid, Value};
+use osis::{Ak, Tid, Value};
+use ::osis::internals::untyped;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// An aspect no view reads, on purpose.
@@ -296,7 +297,7 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
     };
     // each thing's every aspect, read or not: the writes a view must hear or must not care about
     for (tid, ak) in movable(d, &tids) {
-        let Some(old) = d.db.at(tid, DynamicAspectKey::untyped(Ak::new(&ak).unwrap())).get().ok().flatten() else { continue };
+        let Some(old) = d.db.at(tid, untyped(&ak)).get().ok().flatten() else { continue };
         let Some(new) = mutated(&old) else { continue };
         if !try_put(d, tid, &ak, Some(new)) {
             continue;
@@ -361,8 +362,10 @@ fn put(d: &Data, t: Tid, ak: &str, v: Option<Value>) {
 
 /// `put`, for a write the store may refuse (not every aspect read can be written here).
 fn try_put(d: &Data, t: Tid, ak: &str, v: Option<Value>) -> bool {
-    let Ok(ak) = Ak::new(ak) else { return false };
-    let k = DynamicAspectKey::untyped(ak);
+    if Ak::new(ak).is_err() {
+        return false;
+    }
+    let k = untyped(ak);
     d.commit(|w| match &v {
         Some(v) => w.at(t, k).set(v),
         None => w.at(t, k).remove(),

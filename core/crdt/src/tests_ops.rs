@@ -538,7 +538,7 @@ fn commit_and_undo(view: &TyView, s: &Fragment, op: PathOp) -> (Fragment, Fragme
     let (d, range) = b.finish().unwrap();
     let s1 = joined(s, &d);
     let u = Undone { delta: &d, source: &node, range };
-    let ud = undo(&mut Writer::new(ts(6 << 16), node.clone(), 40), &u, &s1, s, view).unwrap().unwrap();
+    let ud = undo(&mut Writer::new(ts(6 << 16), node.clone(), 40), &u, &s1, s).unwrap().unwrap();
     let s2 = joined(&s1, &ud);
     (s1, ud, s2)
 }
@@ -653,7 +653,7 @@ fn undo_absent_keeps_seen_other_write() {
         let s1 = joined(&s, &d1);
         let s2 = joined(&s1, &build(&s1, Writer::new(ts(6 << 16), other.clone(), 1), &[op_b], &view).unwrap().0);
         let u = Undone { delta: &d1, source: &node, range };
-        let ud = undo(&mut Writer::new(ts(7 << 16), node.clone(), 40), &u, &s2, &s, &view).unwrap();
+        let ud = undo(&mut Writer::new(ts(7 << 16), node.clone(), 40), &u, &s2, &s).unwrap();
         assert!(!ud.as_ref().is_some_and(Fragment::has_position_reset), "{name}: {ud:?}");
         let s3 = joined(&s2, &ud.unwrap_or_default());
         assert_ne!(s3.read(), s.read(), "{name}: the other's write stays");
@@ -790,7 +790,7 @@ fn a_removal_takes_what_its_writer_held() {
             assert_eq!(order.into_iter().fold(Fragment::default(), |st, d| joined(&st, d)).read(), just_t, "an add not held shows");
         }
         let st = joined(&held, &rm);
-        let u = undo(&mut writer(9, 9), &Undone { delta: &rm, source: &node(3), range: CounterRange { lo: 1, hi: 2 } }, &st, &held, &view).unwrap().unwrap();
+        let u = undo(&mut writer(9, 9), &Undone { delta: &rm, source: &node(3), range: CounterRange { lo: 1, hi: 2 } }, &st, &held).unwrap().unwrap();
         assert_eq!(joined(&st, &u).read(), just_t, "undone");
     }
 }

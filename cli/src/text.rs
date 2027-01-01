@@ -2,36 +2,36 @@
 //! printed form per value; the parser reads back everything the printer writes, numbered or
 //! named (a schema type guides both).
 
-use osis::{NestedType, RecordField, Step, Tid, TypeCase, Value, ValueType};
+use osis::{Type, Field, Step, Tid, Case, Value, Shape};
 use osis_schema::osis_base::{CanonicalBytes, Unknown, base64url, hex};
 
 /// A type, or nothing (numbered forms).
-pub type Ty<'a> = Option<&'a ValueType>;
+pub type Ty<'a> = Option<&'a Shape>;
 
 /// What a type means for the text form.
 pub(crate) enum Kind {
     Timestamp,
     Duration,
-    Struct(Vec<RecordField>),
-    Enum(Vec<TypeCase>),
-    List(NestedType),
-    Set(NestedType),
-    Map(NestedType, NestedType),
+    Struct(Vec<Field>),
+    Enum(Vec<Case>),
+    List(Type),
+    Set(Type),
+    Map(Type, Type),
     /// Scalars, text, `any`: printed and read as untyped values.
     Plain,
 }
 
-fn kind(t: &ValueType) -> Kind {
+fn kind(t: &Shape) -> Kind {
     match t {
-        ValueType::Time => Kind::Timestamp,
-        ValueType::Duration => Kind::Duration,
-        ValueType::Optional(p) => Kind::Enum(vec![TypeCase { id: 0, name: "none".into(), value: None }, TypeCase { id: 1, name: "some".into(), value: Some(p.clone()) }]),
-        ValueType::Counter(t) | ValueType::Max(t) | ValueType::Min(t) => kind(&t.get()),
-        ValueType::Record(f) => Kind::Struct(f.clone()),
-        ValueType::Cases(c) => Kind::Enum(c.clone()),
-        ValueType::List(t) => Kind::List(t.clone()),
-        ValueType::Set(t) => Kind::Set(t.clone()),
-        ValueType::Map(k, v) => Kind::Map(k.clone(), v.clone()),
+        Shape::Time => Kind::Timestamp,
+        Shape::Duration => Kind::Duration,
+        Shape::Optional(p) => Kind::Enum(vec![Case { id: 0, name: "none".into(), value: None }, Case { id: 1, name: "some".into(), value: Some(p.clone()) }]),
+        Shape::Counter(t) | Shape::Max(t) | Shape::Min(t) => kind(&t.shape()),
+        Shape::Record(f) => Kind::Struct(f.clone()),
+        Shape::Cases(c) => Kind::Enum(c.clone()),
+        Shape::List(t) => Kind::List(t.clone()),
+        Shape::Set(t) => Kind::Set(t.clone()),
+        Shape::Map(k, v) => Kind::Map(k.clone(), v.clone()),
         _ => Kind::Plain,
     }
 }
@@ -41,12 +41,12 @@ pub(crate) fn kind_of(ty: Ty<'_>) -> Kind {
 }
 
 /// The field of `id`.
-pub(crate) fn field(st: &[RecordField], id: u64) -> Option<&RecordField> {
+pub(crate) fn field(st: &[Field], id: u64) -> Option<&Field> {
     st.iter().find(|f| f.id == id)
 }
 
 /// The case of `id`.
-pub(crate) fn case(e: &[TypeCase], id: u64) -> Option<&TypeCase> {
+pub(crate) fn case(e: &[Case], id: u64) -> Option<&Case> {
     e.iter().find(|c| c.id == id)
 }
 
@@ -83,22 +83,22 @@ fn pv(o: &mut String, v: &Value, ty: Ty<'_>) {
             o.push_str(&cs.map_or_else(|| c.to_string(), |c| c.name.clone()));
             if let Some(p) = p {
                 o.push('(');
-                pv(o, p, cs.and_then(|c| c.value.as_ref()).map(NestedType::get).as_ref());
+                pv(o, p, cs.and_then(|c| c.value.as_ref()).map(Type::shape).as_ref());
                 o.push(')');
             }
         }
         Value::List(l) => {
-            let t = if let Kind::List(t) = kind { Some(t.get()) } else { None };
+            let t = if let Kind::List(t) = kind { Some(t.shape()) } else { None };
             seq(o, "[", "]", l.iter(), |o, x| pv(o, x, t.as_ref()))
         }
         Value::Set(s) => {
-            let t = if let Kind::Set(t) = kind { Some(t.get()) } else { None };
+            let t = if let Kind::Set(t) = kind { Some(t.shape()) } else { None };
             seq(o, "#{", "}", s.iter(), |o, x| pv(o, x, t.as_ref()))
         }
         Value::Map(m) => {
             let (st, kt, vt) = match kind {
                 Kind::Struct(st) if m.keys().all(|k| matches!(k, Value::Int(i) if *i >= 0)) => (st, None, None),
-                Kind::Map(k, v) => (Vec::new(), Some(k.get()), Some(v.get())),
+                Kind::Map(k, v) => (Vec::new(), Some(k.shape()), Some(v.shape())),
                 _ => (Vec::new(), None, None),
             };
             seq(o, "{", "}", m.iter(), |o, (k, v)| {
@@ -111,7 +111,7 @@ fn pv(o: &mut String, v: &Value, ty: Ty<'_>) {
                     None => pv(o, k, kt.as_ref()),
                 }
                 o.push_str(": ");
-                pv(o, v, f.map(|f| f.ty.get()).as_ref().or(vt.as_ref()));
+                pv(o, v, f.map(|f| f.ty.shape()).as_ref().or(vt.as_ref()));
             })
         }
         // The API materializes links or fails TooLarge; never printed.
@@ -332,12 +332,12 @@ pub enum PStep {
 pub fn parse_path(s: &str, ty: Ty<'_>, aliases: Aliases<'_>) -> Result<Vec<PStep>, String> {
     let mut p = Parser { s, pos: 0, aliases, depth: 0 };
     let mut out = Vec::new();
-    let mut cur: Option<ValueType> = ty.cloned();
+    let mut cur: Option<Shape> = ty.cloned();
     loop {
         p.ws();
         let Some(c) = p.peek() else { break };
         let k = kind_of(cur.as_ref());
-        let (step, next): (PStep, Option<NestedType>) = match c {
+        let (step, next): (PStep, Option<Type>) = match c {
             '.' => {
                 p.pos += 1;
                 let w = p.word();
@@ -362,7 +362,7 @@ pub fn parse_path(s: &str, ty: Ty<'_>, aliases: Aliases<'_>) -> Result<Vec<PStep
                         (PStep::Step(Step::Index(i)), Some(t.clone()))
                     }
                     Kind::Map(kt, vt) => {
-                        let v = p.value(Some(&kt.get()))?;
+                        let v = p.value(Some(&kt.shape()))?;
                         (PStep::Step(Step::Key(v)), Some(vt.clone()))
                     }
                     _ => match p.value(None)? {
@@ -379,22 +379,22 @@ pub fn parse_path(s: &str, ty: Ty<'_>, aliases: Aliases<'_>) -> Result<Vec<PStep
                     Kind::Set(t) => Some(t.clone()),
                     _ => None,
                 };
-                let v = p.value(et.as_ref().map(NestedType::get).as_ref())?;
+                let v = p.value(et.as_ref().map(Type::shape).as_ref())?;
                 p.expect('}')?;
                 (PStep::Step(Step::Elem(v)), et)
             }
             _ => return Err(p.err("expected a path step (.field, #case, [index or key], {element})")),
         };
         out.push(step);
-        cur = next.map(|t| t.get());
+        cur = next.map(|t| t.shape());
     }
     Ok(out)
 }
 
 /// The element type of a list or set (for op arguments).
-pub fn element_type(t: &ValueType) -> Option<ValueType> {
+pub fn element_type(t: &Shape) -> Option<Shape> {
     match kind(t) {
-        Kind::List(e) | Kind::Set(e) => Some(e.get()),
+        Kind::List(e) | Kind::Set(e) => Some(e.shape()),
         _ => None,
     }
 }
@@ -467,8 +467,8 @@ impl<'a> Parser<'a> {
     /// A bare tid or alias: a reference of the kind the type fixes; else the writer names it.
     fn bare_ref(&self, ty: Ty<'_>, t: Tid) -> Result<Value, String> {
         match ty {
-            Some(ValueType::Strong) => Ok(Value::Strong(t)),
-            Some(ValueType::Weak) => Ok(Value::Weak(t)),
+            Some(Shape::Strong) => Ok(Value::Strong(t)),
+            Some(Shape::Weak) => Ok(Value::Weak(t)),
             _ => Err(self.err("say which reference: strong(…) or weak(…)")),
         }
     }
@@ -542,7 +542,7 @@ impl<'a> Parser<'a> {
             '[' => {
                 self.pos += 1;
                 let et = match &k {
-                    Kind::List(t) => Some(t.get()),
+                    Kind::List(t) => Some(t.shape()),
                     _ => None,
                 };
                 let items = self.items(']', |p| p.value(et.as_ref()))?;
@@ -556,13 +556,13 @@ impl<'a> Parser<'a> {
                             p.ws();
                             let (id, ft) = p.field_key(st)?;
                             p.expect(':')?;
-                            let v = p.value(ft.as_ref().map(NestedType::get).as_ref())?;
+                            let v = p.value(ft.as_ref().map(Type::shape).as_ref())?;
                             Ok((Value::Int(i64::try_from(id).map_err(|_| p.err("field id out of range"))?), v))
                         })?;
                         self.unique(m)
                     }
                     k => {
-                        let (kt, vt) = if let Kind::Map(kt, vt) = k { (Some(kt.get()), Some(vt.get())) } else { (None, None) };
+                        let (kt, vt) = if let Kind::Map(kt, vt) = k { (Some(kt.shape()), Some(vt.shape())) } else { (None, None) };
                         let m = self.items('}', |p| {
                             let kk = p.value(kt.as_ref())?;
                             p.expect(':')?;
@@ -577,7 +577,7 @@ impl<'a> Parser<'a> {
                 if self.peek() == Some('{') {
                     self.pos += 1;
                     let et = match &k {
-                        Kind::Set(t) => Some(t.get()),
+                        Kind::Set(t) => Some(t.shape()),
                         _ => None,
                     };
                     let items = self.items('}', |p| p.value(et.as_ref()))?;
@@ -592,7 +592,7 @@ impl<'a> Parser<'a> {
                 let (id, pt) = self.case_named(if let Kind::Enum(e) = &k { e } else { &[] }, w)?;
                 let payload = if self.peek() == Some('(') {
                     self.pos += 1;
-                    let v = self.value(pt.as_ref().map(NestedType::get).as_ref())?;
+                    let v = self.value(pt.as_ref().map(Type::shape).as_ref())?;
                     self.expect(')')?;
                     Some(Box::new(v))
                 } else {
@@ -641,7 +641,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A struct key: field name (bare or quoted) or id.
-    fn field_key(&mut self, st: &[RecordField]) -> Result<(u64, Option<NestedType>), String> {
+    fn field_key(&mut self, st: &[Field]) -> Result<(u64, Option<Type>), String> {
         let name = if self.peek() == Some('"') {
             self.string()?
         } else {
@@ -651,7 +651,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A field of `st` by id or name: its id and type (an id `st` lacks: untyped).
-    fn field_named(&self, st: &[RecordField], w: &str) -> Result<(u64, Option<NestedType>), String> {
+    fn field_named(&self, st: &[Field], w: &str) -> Result<(u64, Option<Type>), String> {
         if let Ok(id) = w.parse::<u64>() {
             return Ok((id, field(st, id).map(|f| f.ty.clone())));
         }
@@ -659,7 +659,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A case of `en` by id or name: its id and payload type (an id `en` lacks: untyped).
-    fn case_named(&self, en: &[TypeCase], w: &str) -> Result<(u64, Option<NestedType>), String> {
+    fn case_named(&self, en: &[Case], w: &str) -> Result<(u64, Option<Type>), String> {
         if let Ok(id) = w.parse::<u64>() {
             return Ok((id, case(en, id).and_then(|c| c.value.clone())));
         }

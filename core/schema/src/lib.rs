@@ -29,7 +29,7 @@ pub use codec::Codec;
 pub use codegen::{Generated, generate, generate_file};
 pub use error::{Error, ParseError};
 pub use form::{META_SRC, meta_schema};
-pub use keys::{Aspect, AspectKey, RawKey, Signal, SignalKey, ValueKey};
+pub use keys::{Aspect, Key, RawKey, SchemaRef, Signal};
 pub use parse::parse;
 pub use path::{CaseId, FieldId, Path, PathError, PathErrorKind, Step};
 pub use schema::{AspectDef, AspectDefaults, FOREVER, History, Invalid, PurgeBy, Schema, TypeDef};

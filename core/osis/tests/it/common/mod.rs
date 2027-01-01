@@ -3,7 +3,7 @@
 use osis::internals::Internals as _;
 use osis::internals::WriteDb as _;
 use osis::internals::schema::core_types as ct;
-use osis::{ActorId, Ak, LinkInfo, SignalKey, ValueKey, MemStore, Osis, Reads, Result, Store, Tid, Time, Watch, Write};
+use osis::{ActorId, Ak, Aspect, Codec, LinkInfo, MemStore, Osis, Reads, Result, Signal, Store, Tid, Time, Value, Watch, Write};
 use osis::internals::{ManualClock};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -40,13 +40,44 @@ pub fn ak(s: &str) -> Ak {
 }
 
 /// The scope of one aspect.
-pub fn one(t: Tid, k: &osis::DynamicAspectKey) -> osis::Scope {
-    osis::Scope::Aspects(vec![(t, k.name())])
+pub fn one<K: osis::Key>(t: Tid, k: &K) -> osis::Scope {
+    osis::Scope::Aspects(vec![(t, ak(k.ak()))])
 }
 
-/// The untyped key of aspect `k`.
-pub fn untyped(k: &str) -> osis::DynamicAspectKey {
-    osis::DynamicAspectKey::untyped(ak(k))
+/// The untyped key of value aspect `k`.
+pub fn untyped(k: &str) -> osis::Aspect<Value> {
+    of(&ak(k))
+}
+
+/// The same of an `Ak`.
+pub fn of(k: &Ak) -> osis::Aspect<Value> {
+    match osis::AnyKey::untyped(k) {
+        osis::AnyKey::Aspect(k) => k,
+        osis::AnyKey::Signal(k) => panic!("{k:?}"),
+    }
+}
+
+/// The untyped key of signal `k`.
+pub fn signal(k: &str) -> osis::Signal<Value> {
+    osis::internals::untyped_signal(k)
+}
+
+/// The key of value aspect `k` by schema `src`, its revision left out.
+pub fn typed(src: &str, k: &str) -> osis::Aspect<Value> {
+    let s = osis::Schema::parse("t.osis", &format!("revision 1;\n{src}")).unwrap();
+    match s.key(&ak(k)) {
+        Some(osis::AnyKey::Aspect(k)) => k,
+        k => panic!("{k:?}"),
+    }
+}
+
+/// The key of signal `k` by schema `src`, its revision left out.
+pub fn typed_signal(src: &str, k: &str) -> osis::Signal<Value> {
+    let s = osis::Schema::parse("t.osis", &format!("revision 1;\n{src}")).unwrap();
+    match s.key(&ak(k)) {
+        Some(osis::AnyKey::Signal(k)) => k,
+        k => panic!("{k:?}"),
+    }
 }
 
 pub fn s(x: &str) -> osis::Value {
@@ -71,12 +102,6 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-/// Registers on `db` a schema typing each of `aks` `any` (`kept` then names their keys).
-pub fn typed_any(db: &Osis, aks: &[&str]) {
-    let src: String = aks.iter().map(|a| format!("aspect {a}: any;\n")).collect();
-    db.register_schema("kept.osis", &format!("revision 1;\n{src}")).unwrap();
 }
 
 /// Kept a day after replaced: what an undo writing back a replaced value needs (spec/history.md
@@ -131,12 +156,11 @@ pub fn revert(db: &Osis, c: osis::CommitId) -> Result<osis::CommitId> {
 
 /// `c`'s part on `k` of `t`, untyped; panics when it has none listed.
 pub fn part(c: &osis::Commit, t: Tid, k: &Ak) -> osis::Part<osis::Value> {
-    c.at(t, osis::DynamicAspectKey::untyped(k.clone())).unwrap_or_else(|| panic!("no part on {} in {c:?}", k.as_str()))
-}
-
-/// The key of `k` as `db` types it (`typed_any`).
-pub fn kept(db: &osis::Reads, k: &Ak) -> osis::DynamicAspectKey {
-    db.aspect_key(k.as_str()).unwrap()
+    let p = match osis::AnyKey::untyped(k) {
+        osis::AnyKey::Aspect(k) => c.at(t, k),
+        osis::AnyKey::Signal(k) => c.at(t, k),
+    };
+    p.unwrap_or_else(|| panic!("no part on {} in {c:?}", k.as_str()))
 }
 
 /// Shorthands for tests whose point is what a write does, not how it is spelled.
@@ -144,9 +168,9 @@ pub trait TestWrites {
     /// `write()`, `f`, `commit()`: for a commit whose outcome the test inspects as one `Result`.
     fn commit_with<R>(&self, f: impl FnOnce(&mut Write<'_>) -> Result<R>) -> Result<R>;
     /// A commit of one `at(t, key).set(v)`.
-    fn commit_set<K: ValueKey>(&self, t: Tid, key: K, v: &K::T) -> Result<()>;
+    fn commit_set<T: Codec>(&self, t: Tid, key: Aspect<T>, v: &T) -> Result<()>;
     /// A commit of one `at(t, key).fire(v)`.
-    fn commit_fire<K: SignalKey>(&self, t: Tid, key: K, v: &K::T) -> Result<()>;
+    fn commit_fire<T: Codec>(&self, t: Tid, key: Signal<T>, v: &T) -> Result<()>;
     /// `retention^.0`'s `retain`, its other rules as they are.
     fn set_retain_copies_default(&self, t: Tid, retain: bool) -> Result<()>;
     /// The links to `t`.
@@ -160,10 +184,10 @@ impl TestWrites for Osis {
         w.commit()?;
         Ok(r)
     }
-    fn commit_set<K: ValueKey>(&self, t: Tid, key: K, v: &K::T) -> Result<()> {
+    fn commit_set<T: Codec>(&self, t: Tid, key: Aspect<T>, v: &T) -> Result<()> {
         self.commit_with(|w| w.at(t, key).set(v))
     }
-    fn commit_fire<K: SignalKey>(&self, t: Tid, key: K, v: &K::T) -> Result<()> {
+    fn commit_fire<T: Codec>(&self, t: Tid, key: Signal<T>, v: &T) -> Result<()> {
         self.commit_with(|w| w.at(t, key).fire(v))
     }
     fn set_retain_copies_default(&self, t: Tid, retain: bool) -> Result<()> {

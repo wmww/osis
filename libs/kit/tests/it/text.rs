@@ -1,6 +1,6 @@
 //! Text sessions (`osis_kit::text_session`) follow their field, whoever writes it, and a keystroke never waits for a save.
 
-use osis::{DynamicAspectKey, MemStore, Osis, Scope, Start, Store, Tid, Value};
+use osis::{MemStore, Osis, Scope, Start, Store, Tid, Value};
 use osis_kit::text_session::{SaveHook, TextSession, Told};
 use osis_undo::Undo;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -11,23 +11,27 @@ const SCHEMA: &str = "revision 1;\naspect n:body.0: text;\naspect n:title.0: str
 /// Long past any test: nothing commits by itself.
 const NEVER: Duration = Duration::from_secs(3600);
 
-fn setup() -> (Osis, Tid, DynamicAspectKey) {
+fn setup() -> (Osis, Tid, osis::Aspect<Value>) {
     setup_with(SCHEMA)
 }
 
 /// A node with a thing that keeps the history of what is written on it a day: its commits stay commits of their own (no
 /// snapshot stands for them, spec/sync-compaction.md §1 trigger), and undo has what it needs.
-fn setup_with(schema: &str) -> (Osis, Tid, DynamicAspectKey) {
+fn setup_with(schema: &str) -> (Osis, Tid, osis::Aspect<Value>) {
     let db = Osis::create(Store::Memory(MemStore::new()), Default::default()).unwrap();
-    db.register_schema("t.osis", schema).unwrap();
+    let schema = osis::Schema::parse("t.osis", schema).unwrap();
+    let key = |k: &str| match schema.key(&osis::Ak::new(k).unwrap()) {
+        Some(osis::AnyKey::Aspect(k)) => k,
+        k => panic!("{k:?}"),
+    };
     let mut w = db.write();
     let t = w.create(db.author(), None).unwrap();
     w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     let day = osis::core::RetentionEntry { history: Some(osis::History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
     w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(day), ..Default::default() }).unwrap();
-    w.at(t, db.aspect_key("n:title.0").unwrap()).set(&Value::Str("t".into())).unwrap();
+    w.at(t, key("n:title.0")).set(&Value::Str("t".into())).unwrap();
     w.commit().unwrap();
-    let k = db.aspect_key("n:body.0").unwrap();
+    let k = key("n:body.0");
     (db, t, k)
 }
 
@@ -35,7 +39,7 @@ fn recv<T>(rx: &Receiver<T>) -> T {
     rx.recv_timeout(Duration::from_secs(20)).expect("nothing came")
 }
 
-fn write(db: &Osis, t: Tid, k: &DynamicAspectKey, v: Option<&str>) {
+fn write(db: &Osis, t: Tid, k: &osis::Aspect<Value>, v: Option<&str>) {
     let mut w = db.write();
     match v {
         Some(v) => w.at(t, k.clone()).set(&Value::Str(v.into())).unwrap(),
@@ -61,7 +65,7 @@ fn stopped() -> (SaveHook, Receiver<()>, Sender<()>) {
 }
 
 /// A session on the field, and the texts it merged.
-fn open_at(db: &Osis, t: Tid, k: &DynamicAspectKey, pause: Duration, hook: Option<SaveHook>) -> (TextSession, Receiver<String>) {
+fn open_at(db: &Osis, t: Tid, k: &osis::Aspect<Value>, pause: Duration, hook: Option<SaveHook>) -> (TextSession, Receiver<String>) {
     let (tx, rx) = channel();
     let tell = move |t: Told<'_>| drop(tx.send(match t {
         Told::Merged(text, _) => text.to_string(),
@@ -70,11 +74,11 @@ fn open_at(db: &Osis, t: Tid, k: &DynamicAspectKey, pause: Duration, hook: Optio
     (TextSession::open_with(db, &Undo::default(), t, k.clone(), osis::p![], tell, pause, hook).unwrap(), rx)
 }
 
-fn open(db: &Osis, t: Tid, k: &DynamicAspectKey) -> (TextSession, Receiver<String>) {
+fn open(db: &Osis, t: Tid, k: &osis::Aspect<Value>) -> (TextSession, Receiver<String>) {
     open_at(db, t, k, NEVER, None)
 }
 
-fn field(db: &Osis, t: Tid, k: &DynamicAspectKey) -> Option<String> {
+fn field(db: &Osis, t: Tid, k: &osis::Aspect<Value>) -> Option<String> {
     match db.at(t, k.clone()).get().unwrap() {
         Some(Value::Str(s)) => Some(s),
         None => None,
@@ -83,7 +87,7 @@ fn field(db: &Osis, t: Tid, k: &DynamicAspectKey) -> Option<String> {
 }
 
 /// How many commits wrote the field.
-fn commits(db: &Osis, t: Tid, k: &DynamicAspectKey) -> usize {
+fn commits(db: &Osis, t: Tid, k: &osis::Aspect<Value>) -> usize {
     db.history(&Scope::Aspects(vec![(t, k.name())]), Start::Newest, usize::MAX).unwrap().items.len()
 }
 

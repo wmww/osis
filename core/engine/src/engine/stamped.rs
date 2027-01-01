@@ -4,7 +4,7 @@
 //! scratch, events, sessions); a verdict takes a `State` (through `engine::judge::Judge`), so a
 //! read of a writer's field does not compile.
 
-use super::{Indexes, held, maps::JMap};
+use super::{Indexes, held};
 use osis_base::{ActorId, Tid};
 use crate::identity::Identity;
 use osis_base::memo;
@@ -20,11 +20,6 @@ pub struct State {
     /// for the node, so a reader opening a paged state reads it as the writer laid it out.
     pub key_salt: [u8; 32],
     pub(crate) perm: held::Perms,
-    /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
-    /// typed views for undo and large-value write-back, also after a restart (snapshots need
-    /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
-    /// record.
-    pub schemas: JMap<String, Arc<osis_schema::Schema>>,
     /// The step's time (`memo::Clock`, wall ms): the wall clock as each step began (a
     /// transaction, node-sync's step), the one time every rule reads (`Core::now`); a memo reads
     /// it whole or up to the next time that moves its answer (`until`).
@@ -60,13 +55,12 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, perm, schemas, time, keys, link_actors, retained, kept_on, followed, reach, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, perm, time, keys, link_actors, retained, kept_on, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
             key_salt: *key_salt,
             perm: perm.clone(),
-            schemas: schemas.clone(),
             time: time.share(),
             keys: keys.share(),
             link_actors: link_actors.clone(),

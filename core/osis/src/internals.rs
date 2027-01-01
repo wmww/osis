@@ -7,7 +7,6 @@ use osis_engine::Engine;
 pub use crate::commits::COMMIT_PAGE;
 pub use osis_sync::types::FOLLOW_LINK_MS;
 pub use osis_sync::driver::dials::REDIAL_MS;
-pub use crate::value_type::of_schema;
 pub use osis_base::{Clock, CommitId as RawCommitId, CreationRecord, ManualClock, Ts};
 pub use osis_base::costs;
 pub use osis_engine as engine;
@@ -95,7 +94,6 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         readings: Default::default(),
         tick: Mutex::new(None),
         clock,
-        schemas: Mutex::new(crate::watch::lock(&inner.schemas).clone()),
         timers: false,
         net: crate::net::Net::Manual { net: net.clone(), index: *index },
         store_dir: None,
@@ -122,7 +120,7 @@ pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
     if db.engine(|e| e.syncs_keys(&who)) {
         return Ok(());
     }
-    let (root, key) = (db.node_root(), db.aspect_key("t:met.0")?);
+    let (root, key) = (db.node_root(), untyped("t:met.0"));
     let met = match db.at(root, key.clone()).get()? {
         Some(osis_base::Value::Weak(t)) => t,
         _ => {
@@ -135,6 +133,16 @@ pub fn meet(db: &Osis, from: &Osis, who: crate::ActorId) -> crate::Result<()> {
         }
     };
     introduced(from, who, db, || db.set_role(met, who, Some(crate::Grant { role: crate::Role::Sync, may_grant: false, history: true }), Default::default()))?
+}
+
+/// The key of value aspect `ak`, by no schema.
+pub fn untyped(ak: &str) -> crate::Aspect<crate::Value> {
+    crate::Aspect::read(crate::Ak::new(ak).unwrap_or(crate::Ak::MIN), None)
+}
+
+/// The key of signal `ak`, by no schema.
+pub fn untyped_signal(ak: &str) -> crate::Signal<crate::Value> {
+    crate::Signal::read(crate::Ak::new(ak).unwrap_or(crate::Ak::MIN), None)
 }
 
 /// Every commit and record `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
@@ -223,7 +231,7 @@ impl Exact for crate::Place {
 }
 
 /// A stream's chunks fetched so far, and the most bytes of chunk and tree path it held at once.
-pub fn stream_work(s: &crate::ValueStream) -> (u64, usize) {
+pub fn stream_work(s: &crate::Stream) -> (u64, usize) {
     s.work()
 }
 
@@ -400,6 +408,30 @@ pub mod checks {
         w.commit()?;
         Ok((db, t))
     }
+}
+
+/// What the crate's documentation calls its reader's own schema.
+pub mod note {
+    use crate::{Aspect, Signal, Weak};
+    use std::collections::BTreeMap;
+    static S: crate::generated::StaticSchema = crate::generated::StaticSchema::new("note.osis", "revision 1;
+aspect note:title.0: string;
+aspect note:text.0: text;
+aspect note:labels.0: map<string, string>;
+aspect note:about.0: weak;
+aspect note:photo.0: blob;
+ephemeral aspect note:typing+.0: bool;
+signal note:said~0: string;
+ephemeral signal note:ring+~0: string;
+");
+    pub const TITLE: Aspect<String> = Aspect::new("note:title.0", &S);
+    pub const TEXT: Aspect<String> = Aspect::new("note:text.0", &S);
+    pub const LABELS: Aspect<BTreeMap<String, String>> = Aspect::new("note:labels.0", &S);
+    pub const ABOUT: Aspect<Weak> = Aspect::new("note:about.0", &S);
+    pub const PHOTO: Aspect<Vec<u8>> = Aspect::new("note:photo.0", &S);
+    pub const TYPING: Aspect<bool> = Aspect::new("note:typing+.0", &S);
+    pub const SAID: Signal<String> = Signal::new("note:said~0", &S);
+    pub const RING: Signal<String> = Signal::new("note:ring+~0", &S);
 }
 
 /// The client socket's directory and path rules (`socket_url`).

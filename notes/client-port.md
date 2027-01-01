@@ -21,7 +21,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Never through a socket**, since they need this process to be the node: `listen`, a value's stream, opening or making a store, pairing.
 
 ## 2. Wire
-- **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending.
+- **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending. What of its schema the write's aspects need goes with it, as the node writes by it (a counter is no number, a text no string), and keeps none.
 - **Reply allowance**: the client says how large a reply it takes, and a larger value is `TooLarge`.
 - **Subscriptions as pushes**: where a push does not fit, the subscription lapses, the client subscribes again and asks for each row by itself. The node keeps a digest of each answer told, never the answer.
 - **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.

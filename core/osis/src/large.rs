@@ -6,14 +6,13 @@
 
 use crate::error::{Error, Result};
 use crate::handle::Reads;
-use crate::read::{PathRef, ak_of};
+use crate::read::{At, ak_of};
 use osis_base::{Link, Tid, Value};
-use osis_schema::{AspectKey, ValueKey};
-use osis_schema::Path;
+use osis_schema::Codec;
 use std::io::{Read, Seek, SeekFrom};
 
 /// The payload of a string or blob position, read lazily.
-pub struct ValueStream {
+pub struct Stream {
     db: Reads,
     tid: Tid,
     src: Src,
@@ -33,9 +32,9 @@ enum Src {
     Tree { reader: Box<osis_blob::TreeReader>, buf: Vec<u8>, start: u64, at: usize, head: u64 },
 }
 
-impl std::fmt::Debug for ValueStream {
+impl std::fmt::Debug for Stream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ValueStream({} of {} bytes)", self.pos, self.len)
+        write!(f, "Stream({} of {} bytes)", self.pos, self.len)
     }
 }
 
@@ -47,11 +46,11 @@ fn tree_reader(link: Link) -> osis_blob::TreeReader {
     osis_blob::TreeReader::new(link, osis_blob::LargeParams::FORMAT.chunk.min)
 }
 
-impl ValueStream {
-    fn open(db: &Reads, tid: Tid, v: Value) -> Result<ValueStream> {
+impl Stream {
+    fn open(db: &Reads, tid: Tid, v: Value) -> Result<Stream> {
         match v {
-            Value::Str(s) => Ok(ValueStream { db: db.outside(), tid, len: s.len() as u64, held: s.len(), src: Src::Inline(s.into_bytes()), pos: 0, chunks: 0 }),
-            Value::Bytes(b) => Ok(ValueStream { db: db.outside(), tid, len: b.len() as u64, held: b.len(), src: Src::Inline(b), pos: 0, chunks: 0 }),
+            Value::Str(s) => Ok(Stream { db: db.outside(), tid, len: s.len() as u64, held: s.len(), src: Src::Inline(s.into_bytes()), pos: 0, chunks: 0 }),
+            Value::Bytes(b) => Ok(Stream { db: db.outside(), tid, len: b.len() as u64, held: b.len(), src: Src::Inline(b), pos: 0, chunks: 0 }),
             Value::Link(link) => {
                 let mut reader = Box::new(tree_reader(*link));
                 let (mut first, mut chunks) = (Vec::new(), 0);
@@ -67,7 +66,7 @@ impl ValueStream {
                 };
                 let held = first.len() + reader.path_links() * std::mem::size_of::<Link>();
                 let src = Src::Tree { reader, buf: first, start: 0, at: head, head: head as u64 };
-                Ok(ValueStream { db: db.outside(), tid, len, src, pos: 0, chunks, held })
+                Ok(Stream { db: db.outside(), tid, len, src, pos: 0, chunks, held })
             }
             _ => Err(not_string()),
         }
@@ -131,13 +130,13 @@ fn io(e: Error) -> std::io::Error {
     std::io::Error::other(e)
 }
 
-impl Read for ValueStream {
+impl Read for Stream {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         self.read_some(out).map_err(io)
     }
 }
 
-impl Seek for ValueStream {
+impl Seek for Stream {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         let target = match to {
             SeekFrom::Start(n) => Some(n),
@@ -163,32 +162,23 @@ impl Seek for ValueStream {
     }
 }
 
-impl Reads {
-    /// The stored value at `path` of an aspect, links unmaterialized.
-    fn raw_at<K: AspectKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<(Tid, Value)>> {
-        let ak = ak_of(key)?;
-        self.read_local(|r| Ok(r.raw_at(tid, &ak, path)?.map(|x| (tid, x))))
-    }
-}
-
-impl<K: ValueKey> PathRef<'_, '_, K> {
+impl<T: Codec> At<'_, T> {
     /// The string or blob here as a stream (`Read + Seek`), of any size. `None` when absent.
-    pub fn stream(&self) -> Result<Option<ValueStream>> {
-        let (db, tid, key, path) = self.read_parts();
+    pub fn stream(&self) -> Result<Option<Stream>> {
+        let (db, tid, ak, at) = (self.db, self.tid, ak_of(&self.key)?, self.path.clone());
         db.local("stream")?;
         if db.reading.is_some() {
             // the link, not the bytes: a change of the value is a new link, and one whose bytes are to come reads otherwise
             // once they are here
-            let (ak, at) = (ak_of(key)?, path.clone());
-            let name = format!("raw {}", crate::read::value_key(tid, &ak, path));
+            let (name, ak, at) = (format!("raw {}", crate::read::value_key(tid, &ak, &at)), ak.clone(), at.clone());
             db.read_answer(|| name, crate::watch::digest, move |r| {
                 let v = r.raw_at(tid, &ak, &at)?;
                 let here = if let Some(Value::Link(l)) = &v { r.v.holds_blob(&l.blob)? } else { true };
                 Ok((v, here))
             })?;
         }
-        match db.raw_at(tid, key, path)? {
-            Some((tid, v)) => Ok(Some(ValueStream::open(db, tid, v)?)),
+        match db.read_local(|r| r.raw_at(tid, &ak, &at))? {
+            Some(v) => Ok(Some(Stream::open(db, tid, v)?)),
             None => Ok(None),
         }
     }

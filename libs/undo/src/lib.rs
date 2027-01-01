@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use osis::core::{GRANTS, RETENTION};
-use osis::{ActorId, Ak, AspectKey, Commit, CommitId, Error, Osis, Place, Reads, Result, Scope, Start, Tid, Time, WriteAt};
+use osis::{ActorId, Ak, Key, Commit, CommitId, Error, Osis, Place, Reads, Result, Scope, Start, Tid, Time, WriteAt};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -279,7 +279,7 @@ impl<'d> Write<'d> {
     }
 
     /// `osis::Write::at`.
-    pub fn at<K: AspectKey>(&mut self, thing: Tid, key: K) -> WriteAt<'_, 'd, K> {
+    pub fn at<K: Key>(&mut self, thing: Tid, key: K) -> WriteAt<'_, 'd, K> {
         if let Ok(ak) = Ak::new(key.ak()) {
             self.on.insert((thing, ak));
         }

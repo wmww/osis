@@ -8,8 +8,7 @@ use crate::watch::{digest, lock, value_digest};
 use osis_base::{ActorId, Ak, Role, Tid, Value};
 use osis_engine::{Engine, Note, View};
 use std::sync::Mutex;
-use osis_schema::{AspectKey, ValueKey};
-use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
+use osis_schema::{Aspect, Codec, RawKey, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
 
 /// A role of one actor on a thing: what `Osis::set_role` makes, and `core::GRANTS` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +56,7 @@ pub(crate) fn made_by(e: &View, c: &osis_base::CommitId, author: ActorId, who: A
     all.contains(&who) && (who != e.node_actor() || all.len() < 2 || !clients().keys().any(|k| all.contains(k)))
 }
 
-pub(crate) fn ak_of<K: AspectKey>(key: &K) -> Result<Ak> {
+pub(crate) fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
     Ak::new(key.ak()).map_err(|_| Error::Invalid(format!("bad AK {:?}", key.ak())))
 }
 
@@ -286,7 +285,7 @@ impl Reader<'_> {
 
     /// A typed read: `None` when absent, and when the stored value
     /// does not match the key's type (a `mismatch` notification).
-    pub fn get<K: AspectKey>(&mut self, tid: Tid, key: &K) -> Result<Option<K::T>> {
+    pub fn get<K: RawKey>(&mut self, tid: Tid, key: &K) -> Result<Option<K::T>> {
         let ak = ak_of(key)?;
         let (t, Some(raw)) = self.raw(tid, &ak)? else { return Ok(None) };
         let v = match (key.schema(), key.ty()) {
@@ -337,7 +336,7 @@ impl Reader<'_> {
     /// has one); `None` when the path leads nowhere or the value there does not match the
     /// schema (a `mismatch` notification). A path the schema does not have fails `Type`. Only
     /// that position is read and materialized.
-    pub fn get_path<K: AspectKey>(&mut self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
+    pub fn get_path<K: RawKey>(&mut self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
         let ak = ak_of(key)?;
         let (Some(s), Some(ty)) = (key.schema(), key.ty()) else {
             let Some(sub) = self.raw_at(tid, &ak, path)? else { return Ok(None) };
@@ -422,9 +421,9 @@ impl Reads {
         self.read_as().read(self, f)
     }
 
-    /// An aspect, for reads (`None` when absent or the thing is unknown), paths and callbacks.
-    pub fn at<K: AspectKey>(&self, tid: Tid, key: K) -> AspectRef<'_, K> {
-        AspectRef { db: self, tid, key }
+    /// An aspect of `thing`, to read.
+    pub fn at<T: Codec>(&self, thing: Tid, key: Aspect<T>) -> At<'_, T> {
+        At { db: self, tid: thing, key, path: Path::root() }
     }
 
     /// The aspects that read as present on the thing, core ones included (`created.0`). A register
@@ -444,7 +443,7 @@ impl Reads {
 
     /// The value at `path` of `tid`'s `key` at the node at `at`: read there untyped, projected
     /// here through the key's schema (typing is the client's), as `Reader::get_path` reads it.
-    pub(crate) fn remote_path<K: AspectKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
+    pub(crate) fn remote_path<K: RawKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
         let ak = ak_of(key)?;
         let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return self.untyped(tid, &ak, path) };
         type_at(s, ty, path)?;
@@ -496,27 +495,52 @@ pub(crate) fn value_key(tid: Tid, ak: &Ak, path: &Path) -> String {
     format!("value {tid} {ak} {path:?}")
 }
 
-/// An aspect of a thing: a value aspect's reads and path reads, a signal's fires.
-pub struct AspectRef<'d, K> {
+/// An aspect of a thing (`Reads::at`), or a position inside its value, to read.
+pub struct At<'d, T> {
     pub(crate) db: &'d Reads,
     pub(crate) tid: Tid,
-    pub(crate) key: K,
+    /// The aspect's, read at `path` as `T`.
+    pub(crate) key: Aspect<T>,
+    pub(crate) path: Path,
 }
 
-impl<'d, K: ValueKey> AspectRef<'d, K> {
-    /// The value now; `None` when it is absent or does not read as the key's type.
-    pub fn get(&self) -> Result<Option<K::T>> {
+impl<'d, T: Codec> At<'d, T> {
+    /// The value now. `None` where there is none, or where what is there is no `T`; one element of a collection that is not as
+    /// the schema says is left out alone.
+    pub fn get(&self) -> Result<Option<T>> {
         let (db, tid, ak) = (self.db, self.tid, ak_of(&self.key)?);
+        let note = |d: Note| if db.has_store() { db.note(d) };
+        if !self.path.0.is_empty() {
+            return Ok(self.inside()?.and_then(|v| lenient(tid, &ak, T::from_value(&v), note)));
+        }
         if db.has_store() && db.reading.is_none() {
             return db.read_local(|r| r.get(tid, &self.key));
         }
-        let v = db.untyped(tid, &ak, &Path::root())?;
-        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| if db.has_store() { db.note(d) })))
+        Ok(db.untyped(tid, &ak, &Path::root())?.and_then(|v| lenient(tid, &ak, self.key.decode(&v), note)))
     }
 
-    /// A position inside the value.
-    pub fn path(&self, path: Path) -> PathRef<'_, 'd, K> {
-        PathRef { a: self, path }
+    /// A position inside the value, which reads as `U`. Only what is there is loaded, and in a watch only a change there
+    /// calls.
+    pub fn path<U: Codec>(&self, p: Path) -> At<'d, U> {
+        let mut path = self.path.clone();
+        path.0.extend(p.0);
+        At { db: self.db, tid: self.tid, key: Aspect::read(self.key.name(), self.key.shared_schema()), path }
+    }
+
+    /// The value at the path, as its schema types it.
+    fn inside(&self) -> Result<Option<Value>> {
+        let (db, tid) = (self.db, self.tid);
+        if !db.has_store() {
+            return db.remote_path(tid, &self.key, &self.path);
+        }
+        if db.reading.is_none() {
+            return db.read_local(|r| r.get_path(tid, &self.key, &self.path));
+        }
+        let (key, path) = (Aspect::<Value>::read(self.key.name(), self.key.shared_schema()), self.path.clone());
+        db.read_answer(|| value_key(tid, &key.name(), &self.path), value_digest, {
+            let key = key.clone();
+            move |r| r.get_path(tid, &key, &path)
+        })
     }
 }
 
@@ -526,44 +550,7 @@ impl Reads {
         if !self.has_store() {
             return self.forward(crate::port::method::GET, (tid, ak.clone(), path.clone()));
         }
-        let (key, at) = (crate::DynamicAspectKey::untyped(ak.clone()), path.clone());
-        self.read_answer(|| value_key(tid, ak, path), value_digest, move |r| if at.0.is_empty() { r.value(tid, &key.ak) } else { r.get_path(tid, &key, &at) })
-    }
-}
-
-/// A position inside an aspect's value.
-pub struct PathRef<'a, 'd, K> {
-    a: &'a AspectRef<'d, K>,
-    path: Path,
-}
-
-impl<'d, K: ValueKey> PathRef<'_, 'd, K> {
-    /// What this reads: handle, thing, key, path.
-    pub(crate) fn read_parts(&self) -> (&'d Reads, Tid, &K, &Path) {
-        (self.a.db, self.a.tid, &self.a.key, &self.path)
-    }
-}
-
-impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
-    /// The untyped value at the path (typed projection when the key has a schema).
-    fn value(&self) -> Result<Option<Value>> {
-        let (db, tid, ak) = (self.a.db, self.a.tid, ak_of(&self.a.key)?);
-        if !db.has_store() {
-            return db.remote_path(tid, &self.a.key, &self.path);
-        }
-        if db.reading.is_none() {
-            return db.read_local(|r| r.get_path(tid, &self.a.key, &self.path));
-        }
-        let (path, k) = (self.path.clone(), Mutex::new(self.a.key.clone()));
-        db.read_answer(|| value_key(tid, &ak, &self.path), value_digest, move |r| r.get_path(tid, &*lock(&k), &path))
-    }
-
-    /// The value at the path as `U`; one bad element of a large collection reads as absent
-    /// alone (a `mismatch` notification).
-    pub fn get<U: Codec>(&self) -> Result<Option<U>> {
-        let Some(v) = self.value()? else { return Ok(None) };
-        let db = self.a.db;
-        let ak = ak_of(&self.a.key)?;
-        Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.note(d)))
+        let (key, at) = (ak.clone(), path.clone());
+        self.read_answer(|| value_key(tid, ak, path), value_digest, move |r| if at.0.is_empty() { r.value(tid, &key) } else { r.get_path(tid, &key, &at) })
     }
 }

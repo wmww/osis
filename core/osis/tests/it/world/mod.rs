@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 /// The aspects the world writes: untyped, a register each.
 pub const ASPECTS: [&str; 2] = ["w:a.0", "w:b.0"];
 
-pub fn key(k: usize) -> osis::DynamicAspectKey {
+pub fn key(k: usize) -> osis::Aspect<Value> {
     crate::common::untyped(ASPECTS[k])
 }
 

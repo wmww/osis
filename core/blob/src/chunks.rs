@@ -1,7 +1,7 @@
 //! Large atomic values (spec/data-model.md §6): `chunk_value` decides inline or link by
 //! `CHUNK_THRESHOLD` and writes the canonical bytes into a chunk tree; `read_value` reads one
 //! back whole. A blob or string read as a stream walks the tree a chunk at a time (`TreeReader`;
-//! osis `ValueStream`), its length from `string_head`.
+//! osis `Stream`), its length from `string_head`.
 
 use crate::Error;
 use crate::tree::{LinkSource, TreeReader, TreeSink, write_tree};

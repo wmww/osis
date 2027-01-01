@@ -1,7 +1,7 @@
 //! What a user can observe, read as the opener's tree (toolkit-free).
 use osis_kit::testing::osis;
 use osis::core::{BODY, NAME, TAG, Tag};
-use osis::{DynamicAspectKey, Role, Tid, Value};
+use osis::{Role, Tid, Value};
 use osis_app::store::data as make;
 use osis_kit::facets::create;
 use osis_kit::schema::{Arrange, COLLECTION, Collection, CollectionOrder, CollectionSource, ElementSpec};
@@ -142,7 +142,7 @@ fn an_unknown_thing_opens_raw() {
     let mut w = d.write();
     let t = w.create(d.me().unwrap(), None).unwrap();
     w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
-    w.at(t, DynamicAspectKey::untyped(osis::Ak::new("mystery:thing.0").unwrap())).set(&Value::Int(3)).unwrap();
+    w.at(t, osis::internals::untyped("mystery:thing.0")).set(&Value::Int(3)).unwrap();
     w.commit().unwrap();
     let n = open(&d, t);
     assert!(tabs(&n).is_empty());

@@ -23,7 +23,7 @@ pub mod method {
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
-    /// `[nonce, Opt(actor), [ak*], [op*]] -> Opt(commit id)`
+    /// `[nonce, Opt(actor), [schema*], [[ak, Opt(schema index)]*], [op*]] -> Opt(commit id)`
     pub const WRITE: u64 = 10;
     /// `[commit id] -> []`: whether it can be reverted (`Write::revert`).
     pub const REVERT: u64 = 13;

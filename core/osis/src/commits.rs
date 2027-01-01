@@ -11,7 +11,7 @@ use crate::read::{Reader, ak_of, lenient};
 use crate::watch::{Heard, Hearing, digest};
 use osis_base::{ActorId, Ak, Tid, Time, Value};
 use osis_engine::engine::listing::{CommitPos, CommitRow, PartBody, PartRow};
-use osis_schema::{AspectKey, SignalKey};
+use osis_schema::{Codec, Key, Signal};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Weak;
 
@@ -105,7 +105,7 @@ pub struct Commit {
 
 impl Commit {
     /// Its part on `key` of `thing`, read as `key`'s type. `None`: it has none there that is shown.
-    pub fn at<K: AspectKey>(&self, thing: Tid, key: K) -> Option<Part<K::T>> {
+    pub fn at<K: Key>(&self, thing: Tid, key: K) -> Option<Part<K::T>> {
         let ak = ak_of(&key).ok()?;
         let (_, _, p) = self.parts.iter().find(|(pt, pa, _)| *pt == thing && *pa == ak)?;
         let body = match &p.body {
@@ -264,7 +264,7 @@ impl Osis {
     /// one too; one its author replaced; one purged. An ephemeral signal's fire is told once, as it arrives, and is held
     /// by nobody. `Err` where fires may have been missed, as where a client lost its node: read the history again; it
     /// goes on. To miss nothing, begin to listen before reading the history.
-    pub fn on_fire<K: SignalKey>(&self, thing: Tid, signal: K, mut f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing {
+    pub fn on_fire<T: Codec>(&self, thing: Tid, signal: Signal<T>, mut f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing {
         let d = &self.inner.dispatch;
         let ak = match ak_of(&signal) {
             Ok(ak) => ak,

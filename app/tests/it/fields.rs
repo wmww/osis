@@ -65,7 +65,7 @@ fn edits_are_well_typed() {
     let d = crate::common::data();
     let e = osis_kit::facets::create(&d, "event").unwrap();
     osis_app::facets::event_time::set_repeat(&d, e, Some(osis_app::event::RepeatFreq::Weekly)).unwrap();
-    let s = osis_kit::text_session::TextSession::open(osis(&d), osis_kit::testing::undo(&d), e, d.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    let s = osis_kit::text_session::TextSession::open(osis(&d), osis_kit::testing::undo(&d), e, d.registry.key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
     s.edit("", "line one\nline two\n");
     s.commit().unwrap();
     drop(s);

@@ -257,9 +257,9 @@ pub fn create<V: View>(w: &mut Writer, view: &V, v: &Value) -> Result<Fragment, 
         }
         (Encoding::Map, Value::Map(kv)) => {
             let meta = with_w(w, kv.is_empty());
-            let vv = view.element().ok_or(Error::Mismatch("map without value type"))?;
             let mut entries = BTreeMap::new();
             for (k, val) in kv {
+                let vv = view.entry(k).ok_or(Error::Mismatch("map without value type"))?;
                 entries.extend(new_entry(w, k.clone(), |w| create(w, &vv, val).map(Some))?);
             }
             Fragment::Map(Map::new(meta, entries))

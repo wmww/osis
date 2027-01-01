@@ -23,7 +23,7 @@ use anyhow::anyhow;
 use args::{Cli, Global};
 use clap::Parser;
 use json::J;
-use osis::{ActorId, AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
+use osis::{ActorId, Ak, AnyKey, AppConfig, Aspect, Config, Error, Osis, Schema, Signal, Store, Tid, Value};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -340,6 +340,11 @@ fn save_registered(dir: &Path, paths: &[PathBuf]) -> anyhow::Result<()> {
     std::fs::write(&file, text).map_err(|e| anyhow!("{}: {e}", file.display()))
 }
 
+/// The key of `ak` where osis itself declares it.
+pub fn core_key(ak: &Ak) -> Option<AnyKey> {
+    Schema::parse("", "revision 1;").ok()?.key(ak)
+}
+
 /// One invocation's state: the open store, flags, output, script variables.
 pub struct Ctx<'a> {
     pub g: Global,
@@ -348,6 +353,8 @@ pub struct Ctx<'a> {
     pub stdin: &'a mut dyn BufRead,
     pub tty: bool,
     pub sel: Store,
+    /// Those given and those registered, the last first.
+    pub schemas: Vec<Schema>,
     pub vars: BTreeMap<String, Tid>,
     /// (tid, AK) this script wrote; AK "" for the whole thing (created or deleted).
     pub pending: std::collections::BTreeSet<(Tid, String)>,
@@ -361,12 +368,13 @@ impl Ctx<'_> {
             _ => Vec::new(),
         };
         paths.extend(g.schemas.iter().cloned());
-        for p in paths {
+        let mut schemas = Vec::new();
+        for p in paths.into_iter().rev() {
             let fail = |e: &dyn std::fmt::Display| exit(7, format!("schema {}: {e}", p.display()));
             let src = std::fs::read_to_string(&p).map_err(|e| fail(&e))?;
-            db.register_schema(&file_name(&p), &src).map_err(|e| fail(&e))?;
+            schemas.push(Schema::parse(&file_name(&p), &src).map_err(|e| fail(&e))?);
         }
-        Ok(Ctx { g, db, out, stdin, tty, sel, vars: BTreeMap::new(), pending: Default::default() })
+        Ok(Ctx { g, db, out, stdin, tty, sel, schemas, vars: BTreeMap::new(), pending: Default::default() })
     }
 
     pub fn line(&mut self, s: &str) -> anyhow::Result<()> {
@@ -458,12 +466,25 @@ impl Ctx<'_> {
         }
     }
 
-    /// The key for an AK: typed by a registered schema unless `--raw`.
-    pub fn aspect_key(&self, ak: &str) -> anyhow::Result<DynamicAspectKey> {
-        if self.g.raw {
-            Ok(DynamicAspectKey::untyped(parse_ak(ak, "AK")?))
-        } else {
-            self.db.aspect_key(ak).map_err(|_| usage(format!("bad AK {ak:?}")))
+    /// The key for an AK: typed by a schema that declares it unless `--raw`.
+    pub fn key(&self, ak: &Ak) -> AnyKey {
+        let typed = if self.g.raw { None } else { self.schemas.iter().find_map(|s| s.key(ak)).or_else(|| core_key(ak)) };
+        typed.unwrap_or_else(|| AnyKey::untyped(ak))
+    }
+
+    /// `key` of an aspect with a value.
+    pub fn aspect_key(&self, ak: &str) -> anyhow::Result<Aspect<Value>> {
+        match self.key(&parse_ak(ak, "AK")?) {
+            AnyKey::Aspect(k) => Ok(k),
+            AnyKey::Signal(_) => Err(usage(format!("{ak} is a signal: it has no value (`fire`, `history`)"))),
+        }
+    }
+
+    /// `key` of a signal.
+    pub fn signal_key(&self, ak: &str) -> anyhow::Result<Signal<Value>> {
+        match self.key(&parse_ak(ak, "AK")?) {
+            AnyKey::Signal(k) => Ok(k),
+            AnyKey::Aspect(_) => Err(usage(format!("{ak} has a value: it is set, not fired"))),
         }
     }
 

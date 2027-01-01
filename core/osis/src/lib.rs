@@ -19,58 +19,82 @@
 //! A thing is minted with an admin, an actor this node acts as: here its own. A thing is minted only where something holds
 //! it, by a strong reference from a thing this node holds, written in the same write: here the node root.
 //! ```
-//! use osis::{Config, MemStore, Osis, Store, Value};
+//! use osis::{Config, MemStore, Osis, Store, Strong, core};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
-//! let note = w.create(db.author(), None)?;
-//! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(note))?;
-//! w.at(note, db.aspect_key("note:title.0")?).set(&Value::Str("Groceries".into()))?;
+//! let list = w.create(db.author(), None)?;
+//! w.at(db.node_root(), core::HOLDS).add(&Strong(list))?;
+//! w.at(list, core::NAME).set(&"Groceries".into())?;
 //! w.commit()?;
+//! assert_eq!(db.at(list, core::NAME).get()?.as_deref(), Some("Groceries"));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! # Keys and reads
-//! An aspect key says which aspect, and what type its values are. Code generated from a schema gives
-//! typed constants (`Aspect<T>`, `Signal<T>` for a signal); `db.aspect_key(name)` gives one at run
-//! time, its values `Value`s. An absent aspect reads as `None`.
+//! # Keys
+//! An aspect is named by a key, which also says what type its values are: an `Aspect<T>`, or for a signal a `Signal<T>`.
+//! `core` has those every app shares. Your own you declare in a `.osis` file:
+//! ```text
+//! // note.osis
+//! revision 1;
+//! aspect note:title.0: string;
+//! aspect note:labels.0: map<string, string>;
+//! signal note:said~0: string;
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value};
+//! and a build script makes Rust of it with the crate `osis-schema`, a constant for each:
+//! ```ignore
+//! // build.rs
+//! let made = osis_schema::generate_file("note.osis".as_ref()).unwrap();
+//! std::fs::write(format!("{}/note.rs", std::env::var("OUT_DIR").unwrap()), made.code).unwrap();
+//! // lib.rs
+//! mod note {
+//!     use osis::generated as osis_schema;
+//!     include!(concat!(env!("OUT_DIR"), "/note.rs"));
+//! }
+//! ```
+//! Below, `note` is this module. An aspect that is not there reads as `None`.
+//! ```
+//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let title = db.aspect_key("note:title.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.at(t, title.clone()).set(&Value::Str("Groceries".into()))?;
+//! # w.commit()?;
+//! let mut w = db.write();
+//! w.at(t, note::TITLE).set(&"Groceries".into())?;
 //! w.commit()?;
-//! assert_eq!(db.at(t, title.clone()).get()?, Some(Value::Str("Groceries".into())));
-//! assert_eq!(db.at(t, db.aspect_key("note:other.0")?).get()?, None);
+//! assert_eq!(db.at(t, note::TITLE).get()?.as_deref(), Some("Groceries"));
+//! assert_eq!(db.at(t, note::LABELS).get()?, None);
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! A key can say what its values look like, for code that handles aspects it was not generated for.
+//! What handles aspects it was not compiled for, such as a form, reads the schema at run time. Its values are `Value`s, and a
+//! key says what they look like.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, ValueType};
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! db.register_schema("t.osis", "revision 1; aspect t:done.0: bool;")?;
-//! assert_eq!(db.aspect_key("t:done.0")?.value_type().map(|t| t.get()), Some(ValueType::Bool));
-//! assert_eq!(db.aspect_key("t:other.0")?.value_type(), None);
+//! # use osis::{Ak, AnyKey, Schema, Shape};
+//! let schema = Schema::parse("t.osis", "revision 1; aspect t:done.0: bool;")?;
+//! let key = schema.key(&Ak::new("t:done.0").unwrap()).unwrap();
+//! assert_eq!(key.value_type().map(|t| t.shape()), Some(Shape::Bool));
+//! let AnyKey::Aspect(done) = key else { panic!("a signal is another case") };
+//! // `done` is an `Aspect<Value>`, and goes where any does
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
 //! # Paths
-//! `at(tid, key).path(p![..])` reads or writes one position inside a value; only that position is
-//! loaded.
+//! `path` goes to a position inside a value, to read or write it alone: only that is loaded.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, p};
+//! # use osis::{Config, MemStore, Osis, Store, p};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let tags = db.aspect_key("note:tags.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.at(t, tags.clone()).path(p!["color"]).set(&"red".to_string())?;
+//! # w.commit()?;
+//! let mut w = db.write();
+//! w.at(t, note::LABELS).path(p!["color"]).set(&"red".to_string())?;
 //! w.commit()?;
-//! let c: Option<String> = db.at(t, tags).path(p!["color"]).get()?;
-//! assert_eq!(c.as_deref(), Some("red"));
+//! let color: Option<String> = db.at(t, note::LABELS).path(p!["color"]).get()?;
+//! assert_eq!(color.as_deref(), Some("red"));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -80,22 +104,25 @@
 //! edits. `set` makes the value equal to what you pass: fields you did not touch are written back,
 //! and an equal value writes nothing. Where each write counts, such as a message in a log, fire a signal.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value};
-//! # use osis::ValueMap;
+//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::internals::note;
+//! # use std::collections::BTreeMap;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let form = db.aspect_key("app:form.0")?;
-//! let shown = Value::Map(ValueMap::from([(Value::Int(0), Value::Str("a".into())), (Value::Int(1), Value::Int(1))]));
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.at(t, form.clone()).set(&shown)?;
-//! w.commit()?;
-//! let mut edited = shown.clone();
-//! if let Value::Map(m) = &mut edited { m.insert(Value::Int(1), Value::Int(2)); }
+//! # w.commit()?;
+//! let shown = BTreeMap::from([("color".to_string(), "red".to_string()), ("size".to_string(), "s".to_string())]);
 //! let mut w = db.write();
-//! w.at(t, form.clone()).edit(&shown, &edited)?;
+//! w.at(t, note::LABELS).set(&shown)?;
 //! w.commit()?;
-//! assert_eq!(db.at(t, form).get()?, Some(edited));
+//! // the user picks another size
+//! let mut edited = shown.clone();
+//! edited.insert("size".into(), "m".into());
+//! let mut w = db.write();
+//! w.at(t, note::LABELS).edit(&shown, &edited)?;
+//! w.commit()?;
+//! assert_eq!(db.at(t, note::LABELS).get()?, Some(edited));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -104,31 +131,30 @@
 //! what cannot share a commit. Writing several commits is up to you. Keys marked `+` are
 //! **ephemeral**: shared with other nodes, held in memory, never stored.
 //! ```
-//! # use osis::{Config, Error, MemStore, Osis, Store, Time, Value};
+//! # use osis::{Config, MemStore, Osis, Store, Error, Time};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let (title, typing) = (db.aspect_key("app:title.0")?, db.aspect_key("app:typing+.0")?);
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.at(t, title.clone()).set(&Value::Str("note".into()))?;
-//! w.commit()?;
+//! # w.commit()?;
 //! // memory and disk are two commits: a peer could see one without the other
 //! let mut w = db.write();
-//! w.at(t, title.clone()).set(&Value::Str("edited".into()))?;
-//! w.at(t, typing.clone()).set(&Value::Bool(true))?;
+//! w.at(t, note::TITLE).set(&"edited".into())?;
+//! w.at(t, note::TYPING).set(&true)?;
 //! assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 //! // each aspect's write may have an end of its own
 //! let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
 //! let soon = Some(Time(now.as_millis() as u64 + 5_000));
 //! let mut w = db.write();
-//! w.at(t, title.clone()).ends(soon).set(&Value::Str("for now".into()))?;
-//! w.at(t, db.aspect_key("app:body.0")?).set(&Value::Str("stays".into()))?;
+//! w.at(t, note::TITLE).ends(soon).set(&"for now".into())?;
+//! w.at(t, note::TEXT).set(&"stays".into())?;
 //! w.commit()?;
 //! // a thing with an end goes whole at every node, with everything on it
 //! let mut w = db.write();
 //! let brief = w.create(db.author(), soon)?;
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(brief))?;
-//! w.at(brief, title).set(&Value::Str("gone soon".into()))?;
+//! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(brief))?;
+//! w.at(brief, note::TITLE).set(&"gone soon".into())?;
 //! w.commit()?;
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -139,23 +165,22 @@
 //! there is, so everything can be watched, and all that one `read` reads is of one moment. Nothing else waits: to wait for
 //! something is to watch it.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value};
+//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let k = db.aspect_key("app:count.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.commit()?;
+//! # w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
-//! let watch = db.watch({
-//!     let k = k.clone();
-//!     move |w| { let _ = tx.send(w.read(|r| r.at(t, k.clone()).get())); }
+//! let watch = db.watch(move |w| {
+//!     let _ = tx.send(w.read(|r| r.at(t, note::TITLE).get()));
 //! });
 //! assert_eq!(rx.recv().unwrap(), Ok(None));
 //! let mut w = db.write();
-//! w.at(t, k).set(&Value::Int(1))?;
+//! w.at(t, note::TITLE).set(&"Groceries".into())?;
 //! w.commit()?;
-//! assert_eq!(rx.recv().unwrap(), Ok(Some(Value::Int(1))));
+//! assert_eq!(rx.recv().unwrap(), Ok(Some("Groceries".into())));
 //! drop(watch); // and no call comes after
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -166,9 +191,9 @@
 //! To draw on a thread of your own, have the call wake that thread, and `read` through the watch there. From async code, send
 //! what was read to a channel of whichever runtime you use and await that.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, p};
+//! # use osis::{Config, MemStore, Osis, Store, p};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! # let k = db.aspect_key("app:scores.0")?;
 //! # let mut w = db.write();
 //! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
@@ -176,14 +201,14 @@
 //! let (wake, woken) = std::sync::mpsc::channel();
 //! let watch = db.watch(move |_| { let _ = wake.send(()); });
 //! woken.recv().unwrap();
-//! let ann = || watch.read(|r| r.at(t, k.clone()).path(p!["ann"]).get::<i64>());
-//! assert_eq!(ann()?, None);
+//! let size = || watch.read(|r| r.at(t, note::LABELS).path::<String>(p!["size"]).get());
+//! assert_eq!(size()?, None);
 //! let mut w = db.write();
-//! w.at(t, k.clone()).path(p!["bob"]).set(&Value::Int(3))?; // no call
-//! w.at(t, k.clone()).path(p!["ann"]).set(&Value::Int(5))?;
+//! w.at(t, note::LABELS).path(p!["color"]).set(&"red".to_string())?; // no call
+//! w.at(t, note::LABELS).path(p!["size"]).set(&"m".to_string())?;
 //! w.commit()?;
 //! woken.recv().unwrap();
-//! assert_eq!(ann()?, Some(5));
+//! assert_eq!(size()?.as_deref(), Some("m"));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -193,19 +218,22 @@
 //! either with `.into()`.
 //! `backlinks` pages through the references to a thing in current values, each with its thing and its aspect.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, Weak};
+//! # use osis::{Config, MemStore, Osis, Store, Weak};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let link = db.aspect_key("note:link.0")?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
+//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
+//! # w.commit()?;
 //! let mut w = db.write();
-//! let (a, b) = (w.create(db.author(), None)?, w.create(db.author(), None)?);
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(a))?;
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(b))?;
-//! w.at(a, link.clone()).set(&Weak(b).into())?;
+//! let other = w.create(db.author(), None)?;
+//! w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(other))?;
+//! w.at(t, note::ABOUT).set(&Weak(other))?;
 //! w.commit()?;
-//! let page = db.backlinks(b, None, None)?;
+//! let page = db.backlinks(other, None, None)?;
 //! let found: Vec<_> = page.items.iter().map(|l| (l.thing, l.aspect.as_str(), l.strong)).collect();
-//! assert!(found.contains(&(a, "note:link.0", false)));
-//! assert!(found.contains(&(db.node_root(), "holds.0", true)), "what holds b");
+//! assert!(found.contains(&(t, "note:about.0", false)));
+//! assert!(found.contains(&(db.node_root(), "holds.0", true)), "what holds it");
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -215,28 +243,29 @@
 //! history can be taken back (`Write::revert`), and a revert is a commit like any other, so it can be taken back too.
 //! What a user's Undo takes back is for the app to say: `commit` gives the ID to remember.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, Scope, Start, History, Time};
+//! # use osis::{Config, MemStore, Osis, Store, History, Scope, Start};
+//! # use osis::internals::note;
 //! # use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
 //! # use std::time::Duration;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! db.register_schema("app.osis", "revision 1; aspect app:x.0: int;")?;
-//! let k = db.aspect_key("app:x.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
+//! # w.commit()?;
 //! // what is replaced stays a day, so a revert can write it back
 //! let day = History::AfterReplaced(Duration::from_secs(86_400));
 //! let entry = RetentionEntry { history: Some(day), ..Default::default() };
+//! let mut w = db.write();
 //! w.at(t, RETENTION).set(&RetentionSetting { default: Some(entry), ..Default::default() })?;
-//! w.at(t, k.clone()).set(&Value::Int(1))?;
+//! w.at(t, note::TITLE).set(&"Groceries".into())?;
 //! w.commit()?;
 //! let mut w = db.write();
-//! w.at(t, k.clone()).set(&Value::Int(2))?;
+//! w.at(t, note::TITLE).set(&"Shopping".into())?;
 //! let change = w.commit()?.unwrap();
 //! let mut w = db.write();
 //! w.revert(change)?;
 //! let undo = w.commit()?.unwrap();
-//! assert_eq!(db.at(t, k.clone()).get()?, Some(Value::Int(1)));
+//! assert_eq!(db.at(t, note::TITLE).get()?.as_deref(), Some("Groceries"));
 //! let newest = db.history(&Scope::Thing(t), Start::Newest, 10)?.items.remove(0);
 //! assert_eq!((newest.id, newest.reverts), (undo, Some(change)));
 //! # Ok::<(), osis::Error>(())
@@ -324,35 +353,29 @@
 //! ```
 //!
 //! # Signals
-//! A key marked `~` is a signal: it has no current value, so it is fired (`fire`), not written,
-//! and its fires are in the `history` and heard (`on_fire`), not read. Code generated from a schema
-//! gives it as a `Signal<T>`, on which value calls (`get`, `set`, ...) do not compile,
-//! as signal calls do not on an `Aspect<T>`; a key from `aspect_key` takes both, its reads of the
-//! other kind finding nothing and its writes of the other kind failing `commit` with `Invalid`.
+//! A signal (its name has a `~`) has no current value: it is fired (`fire`), not written, and its fires are heard
+//! (`on_fire`) and in the `history`, not read.
 //! Each fire is a commit `on_fire` hears once where it applies. An ephemeral one (`+~`)
 //! reaches only the nodes connected now that read the thing, and nobody holds it: `on_fire`
 //! hears it as it was fired, and no page shows it. Otherwise each fire is in the `history` for as
 //! long as its thing's setting (`core::RETENTION`) keeps the key's history, and a purge removes
-//! one; a fire the setting keeps no history for is `Invalid`; a revert leaves it (the key reads
-//! absent before and after).
+//! one; a fire the setting keeps no history for is `Invalid`; a revert leaves it.
 //! ```
-//! # use osis::{Body, Config, MemStore, Osis, Store, Value};
-//! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # use osis::{Config, MemStore, Osis, Store, Body};
+//! # use osis::internals::note;
+//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.commit()?;
-//! let ring = db.aspect_key("app:ring+~0")?;
+//! # w.commit()?;
 //! let (tx, rx) = std::sync::mpsc::channel();
-//! let key = ring.clone();
-//! let _hearing = db.on_fire(t, ring.clone(), move |c| {
-//!     if let Ok(c) = c { let _ = tx.send(c.at(t, key.clone()).map(|p| p.body)); }
+//! let _hearing = db.on_fire(t, note::RING, move |c| {
+//!     if let Ok(c) = c { let _ = tx.send(c.at(t, note::RING).map(|p| p.body)); }
 //! });
 //! let mut w = db.write();
-//! w.at(t, ring.clone()).fire(&Value::Bool(true))?;
+//! w.at(t, note::RING).fire(&"dinner".into())?;
 //! w.commit()?;
-//! assert_eq!(rx.recv().unwrap(), Some(Body::Value(Some(Value::Bool(true)))));
-//! assert_eq!(db.at(t, ring).get()?, None);
+//! assert_eq!(rx.recv().unwrap(), Some(Body::Value(Some("dinner".into()))));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -360,25 +383,27 @@
 //! replacement, in its place and under its own ID. `Scope::Commit` has the fire as it was written and each replacement after
 //! it, so the newest there is how it reads now, as a reply that quotes it wants it. `Purge::Commit` of the fire deletes them all.
 //! ```
-//! # use osis::{Body, Config, MemStore, Osis, Scope, Start, Store, Value};
+//! # use osis::{Config, MemStore, Osis, Store, Body, Scope, Start};
+//! # use osis::internals::note;
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
+//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
+//! # w.commit()?;
 //! // the thing keeps its fires for good
 //! let keep = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
 //! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(keep), ..Default::default() })?;
 //! w.commit()?;
-//! let say = db.aspect_key("app:say~0")?;
 //! let mut w = db.write();
-//! w.at(t, say.clone()).fire(&Value::Str("helo".into()))?;
+//! w.at(t, note::SAID).fire(&"helo".into())?;
 //! let msg = w.commit()?.unwrap();
 //! let mut w = db.write();
-//! w.at(t, say.clone()).replace(msg, &Value::Str("hello".into()))?;
+//! w.at(t, note::SAID).replace(msg, &"hello".into())?;
 //! w.commit()?;
-//! let shown = db.history(&Scope::Aspects(vec![(t, say.name())]), Start::Newest, 10)?.items.remove(0);
-//! let part = shown.at(t, say.clone()).unwrap();
-//! assert_eq!((shown.id, part.body), (msg, Body::Value(Some(Value::Str("hello".into())))));
+//! let shown = db.history(&Scope::Aspects(vec![(t, note::SAID.name())]), Start::Newest, 10)?.items.remove(0);
+//! let part = shown.at(t, note::SAID).unwrap();
+//! assert_eq!((shown.id, part.body), (msg, Body::Value(Some("hello".into()))));
 //! assert!(part.edited.is_some());
 //! assert_eq!(db.history(&Scope::Commit(msg), Start::Oldest, 10)?.items.len(), 2);
 //! # Ok::<(), osis::Error>(())
@@ -386,20 +411,21 @@
 //!
 //! # Large values and text
 //! A read fails `TooLarge` when it would hold more than `AppConfig::read_limit` rather than run out
-//! of memory: read a large string or blob by `stream`, a large collection by path. Text a user types goes through a session,
-//! which commits once per pause rather than per keystroke.
+//! of memory: read a large string or blob by `stream`, a large collection by path.
 //! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, p};
+//! # use osis::{Config, MemStore, Osis, Store};
+//! # use osis::internals::note;
 //! # use std::io::Read;
-//! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let k = db.aspect_key("app:body.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.at(t, k.clone()).set(&Value::Bytes(b"some bytes".to_vec()))?;
+//! # w.commit()?;
+//! let mut w = db.write();
+//! w.at(t, note::PHOTO).set(&b"some bytes".to_vec())?;
 //! w.commit()?;
 //! let mut s = String::new();
-//! db.at(t, k.clone()).path(p![]).stream()?.unwrap().read_to_string(&mut s).unwrap();
+//! db.at(t, note::PHOTO).stream()?.unwrap().read_to_string(&mut s).unwrap();
 //! assert_eq!(s, "some bytes");
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -412,7 +438,7 @@
 //! let a = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let b = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = a.write();
-//! w.at(b.node_root(), a.aspect_key("app:x.0")?).set(&osis::Value::Int(1))?;
+//! w.at(b.node_root(), osis::core::NAME).set(&"x".into())?;
 //! assert!(matches!(w.commit(), Err(Error::UnknownThing { .. })));
 //! # Ok::<(), osis::Error>(())
 //! ```
@@ -449,21 +475,21 @@ pub use error::{Error, Result};
 pub use forks::{Taking, Took};
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, Reads, Store, WeakOsis};
 pub use net::{Lan, Runtime};
-pub use keys::{DynamicAspectKey, core};
-pub use large::ValueStream;
-pub use read::{AspectRef, Grant, PathRef};
+pub use keys::{AnyKey, Schema, core};
+pub use large::Stream;
+pub use read::{At, Grant};
 pub use retention::History;
 pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
 pub use syncing::{Status, SyncState};
 pub use thin::{NodeLogin, socket_url};
 pub use commits::{Body, Commit, Page, Part, Scope};
-pub use value_type::{NestedType, RecordField, TypeCase, ValueType};
+pub use value_type::{Case, Field, Shape, Type};
 pub use watch::{Hearing, Watch};
 pub use write::{Purge, Write, WriteAt};
 
 pub use osis_base::{ActorId, Ak, Float, Ref, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};
 pub use osis_base::{AkError, Time, ActorIdParseError, TidParseError};
-pub use osis_schema::{Aspect, AspectKey, CaseId, Codec, FieldId, Path, PathError, PathErrorKind, PurgeBy, Signal, SignalKey, Step, ValueKey, p};
+pub use osis_schema::{Aspect, CaseId, Codec, FieldId, Key, Path, PathError, PathErrorKind, PurgeBy, Signal, Step, p};
 
 /// What code generated from a schema (`osis schema gen`) refers to: `use osis::generated as
 /// osis_schema;` beside the `include!`.

@@ -180,7 +180,7 @@ pub fn deltas() -> VecFile {
     let a4 = writer(1, 12, r2.hi);
     let mut wu = Writer::new(a4.ts, a4.own.clone(), a4.lo);
     let undone = Undone { delta: &del, source: &a2.own, range: r2 };
-    let und = undo(&mut wu, &undone, &st, &typed, &text).unwrap().unwrap();
+    let und = undo(&mut wu, &undone, &st, &typed).unwrap().unwrap();
     cases.push(writer_case("text undelete: the chars ride the flag write", "spec/crdt.md §3.2, §5.7", &a4, wu.range(), und));
     let b1 = writer(2, 12, 1);
     let (ins, rb) = write(&st, &b1, text, vec![root(Op::Insert { at: 1, items: vec![s("xy")] })]);
