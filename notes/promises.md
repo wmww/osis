@@ -4,7 +4,7 @@
 A bare name is an issue (issues/<name>.md); the case is described there. "Rule" marks a spec rule that itself limits the promise: an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). The `[id]` is what a test names (`// promise: <id>`, notes/test-design.md). `python3 tools/promises.py` lists which promises a test shows. Read a promise where the line points.
 
 ## Broken by design, not by a bug
-- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), kept-where-had-in-time-alone (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
+- [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), kept-where-had-in-time-alone (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md.
 - [grants] **Who sees the grants** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
@@ -102,4 +102,4 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node. Untested but for aspects of a wrong shape.
-- [spec-defines] **The spec defines the implementation**: holds except spec-contradictions. Not testable: checked by the conformance vectors and by the models built from the spec alone.
+- [spec-defines] **The spec defines the implementation**: holds except client-port-not-in-spec. Not testable: checked by the conformance vectors and by the models built from the spec alone.

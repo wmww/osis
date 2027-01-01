@@ -14,7 +14,7 @@ Every compatible node has these; the files below give the rules that make them h
 - **No coordinator**: no central or trusted coordinator, consensus, sequencer or registry. Tids are minted offline and cannot be hijacked. Every operation completes with no other node online; only propagation waits. A node may be offline for any time and return, and its edits still merge.
 - **Own verification**: a node that can read data checks identity and authorization itself, from what travels with the data, never on the word of the node it came from.
 - **Determinism**: what a node reads, and which writes it counts valid, are functions of the data it holds and its trust set (spec/validity.md §5.1 Trust set). A node missing some data reads as if it never had it, until it arrives.
-- **Convergence**: nodes that exchange what they hold come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. Ephemeral data converges like durable data.
+- **Convergence**: nodes that exchange what they hold, and are on the same side of each fork (spec/validity.md §5), come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. Ephemeral data converges like durable data.
 - **Commits**: a commit may touch thousands of things, of any readers, with values of any size; a write too large for one commit is refused whole.
   - Each part is authorized on its own thing: revoking the author from one thing invalidates only that part.
   - A node applies at once every part that is valid and applicable there. One applicable later (its thing or a page comes) joins alone then.

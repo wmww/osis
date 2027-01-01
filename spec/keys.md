@@ -101,7 +101,7 @@ A floor keeps earlier keys from an actor granted without history.
 - Any other rotation's key has the greatest floor of the reading actors, those with no current key included.
 - The **floor of an actor** on X is its grant's `floor`, 0 where it has none, but:
   - at least that of its writer's own grant on X, so an actor gives no more history than it has;
-  - against X's keys, at most the greatest `n` of a current key of X.
+  - against X's keys, at most the greatest `n` of a current key of X, a key being made among them.
 - A key whose record is gone (§9) has the greatest floor of a key that carries it.
 
 ## 9. Spent keys
