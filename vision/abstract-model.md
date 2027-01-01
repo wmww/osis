@@ -5,7 +5,7 @@ This is a birds eye view of osis. It doesn't define the exact API or every edge 
 The osis API allows applications to store, query and listen for changes to osis data. A `node` (generally an instance of [osis `core`](../core/)) implements the API. Nodes sync with each other in a mesh network. Each node locally stores the data it syncs. The permission system offers fine-grained control for which nodes have access to what data. The node software can be embedded in an app, a system service or running on a server.
 
 ### `Thing`
-A thing is a generic container of aspects, equivalent to an entity in ECS terminology. Things are the unit of sync, permissions and referencing. Each thing has a permanent and globally unique 192-bit `tid` (thing ID), commonly displayed as 32 base64 URL characters. All things are fundamentally "made of the same stuff". They have no immutable characteristics aside from their tid.
+A thing is a generic container of aspects, equivalent to an entity in ECS terminology. Things are the atomic unit of sync, permissions and referencing. Each thing has a permanent and globally unique 192-bit `tid` (thing ID), commonly displayed as 32 base64 URL characters. All things are fundamentally "made of the same stuff". They have no immutable characteristics aside from their tid.
 
 ### `Aspect`
 An aspect attaches data to a thing. Each aspect is a key/value pair, with at most one aspect of a given key per thing. Aspect keys are compact strings containing name, version and other metadata. Aspects are comparable to components in ECS terminology.
@@ -31,7 +31,7 @@ A schema declares aspect keys, their types, versioning info, etc. Schema are wri
 A value may contain a `ref`/`reference` to a thing. A reference may be `strong` or `weak`. The graph of things directly and indirectly accessible via strong references is known as the root thing's `closure`. Each node has a `node root` thing, and its closure determines which things are stored and synced by the node. When the node's root closure no longer contains a thing that thing is garbage collected on that node.
 
 ### `Commit`
-A signed, semi-atomic change/action applied to one or more aspects of one or more things. A commit is composed of `delta`s. A delta applies to a single aspect of a single thing, and may be an `edit` to a value or a `fire` of a signal. A commit is semi-atomic because each delta is only applied if it is judged valid and applicable to a synced thing (and may be unapplied later if judged invalid), but all valid and applicable deltas of a commit are applied at once. Node state converges once they sync the same set of commits, regardless of what order they arrived in.
+A signed, semi-atomic change/action applied to one or more aspects of one or more things. A commit is composed of `delta`s. A delta applies to a single aspect of a single thing, and may be an `edit` to a value or a `fire` of a signal. Each delta is authored by a specific actor. A commit is semi-atomic because each delta is only applied if it is judged valid and applicable to a synced thing (and may be unapplied later if judged invalid), but all valid and applicable deltas of a commit are applied at once. Node state converges once they sync and accept as valid the same set of commits, regardless of what order they arrived.
 
 ### Data merging
 Values use conflict-free replicated data types (CRDTs), but apps don't need to worry about this. Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins based on claimed timestamp (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
@@ -52,13 +52,16 @@ A delta may have an expiry time. This timestamp is baked into the commit and can
 An expiry setting can be applied per-thing or per-aspect (like history). This causes deltas to have an expiry based on the time they were created, can be overridden per-delta and doesn't apply retroactively.
 
 ## Permissions
-Things grant roles to actors. Roles may be used indirectly—an actor with a role on a thing actor which itself has a role on a thing may act on the final thing with up to the minimum role along the path. A node is considered to have a role on a thing if a key actor it has the secret for or the public holds that role (including indirectly).
+Things granting roles to actors and nodes holding roles on things and actors forms the permission system. Accessing and editing thing data requires a role on the given thing. Roles are granted on things to actors. Nodes have roles on things based on the actors they have roles on, and how they get roles on actors depends on the actor type.
 
 ### `Actor`
-An actor may hold a role on a thing. There are three types of actors:
-- `Thing actor`: a thing that has been made an actor.
-- `Key actor`: an actor backed directly by keys instead of a thing. Anyone with the private key is considered to be both admin of the actor and able to act through it.
-- `The public`: an actor anyone may act through, but nobody is admin of.
+Actors may be `owned` (by a thing) or `freestanding`. An actor has an `actor ID` (not a tid) and is not itself a thing.
+
+#### `Owned actor`
+A thing may own 0 or more owned actors (generally 0 or 1), and owned actors may be added to a thing by an admin at any time. An owned actor is permanently tied to its owning thing at actor creation. Admins may also remove owned actors, which permanently deactivates them. Nodes with a ≥read role on a thing get up to that role on actors owned by that thing, and thus have up to that role on any thing which has granted a role to that actor. In other words, if thing X owns actor A, and A is granted a role on thing Y, a node with ≥read on X has min(node's role on X, A's role on Y) role on Y. Grants are thus recursive.
+
+#### `Freestanding actor`
+A freestanding actor is not attached to a thing. Admin on a freestanding actor comes from knowing its immutable private key. Each node has a root freestanding actor, which its other roles generally flow from.
 
 ### `Role`
 Each role has a superset of the capabilities of previous roles. The roles are:
@@ -68,16 +71,19 @@ Each role has a superset of the capabilities of previous roles. The roles are:
 - `admin`: allows editing permissions and other admin-only data.
 
 ### `Grant`
-The act of giving an actor a `role` on a thing is called a `grant`. Admin is required to make a thing an actor, but granting to an actor requires no role on it. Admins of a thing may grant up to and including admin. A thing may have any number of grants with the same or different roles. Things are minted with one actor granted admin, and often require no additional direct grants.
+The act of giving an actor a role on a thing is called a grant. Admins of a thing may make grants on it up to and including admin. A thing may grant the same or different roles to any number of actors. Things are minted with one actor granted admin, and often require no additional direct grants. Granting to an actor requires no role on that actor.
 
 ### `Deputize`
 A grant has a deputation level of `none`, `limited` or `viral`. A deputized grant allows the granted-to actor to grant other actors up to the same role as itself. Limited allows granting with deputize: none, and viral allows granting with none, limited or viral.
 
 ### `Revoke`/`Lower`
-Grants may be revoked or lowered (changed so the same actor has a less powerful role). Admins of a thing may revoke/lower any grant up to and including admin. Having admin on an actor allows revoking/lowering grants to that actor of any role (called a `self-revoke`/`self-lower`).
+Grants may be revoked or lowered (changed so the same actor has a less powerful role). Admins of a thing may revoke/lower any grant up to and including admin. Admin on an actor allows revoking/lowering grants to that actor of any role (called a `self-revoke`/`self-lower`).
+
+### `The public`
+The public is implemented as a freestanding actor with a well-known private key. It may not self-lower/self-revoke, but otherwise is treated as a normal freestanding actor.
 
 ### `Fork`
-A thing may [fork](./forks.md) in specific situations involving conflicting admin revocations.
+Actors and things may [fork](./forks.md) in some situations.
 
 ## `Sync`
 Connected nodes sync changes to the things they have in common. Nodes with the `sync` role on a thing sync only metadata and encrypted data, without getting the keys to decrypt it. Things sync along with the subset of their closure they hold at least `read` on, so a node can receive a new thing when a strong reference is added from a thing it already syncs.

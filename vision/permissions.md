@@ -1,19 +1,21 @@
 # Permissions
 
 ## Grants
-Each thing, logically, contains a set of grants of roles actors have on the thing. Roles can be granted, revoked, raised or lowered, and these change the grant set. Grants are unilateral by the granted-on thing. Roles can only be granted to actors, but once a thing has been made an actor roles may be granted to it on things without the actor's involvement or knowledge. Syncing an actor gives no way to enumerate what things it has roles on as this is not actor data.
+Each thing contains a set of grants of roles to actors. Roles can be granted, revoked, raised or lowered. Grants are unilateral by the granted-on thing, no role is needed on the actor being granted to. Syncing an actor or actor owning thing gives no way to enumerate all things it has roles on.
 
 ## Mint admin
-When a thing is first minted, it contains a single admin known as its mint admin. In some cases, optimizations may take advantage of the mint-admin-only case being common and treat things which have had no roles changed specially under the hood. From the API's POV however, the mint admin is a totally normal admin which can be lowered/revoked like any other. Once other grants are made, the mint admin should generally be treated the same as any other by the implementation as well, to avoid extra states.
-
-## Indirect grants
-Actors may hold roles indirectly. Actors hold the minimum role of the path that connects them to the end thing.
+When a thing is first minted, it contains a single admin known as its mint admin. In some cases, optimizations may take advantage of the mint-admin-only case being common and treat things which have had no roles changed specially under the hood. From the API's point of view, however, the mint admin is a totally normal admin which can be lowered/revoked like any other. Once other grants are made, the mint admin should generally be treated the same as any other by the implementation as well to avoid extra states.
 
 ## Privacy
-If X holds a role on Y and Y holds a role on Z, syncers of Z may need the X -> Y grant to judge X's writes on Z via Y despite not syncing Y. Granting is unilateral by the granted-on thing, therefore grants on actors are essentially public, syncable by anyone who knows the actor's tid (including grants made before a thing became an actor). Grants on non-actor things are visible to everyone with a role on the thing (including sync).
-
-## Permissions unit
-Thing actors have a second sync unit, known as the permissions unit. It's unencrypted, and can be synced by anyone with the actor's tid. It holds all the grants/revokes/raises/lowers needed to know what actors have what roles on the actor thing, as well as its public sealing keys. Nodes sync the permissions unit of every actor which has or had a role on something they sync, recursively. The permissions unit does NOT carry any info on what things the actor has roles *on*.
+≥sync on a thing reveals grants on that thing, but not which things their actors are owned by. An actor's type and current public keys are syncable by anyone with the immutable actor ID, so anyone who has come into contact with an actor in any way can forever sync the full history of which keys rotated and when. Because owned actors are generally coupled 1:1 with an owning thing for the lifetime of that thing, someone who previously had ≥read on an owning thing can still connect it to its actor and see the actor's key rotations.
 
 ## Revocation
-Grants can be revoked, and once revoked an actor has essentially no rights beyond what it would have if it had no permissions in the first place. An actor revoked along one path may still have a role via a different path, and we do not attempt to prevent a user from altering their node software to persist data that would normally be deleted on revoke. Writes of a revoked actor the revoker had synced remain valid. Writes remaining writers had synced before the timestamp of the revoke also remain valid. Other writes are dropped to prevent a revoked writer from backdating new writes.
+Grants can be revoked, and once revoked an actor has essentially no rights beyond what it would have if it had no permissions in the first place. A revoked actor may still have a role along some indirect path. We do not attempt to prevent a user from altering their node software to persist data that would normally be deleted on revoke. Writes of a revoked actor known to have been made before the revoke remain valid, while other writes from it are dropped to prevent a revoked writer from backdating new writes (see vouches for details).
+
+### Indirect revocation
+Immediate indirect revocation is best-effort. Revocation is only effective once the keys of the relevant actors have rotated, and those rotations may take time to cascade through the network if the initial revoking node does not sync the things or have the permissions needed.
+
+### Vouches
+When an actor's role on a thing is revoked/lowered, or the actor's admin/write keys rotate, newly received old commits from that actor become indistinguishable from backdated commits. Revoking should not wipe past commits from revoked actors, nodes should converge, and new nodes should accept old commits from now-revoked actors, so the vouching mechanism keeps commits after their author has been revoked/lowered.
+
+Any node with an actor that continues to have the role necessary to create the original commit can vouch for a commit. Vouches are themselves commits, and sync to other nodes. When lowering/revoking/rotating keys the node doing this immediately makes whatever relevant vouches it is allowed to. Other nodes automatically vouch as needed. To decide if a commit is eligible to be vouched for, nodes judge the time of the action that triggered the vouch (eg an actor key succession, earlier of claimed time or received time) against the time of receiving the commit (ignoring claimed time). Nodes may also vouch for commits made/received after a succession if they have access to actor path elements that show the commit was authored by a node that still has the required role. Vouches only last as long as the voucher has the required role, and after that must themselves be vouched for to remain valid.
