@@ -32,7 +32,7 @@ Main is green. A failure is the change's to fix, unless it fails on main too: re
 - Only that owner changes the test, as narrowly as the failing shape, while tracing it. Never disable a whole property for one seed.
 
 ## Time limits
-`tools/limits.py` holds a CPU and a wall limit for a gate and for a hold of the heavy lock, a little above what each takes. The gate's is Tess's 10-minute cap, raised only by her; builds and the wait for the lock are not counted. A hit fails nothing and prints `LIMIT`.
+`tools/limits.py` holds a CPU and a wall limit for a gate and for a hold of the heavy lock, a little above what each takes. The gate's is Tess's 10-minute cap, raised only by her; builds and the wait for the lock are not counted. A hit fails nothing and prints `LIMIT`. Whoever sees one says so in their report. **Investigate** when it keeps being hit (5 times within 3 hours), when a run takes more than twice its limit, or when the cause is lasting: is a test slow, are there too many, did a change make old ones needless?
 - **Wall over, CPU within**: other agents' work on the machine. Nothing to do.
 - **CPU over**: the change, or the tests it added, cost too much. Look before landing: one slow test, too many, old ones made irrelevant (`tools/pertest.py`; issues/test-time.md)? The answer goes in the commit that acts on it.
 - A default test stays under 10 CPU-s alone.
