@@ -242,7 +242,7 @@ Each lands whole, callers moved, then the listing is read again. What is left, i
    - Only tests reopen a `MemStore`, set `read_limit` beside them the CLI's `--limit`, or hold a `WeakOsis` beside `osis` itself: `internals::Opening` can carry these.
    - `links` as `Link`s needs the redeemer's first contact to answer for a link it did not make.
    - **The port's rows** in spec/wire.md §11.2 (Methods) still list undo, redo, created and listing calls that went: write the table anew from `core/osis/src/port/mod.rs`.
-8. **The surface read as a stranger**: a small app written from `cargo doc` alone, in a scratch crate (a shared list with a picture on each item, two nodes, one offline, one put out), and what it shows mended. The app's Undo in a window, over a restart and beside another node's edits, by the gui-testing skill: its rules changed (notes/undo.md) and are checked by tests alone. Then this note is one part, what is.
+8. **The surface read as a stranger**: a small app written from `cargo doc` alone, in a scratch crate (a shared list with a picture on each item, two nodes, one offline, one put out), and what it shows mended. Then this note is one part, what is.
 
 # Today
 The surface as it stands, by area. Each contract is its rustdoc. The rules it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`). Vocabulary is vision's and notes/terms.md: units, keys in use and compaction appear in nothing public.
