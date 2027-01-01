@@ -12,7 +12,7 @@ pub(crate) use serve::{Port, answer_all, serve};
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
 /// listed is answered `Unsupported`. Every row runs as the session's actor (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
-/// forms (`serve::row`, `ReadOnly::forward`), but the write rows, which carry a nonce.
+/// forms (`serve::row`, `Reads::forward`), but the write rows, which carry a nonce.
 pub mod method {
     /// `[] -> [author, actor, node root, Opt(settings thing)]`: who this session acts as, the node's actor and its node root.
     pub const WHOAMI: u64 = 0;
@@ -39,12 +39,18 @@ pub mod method {
     pub const REDO_TARGET: u64 = 15;
     /// `[] -> []`, once every Notify for changes before it went.
     pub const SETTLE: u64 = 19;
-    /// `[] -> [connected, [[tid, state, not_taking, [stranded_by actor*]]*]]`: for a client's actor, the things
-    /// it may read and whether a node is connected with one of them open.
+    /// `[tid] -> [connected, state, full, [stranded_by actor*]]` (`status`)
     pub const STATUS: u64 = 21;
     /// `[tid] -> [actor*]` (`actors`)
     pub const ACTORS: u64 = 22;
 
+    /// `[sub, key, method, [arg*]] -> [outcome, [[key, outcome]*]]`: watch `sub` reads this row too, from now on named
+    /// `key`, and what else it reads that reads otherwise since it was told. All of it is of one moment.
+    pub const WATCH_READ: u64 = 24;
+    /// `[sub, [key*]] -> []`: watch `sub` reads these no more.
+    pub const WATCH_FORGET: u64 = 25;
+    /// `[actor] -> bool` (`knows`)
+    pub const KNOWS: u64 = 33;
     /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's
     /// `max_reply`, `more` set when it cut the page.
     pub const LISTING: u64 = 16;
@@ -87,44 +93,30 @@ pub mod method {
 
     // Rows that wait: never a Call, only as a Sub `[filter::WAIT, method, [arg*]]`.
 
-    /// `[sync scope] -> []` (`wait_synced`), scope `[0]` all, `[1, tid]`.
-    pub const WAIT_SYNCED: u64 = 27;
     /// `[link text, held_from] -> tid` (`redeem`)
     pub const REDEEM: u64 = 29;
-    /// `[tid] -> []` (`wait_known`)
-    pub const WAIT_KNOWN: u64 = 33;
 
     /// Whether a client session may call `m`: a row on things the acting actor may read, or on its own
     /// roles (`leave`, of the acting actor's own grants alone). The others carry the node's own state
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | SET_ROLE | DESTROY)
+        m <= REDO_TARGET || matches!(m, SETTLE | WATCH_READ | WATCH_FORGET | STATUS | ACTORS | LISTING | LISTED_COMMIT | RETAINED_COPIES | SET_ROLE | DESTROY)
     }
 }
 
 /// The Sub filters (notes/client-port.md §2).
 pub mod filter {
-    /// `[0, tid, ak, path]`: the value at `path` of an aspect; the Reply carries it now, each
-    /// Notify `[read result, origin]` when it reads otherwise.
-    pub const VALUE: u64 = 0;
-    /// `[1, tid]`: the thing's aspects; the Reply `[[ak, read result]*]` (those present), each
-    /// Notify `[ak, read result, origin]` when one reads otherwise, above `max_reply` `[2, [ak,
-    /// max_reply]]`.
-    pub const THING: u64 = 1;
-    /// `[3]`: the status, as `STATUS` answers; a Notify when it reads otherwise.
-    pub const STATUS: u64 = 3;
+    /// `[0]`: a watch. It reads nothing yet (`method::WATCH_READ`); the Reply `[]`. Each Notify `[[key, outcome]*]`: what
+    /// of it reads otherwise, all of one moment.
+    pub const WATCH: u64 = 0;
     /// `[5, method, [arg*]]`: a row that waits, run at the node; the Reply `[]`, then one Notify
     /// with its outcome (`[0, value]` or `[1, code, detail*]`). An Unsub or the connection's end
     /// drops it, as dropping the future does locally. Main only.
     pub const WAIT: u64 = 5;
-    /// `[6, address]`: the commits listed at a `LISTING` address (`on_write`, `on_fire`); the
-    /// Reply `[]`, each Notify a commit event `[0, commit id, Opt(commit)]`, `[1]` (read again)
-    /// or `[2, code, detail*]` (ended).
-    pub const COMMITS: u64 = 6;
-    /// `[7, tid, query]`: a page of its backlinks, as `BACKLINKS` answers; a Notify when it reads
-    /// otherwise.
-    pub const BACKLINKS: u64 = 7;
+    /// `[6, tid, ak]`: the fires of a signal (`on_fire`); the Reply `[]`, each Notify an outcome: a commit, or why some may
+    /// have been missed.
+    pub const FIRES: u64 = 6;
 }
 
 /// Ops of one thin client's write (notes/client-port.md §2 Decoder limits): a write's

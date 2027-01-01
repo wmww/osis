@@ -3,7 +3,7 @@ use osis::core::NAME;
 use osis::Tid;
 use osis_kit::facets::create;
 use osis_kit::store::{Data, Registry, start_setting};
-use osis_kit::view::{Block, Cx, WindowState};
+use osis_kit::view::{Block, WindowState};
 use osis_kit::views::page;
 
 /// A fresh node with an account, home taking kit's setting.
@@ -33,7 +33,7 @@ pub(crate) fn note(d: &Data, n: &str) -> Tid {
 
 fn view_type(d: &Data, t: Tid) -> String {
     let w = WindowState::default();
-    let n = page(&Cx::new(d, &w, false), t).unwrap();
+    let n = page(&osis_kit::testing::cx(d, &w, false), t).unwrap();
     n.children.iter().find(|c| !matches!(c.spec.view_type.as_str(), "bar" | "chrome")).unwrap().spec.view_type.clone()
 }
 
@@ -59,7 +59,7 @@ fn chrome_is_not_content() {
     let t = create(&d, "tag").unwrap();
     name(&d, t, "T");
     let wn = WindowState::default();
-    let n = page(&Cx::new(&d, &wn, false), t).unwrap();
+    let n = page(&osis_kit::testing::cx(&d, &wn, false), t).unwrap();
     assert!(n.children.iter().any(|c| c.spec.view_type == "chrome"));
     let content = n.children.iter().find(|c| c.spec.view_type == "collection").unwrap();
     assert!(content.out.blocks.iter().all(|b| !matches!(b, Block::Bar { .. } | Block::Tabs(_))));
@@ -88,6 +88,6 @@ fn a_new_things_title_is_the_field_to_type_in() {
     UseOffer("note", None).run(&Act::new(&d, &w), &Input::Press).unwrap();
     let t = d.opened().unwrap().unwrap();
     assert_eq!(w.graph.peek(TYPE_IN), Some((t, NAME.name())));
-    let n = page(&Cx::new(&d, &w, false), t).unwrap();
+    let n = page(&osis_kit::testing::cx(&d, &w, false), t).unwrap();
     assert!(n.blocks().iter().any(|b| matches!(b, Block::Editor { thing, ak, .. } if *thing == t && ak == NAME.name().as_str())));
 }

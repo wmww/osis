@@ -66,7 +66,7 @@ fn make(a: &Node, b: &Node, home: Tid, label: &str, show: bool) -> Cost {
     keep_all(&mut w, t);
     w.at(home, osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
     w.commit().unwrap();
-    a.db.settle();
+    a.db.settle().unwrap();
     let minting_ops = ops();
     let mut new: Vec<_> = a.db.engine(|e| e.commit_ids()).into_iter().filter(|c| !before.contains(c)).collect();
     new.sort_by_key(|c| a.db.engine(|e| e.header(c).unwrap().ts));
@@ -90,7 +90,7 @@ fn make(a: &Node, b: &Node, home: Tid, label: &str, show: bool) -> Cost {
         b.db.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
     }
     b.db.engine(|e| e.close_pass(p).unwrap());
-    b.db.settle();
+    b.db.settle().unwrap();
     cost.reader_ops = ops();
     let (mg, rg) = (grown(&c0, &a.census()), grown(&r0, &b.census()));
     cost.minting_rows = mg.iter().map(|x| x.2).sum();

@@ -4,11 +4,11 @@ use osis::core::NAME;
 use osis::{Role};
 use osis_kit::store::Data;
 use crate::common::{clock, node};
-use osis_kit::view::{Cx, WindowState};
+use osis_kit::view::WindowState;
 
 fn visibility(d: &Data, t: osis::Tid) -> osis::Result<osis_kit::facets::about::Visibility> {
     let w = WindowState::default();
-    osis_kit::facets::about::visibility(&Cx::new(d, &w, false), t)
+    osis_kit::facets::about::visibility(&osis_kit::testing::cx(d, &w, false), t)
 }
 
 fn sync(a: &Data, b: &Data) {
@@ -154,7 +154,7 @@ fn a_reader_is_offered_no_change() {
         // what would change the thing (a tag is the viewer's own)
         let changes = || {
             let w = WindowState::default();
-            let n = osis_kit::views::page(&Cx::new(&b, &w, false), t).unwrap();
+            let n = osis_kit::views::page(&osis_kit::testing::cx(&b, &w, false), t).unwrap();
             let blocks = n.blocks();
             let of = |x: &Block| match x {
                 Block::Editor { ak, .. } => vec![ak.clone()],

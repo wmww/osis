@@ -14,19 +14,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use crate::view::graph::{Graph, Local, Scope};
 use crate::view::{Summary, TICK};
-use osis::ReadSet;
 use crate::schema::{ARRANGED, Arrange, COLLECTION, Collection, FAVORITES, MODE, Mode, OPEN, THEME, VIEWED_AS, WINDOWS};
 use osis::core::{BODY, HOLDS, NAME, TAG};
-use osis::{BacklinkQuery, Config, Address, Osis, ReadOnly, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
+use osis::{BacklinkQuery, Config, Address, Osis, Reads, Ref, Result, Runtime, Store, Strong, Tid, Weak, p};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Opens the store in `dir`, creating it with an account of its own (osis-account) when `dir`
-/// holds none, dialing the nodes `dial` names (`Config::dial`). Sync runs on osis's own runtime while the app runs. Watch callbacks run on the UI thread, in `db.settle()`: `wake` arranges for
-/// one (`window::Waker`).
-pub fn open(dir: &Path, dial: Vec<Address>, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Osis> {
-    let mut cfg = Config { runtime: Runtime::Own, dial, ..Config::default() };
-    cfg.app.dispatch = osis::Dispatcher::Pump(wake);
+/// holds none, dialing the nodes `dial` names (`Config::dial`). Sync runs on osis's own runtime while the app runs.
+pub fn open(dir: &Path, dial: Vec<Address>) -> Result<Osis> {
+    let cfg = Config { runtime: Runtime::Own, dial, ..Config::default() };
     let store = Store::Dir(dir.to_path_buf());
     match Osis::open(store.clone(), cfg.clone()) {
         Err(osis::Error::NoStore) => {
@@ -49,16 +46,16 @@ pub fn system(ak: &str) -> bool {
 pub use crate::view::registry::Registry;
 
 /// Every read of the view system: what a render, an action or a test asks of a store. It holds
-/// `osis::ReadOnly`, which has no write; `Data` adds those (`Deref`). A render's `Reader` is
-/// `tracking`, so what it reads is what it depends on; `things`, `favorites`, `summary` and
+/// `osis::Reads`, which has no write; `Data` adds those (`Deref`). A render's `Reader` is
+/// its watch's, so what it reads is what it depends on; `things`, `favorites`, `summary` and
 /// `aspects` are shared memos then.
 #[derive(Clone)]
 pub struct Reader {
-    pub db: ReadOnly,
+    pub db: Reads,
     /// The node this reader's render is; `None` outside one.
     pub(crate) scope: Option<Scope>,
-    /// What a read of the time or of links, and tracked handles, come from. Private: a render has no writes.
-    clock: Osis,
+    /// What a node's watch comes from. Private: a render has no writes.
+    osis: Osis,
     pub registry: Arc<Registry>,
 }
 
@@ -93,14 +90,19 @@ impl Data {
 
     /// `Data` again, on another thread.
     pub fn from_parts((db, registry): (Osis, Arc<Registry>)) -> Data {
-        Data { reader: Reader { db: ReadOnly::clone(&db), scope: None, clock: db.clone(), registry }, db }
+        Data { reader: Reader { db: Reads::clone(&db), scope: None, osis: db.clone(), registry }, db }
     }
 }
 
 impl Reader {
-    /// This reader, its reads tracked in `set` under `scope`.
-    pub(crate) fn scoped(&self, set: &ReadSet, scope: Scope) -> Reader {
-        Reader { db: self.clock.tracking(set), scope: Some(scope), clock: self.clock.clone(), registry: self.registry.clone() }
+    /// This reader, reading by `db` under `scope`.
+    pub(crate) fn scoped(&self, db: &Reads, scope: Scope) -> Reader {
+        Reader { db: db.clone(), scope: Some(scope), osis: self.osis.clone(), registry: self.registry.clone() }
+    }
+
+    /// What a node's watch comes from.
+    pub(crate) fn osis(&self) -> &Osis {
+        &self.osis
     }
 
     /// `f`, remembered under `key` and re-run only when what it read differs (equal output stops
@@ -140,7 +142,7 @@ impl Reader {
         Ok(crate::time::now_local())
     }
 
-    /// A local cell's value (`Local`): tracked as a read of osis is. Only a render holds them.
+    /// A local cell's value (`Local`), listened to as a read of osis is. Only a render holds them.
     pub fn local<T: Clone + PartialEq + 'static>(&self, cell: Local<T>) -> Result<T> {
         self.local_at(cell, "")
     }
@@ -222,10 +224,9 @@ impl Reader {
         self.account()?.ok_or_else(|| osis::Error::Invalid("this node acts for no account".into()))
     }
 
-    /// The actors of this account's links to `t` that still work. Not tracked: one comes and goes with a grant on `t`, so
-    /// what shows it reads those too.
+    /// The actors of this account's links to `t` that still work.
     pub fn links_to(&self, t: Tid) -> Result<BTreeSet<osis::ActorId>> {
-        Ok(self.clock.links()?.into_iter().filter(|l| l.target == t).map(|l| l.actor).collect())
+        Ok(self.db.links()?.into_iter().filter(|l| l.target == t).map(|l| l.actor).collect())
     }
 
     /// Whether `t` is home.

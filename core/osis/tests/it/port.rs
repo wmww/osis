@@ -6,7 +6,7 @@ use crate::common::Held as _;
 use crate::common::{TestReads as _, TestWrites as _};
 use crate::common::{Dir, ak, cfg, clock, untyped};
 use osis::internals::{ManualClock, ManualNet};
-use osis::{ActorId, AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Origin, Osis, Role, Tid, Value};
+use osis::{ActorId, AppConfig, ClientSecret, DynamicAspectKey, Error, MemStore, NodeLogin, Osis, Role, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ fn app(net: &ManualNet, c: &Arc<ManualClock>) -> AppConfig {
     a.internals.net = Some(net.clone());
     a.internals.clock = Some(c.clone());
     a.internals.seed = Some(900);
+    a.internals.pump = true;
     a
 }
 
@@ -78,10 +79,9 @@ fn world(role: Option<Role>) -> World {
     World { net, c, a, addr, t, client, secret, actor, home }
 }
 
-fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Value>>) {
-    let (tx, rx) = channel();
-    let s = db.at(t, v()).on_change(move |_, ch| tx.send(ch).unwrap()).unwrap();
-    (s, rx)
+/// A watch of `t`'s `x:v.0`, and what it gave.
+fn changes(db: &Osis, t: Tid) -> (osis::Watch, Receiver<osis::Result<Option<Value>>>) {
+    crate::common::follow(db, move |r| r.at(t, v()).get())
 }
 
 // spec/sync-transport.md §6 (A client's roles): a thing the client's actor may not read answers every
@@ -169,7 +169,7 @@ fn a_write_through_a_node_is_bounded_notes_client_port() {
 
 // spec/sync-transport.md §6, notes/client-port.md §1: a watch at the node hears the value at
 // once, then each change wherever made; once dropped it hears nothing and the node's
-// subscription goes at its next change.
+// goes too.
 #[test]
 fn a_watch_through_a_thin_client() {
     use osis::internals::Internals as _;
@@ -177,28 +177,24 @@ fn a_watch_through_a_thin_client() {
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let before = w.a.watches();
     let (sub, rx) = changes(&cl, w.t);
-    cl.settle();
-    let first = rx.try_recv().unwrap();
-    assert_eq!((first.value, first.origin), (Ok(Some(Value::Int(5))), Origin::Initial));
+    cl.settle().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Ok(Some(Value::Int(5))));
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
-    cl.settle();
-    let ch = rx.try_recv().unwrap();
-    assert_eq!(ch.value, Ok(Some(Value::Int(6))));
-    assert!(matches!(ch.origin, Origin::Local(ref s) if s.author == w.a.author()), "{:?}", ch.origin);
+    cl.settle().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Ok(Some(Value::Int(6))));
     let mut x = cl.write();
     x.at(w.t, v()).set(&Value::Int(7)).unwrap();
     x.commit().unwrap();
-    cl.settle();
-    let ch = rx.try_recv().unwrap();
-    assert!(matches!(ch.origin, Origin::Local(ref s) if s.author == w.client), "{:?}", ch.origin);
+    cl.settle().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Ok(Some(Value::Int(7))));
     assert!(rx.try_recv().is_err(), "an unchanged value is not told again");
     assert_eq!(w.a.watches(), before + 1);
     drop(sub);
+    w.net.run();
+    assert_eq!(w.a.watches(), before, "ended at the node too");
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(8)));
-    cl.settle();
+    cl.settle().unwrap();
     assert!(rx.try_recv().is_err());
-    cl.settle();
-    assert_eq!(w.a.watches(), before, "unsubscribed at the node");
 }
 
 // spec/sync-transport.md §6 (End of a client session): removing the client ends its session:
@@ -208,15 +204,15 @@ fn a_removed_client_is_refused() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let (_sub, rx) = changes(&cl, w.t);
-    cl.settle();
-    rx.try_recv().unwrap();
+    cl.settle().unwrap();
+    assert!(rx.try_recv().is_ok());
     w.c.advance(1);
     assert!(w.a.remove_client(w.client).unwrap());
     // no request in between: the Notify's own check ends it
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
-    w.a.settle();
+    w.a.settle().unwrap();
     w.net.run();
-    cl.settle();
+    assert!(matches!(cl.settle(), Err(Error::Refused(_))));
     assert!(rx.try_recv().is_err(), "an ended session hears nothing");
     assert!(matches!(cl.at(w.t, v()).get(), Err(Error::Refused(_))));
     assert!(matches!(connect(&w.net, &w.c, &w.addr, &w.secret), Err(Error::Refused(_))));
@@ -239,7 +235,6 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
     u(cl.listen(&[]).map(drop));
-    u(cl.at(t, v()).path(osis::p![]).edit_text().map(drop));
 }
 
 // ---- the node side, request by request ----
@@ -396,7 +391,7 @@ fn clients_together_are_bounded() {
 #[test]
 fn subscriptions_per_connection_are_bounded() {
     let w = world(None);
-    let filter = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes()), Value::Str("x:v.0".into()), Value::List(vec![])]);
+    let filter = Value::List(vec![Value::uint(0)]);
     let sub = |id: u32| Msg::Sub { id, max_reply: 1 << 16, filter: filter.clone() };
     let mut msgs = vec![auth_as(None, 1)];
     msgs.extend((1..=4096).map(sub));
@@ -408,14 +403,14 @@ fn subscriptions_per_connection_are_bounded() {
     assert_eq!(error_code(&r[4098]), Some(4), "past the cap");
 }
 
-// spec/wire.md §11.2 (A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`): a Sub's initial reply exactly as long as its `max_reply` is sent; one
+// spec/wire.md §11.2 (A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`): a reply exactly as long as its `max_reply` is sent; one
 // byte shorter a bound, it is too large.
 #[test]
-fn a_subs_initial_reply_at_its_bound_is_sent() {
+fn a_reply_at_its_bound_is_sent() {
     let w = world(None);
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Str("x".repeat(20_000))));
-    let filter = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes()), Value::Str("x:v.0".into()), Value::List(vec![])]);
-    let sub = |max_reply: u64| osis::internals::port_answers(&w.a, 1, true, vec![auth_as(None, 1), Msg::Sub { id: 1, max_reply, filter: filter.clone() }]);
+    let args = vec![Value::bytes(w.t.as_bytes()), Value::Str("x:v.0".into()), Value::List(vec![])];
+    let sub = |max_reply: u64| osis::internals::port_answers(&w.a, 1, true, vec![auth_as(None, 1), Msg::Call { id: 1, max_reply, method: osis::internals::port_method::GET, args: args.clone() }]);
     let first = sub(1 << 16);
     assert!(matches!(outcome(&first[1]), Outcome::Ok { .. }));
     let n = first[1].encode().len() as u64;
@@ -440,12 +435,12 @@ fn a_lost_connection_comes_back() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let (_sub, rx) = changes(&cl, w.t);
-    cl.settle();
-    assert_eq!(rx.try_recv().unwrap().value, Ok(Some(Value::Int(5))));
+    cl.settle().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Ok(Some(Value::Int(5))));
     w.net.set_online(0, false);
     w.net.run();
-    cl.settle();
-    assert!(matches!(rx.try_recv().unwrap().value, Err(Error::Network(_))));
+    assert!(matches!(cl.settle(), Err(Error::Network(_))));
+    assert!(matches!(rx.try_recv().unwrap(), Err(Error::Network(_))));
     assert!(matches!(cl.at(w.t, v()).get(), Err(Error::Network(_))));
     w.net.set_online(0, true);
     w.net.run();
@@ -454,9 +449,8 @@ fn a_lost_connection_comes_back() {
     w.net.run();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));
-    cl.settle();
-    let got: Vec<_> = rx.try_iter().map(|c| c.value).collect();
-    assert_eq!(got, vec![Ok(Some(Value::Int(5))), Ok(Some(Value::Int(6)))]);
+    cl.settle().unwrap();
+    assert_eq!(rx.try_iter().last(), Some(Ok(Some(Value::Int(6)))));
 }
 
 // notes/api.md Sync configuration: the URL's scheme says the login: a socket takes no secret,
@@ -514,9 +508,9 @@ fn a_socket_client_over_a_real_socket() {
     assert_eq!(cl.author(), a.author());
     assert_eq!(cl.at(t, v()).get().unwrap(), Some(Value::Int(5)));
     let (_sub, rx) = changes(&cl, t);
-    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap().value, Ok(Some(Value::Int(5))));
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap(), Ok(Some(Value::Int(5))));
     crate::common::commit_with(&a, |x| x.at(t, v()).set(&Value::Int(6)));
-    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap().value, Ok(Some(Value::Int(6))));
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap(), Ok(Some(Value::Int(6))));
     let mut x = cl.write();
     x.at(t, v()).set(&Value::Int(7)).unwrap();
     x.commit().unwrap();
@@ -631,17 +625,9 @@ fn notifies() -> u64 {
     osis::internals::costs::take().into_iter().find(|(k, ..)| *k == "port: notify").map_or(0, |(.., n)| n)
 }
 
-/// `on_thing_change` of `t` through `db`, into a channel.
-fn thing_changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Value>>) {
-    let (tx, rx) = channel();
-    let s = db.on_thing_change(t, move |_, ch| tx.send(ch).unwrap()).unwrap();
-    (s, rx)
-}
-
-// notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles): a watch
-// through a thin client, of a value (`on_change`) or of a thing (`on_thing_change`), hears the
-// first value, then each change; one on a thing the client's actor may not read hears what one on a
-// never-known thing hears: nothing when the thing changes.
+// notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles): a watch through a thin client, whatever it
+// reads, hears each change of that; one of a thing the client's actor may not read hears what one of a never-known thing
+// hears: nothing on the wire when the thing changes.
 #[test]
 fn a_hidden_thing_notifies_nothing() {
     let w = world(None);
@@ -652,77 +638,71 @@ fn a_hidden_thing_notifies_nothing() {
     w.a.set_role(seen, w.client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let never = Tid::from_bytes([9; 24]);
-    let (_a, hidden) = changes(&cl, w.t);
-    let (_b, unknown) = changes(&cl, never);
-    let (_c, read) = changes(&cl, seen);
-    let (_d, thing_hidden) = thing_changes(&cl, w.t);
-    let (_e, thing_unknown) = thing_changes(&cl, never);
-    let (_f, thing_read) = thing_changes(&cl, seen);
-    cl.settle();
+    let all = |t: Tid| crate::common::follow(&cl, move |r| (r.at(t, v()).get(), r.aspects(t).map(|a| a.len()), r.at(t, osis::core::GRANTS).get()));
+    let ((_a, hidden), (_b, unknown), (_c, read)) = (all(w.t), all(never), all(seen));
+    cl.settle().unwrap();
     for rx in [&hidden, &unknown] {
-        let first = rx.try_recv().unwrap();
-        assert_eq!((first.value, first.origin), (Ok(None), Origin::Initial));
+        assert_eq!(rx.try_recv().unwrap(), (Ok(None), Ok(0), Ok(None)));
     }
-    read.try_recv().unwrap();
-    let first: Vec<_> = thing_read.try_iter().collect();
-    assert!(first.iter().any(|c| c.ak == ak("x:v.0") && c.value == Ok(Some(Value::Int(1))) && c.origin == Origin::Initial), "{first:?}");
+    assert!(read.try_recv().is_ok());
     osis::internals::costs::take();
     for n in 6..9 {
         crate::common::commit_with(&w.a, |x| {
             x.at(w.t, v()).set(&Value::Int(n))?;
             x.at(seen, v()).set(&Value::Int(n))
         });
-        cl.settle();
-        assert_eq!(read.try_recv().unwrap().value, Ok(Some(Value::Int(n))));
-        let c = thing_read.try_recv().unwrap();
-        assert_eq!((c.ak, c.value), (ak("x:v.0"), Ok(Some(Value::Int(n)))));
-        assert!(matches!(c.origin, Origin::Local(ref s) if s.author == w.a.author()), "{:?}", c.origin);
+        cl.settle().unwrap();
+        assert_eq!(read.try_recv().unwrap().0, Ok(Some(Value::Int(n))));
     }
+    let other = w.a.add_client(w.a.node_root(), None).unwrap().0;
+    w.a.set_role(w.t, other, crate::common::full(Role::Read), Default::default()).unwrap();
+    w.a.set_role(seen, other, crate::common::full(Role::Read), Default::default()).unwrap();
+    cl.settle().unwrap();
+    assert_eq!(read.try_recv().unwrap().2, Ok(Some(w.a.grants(seen).unwrap())));
     assert!(hidden.try_recv().is_err() && unknown.try_recv().is_err());
-    assert!(thing_hidden.try_recv().is_err() && thing_unknown.try_recv().is_err());
-    assert_eq!(notifies(), 6, "one per change of the thing it reads and watch, none of the hidden one");
-    w.net.set_online(0, false);
-    w.net.run();
-    cl.settle();
-    assert!(thing_read.try_iter().all(|c| matches!(c.value, Err(Error::Network(_)))));
-    assert!(thing_hidden.try_recv().is_err() && thing_unknown.try_recv().is_err(), "nothing told, nothing lost");
+    assert_eq!(notifies(), 4, "one per change of the thing it reads, none of the hidden one");
 }
 
-// notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles):
-// `on_grants_change` through a thin client hears the grants, then each change; one on a thing
-// the client's actor may not read hears what one on a never-known thing hears: the empty grants, once.
+// notes/client-port.md §1 (Watches): through a client too, all that one reading reads is of one moment, whatever is written at
+// the node between two of its reads; what the node told once is read again with no request.
 #[test]
-fn a_grants_watch_through_a_thin_client() {
-    let w = world(Some(Role::Read));
-    let mut x = w.a.write();
-    let hidden = x.create_held().unwrap();
-    x.at(hidden, v()).set(&Value::Int(1)).unwrap();
-    x.commit().unwrap();
+fn a_reading_through_a_thin_client_is_of_one_moment() {
+    use osis::internals::Internals as _;
+    let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let grants = |t: Tid| {
-        let (tx, rx) = channel();
-        (cl.at(t, osis::core::GRANTS).on_change(move |_, g| tx.send(g.value).unwrap()).unwrap(), rx)
+    let u = untyped("x:u.0");
+    let both = |n: i64| crate::common::commit_with(&w.a, |x| {
+        x.at(w.t, v()).set(&Value::Int(n))?;
+        x.at(w.t, untyped("x:u.0")).set(&Value::Int(n))
+    });
+    both(1);
+    let wa = cl.watch(|_| ());
+    let runs = std::cell::Cell::new(0);
+    let read = |between: bool| wa.read(|r| {
+        let a = r.at(w.t, v()).get().unwrap();
+        runs.set(runs.get() + 1);
+        if between && runs.get() == 1 {
+            both(2);
+        }
+        (a, r.at(w.t, u.clone()).get().unwrap())
+    });
+    let two = || Some(Value::Int(2));
+    assert_eq!((read(true), runs.get()), ((two(), two()), 2), "run again at a later moment");
+    let before = {
+        w.net.set_online(0, false);
+        assert_eq!(read(false), (two(), two()), "nothing asked");
+        w.net.set_online(0, true);
+        w.a.watches()
     };
-    let (_a, seen) = grants(w.t);
-    let (_b, hid) = grants(hidden);
-    let (_c, unknown) = grants(Tid::from_bytes([9; 24]));
-    cl.settle();
-    assert_eq!(seen.try_recv().unwrap().unwrap(), Some(w.a.grants(w.t).unwrap()));
-    let other = w.a.add_client(w.a.node_root(), None).unwrap().0;
-    osis::internals::costs::take();
-    w.a.set_role(hidden, other, crate::common::full(Role::Read), Default::default()).unwrap();
-    cl.settle();
-    assert_eq!(notifies(), 0, "a hidden thing's grants change tells nothing on the wire");
-    w.a.set_role(w.t, other, crate::common::full(Role::Read), Default::default()).unwrap();
-    cl.settle();
-    assert_eq!(notifies(), 1);
-    let now = seen.try_recv().unwrap().unwrap().unwrap();
-    assert!(now.contains_key(&other));
-    assert_eq!(now, w.a.grants(w.t).unwrap());
-    for rx in [&hid, &unknown] {
-        assert_eq!(rx.try_recv().unwrap().unwrap(), None);
-        assert!(rx.try_recv().is_err());
-    }
+    w.net.run();
+    let _ = cl.at(w.t, v()).get();
+    w.net.run();
+    assert_eq!(read(false), (two(), two()));
+    wa.read(|r| r.at(w.t, v()).get().unwrap());
+    w.net.run();
+    both(3);
+    cl.settle().unwrap();
+    assert_eq!(w.a.watches(), before - 1, "the node reads what the client does");
 }
 
 // ---- the API's rows that are one call each (notes/client-port.md §2) ----
@@ -802,58 +782,50 @@ fn a_listing_page_fits_a_reply_notes_client_port() {
     assert!(several > 1, "{several} pages");
 }
 
-/// What a commit listener heard since the last call, as (id, the part's body on `t`'s `k`).
-fn events(db: &Osis, rx: &Receiver<osis::CommitEvent>, t: Tid, k: &str) -> Vec<(osis::CommitId, Option<osis::Body<Value>>)> {
-    db.settle();
-    rx.try_iter()
-        .map(|e| match e {
-            osis::CommitEvent::Commit { id, commit } => (id, commit.map(|c| crate::common::part(&c, t, &ak(k)).body)),
-            e => panic!("{e:?}"),
-        })
-        .collect()
+/// What a hearing heard since the last call, as (id, the part's body on `t`'s `k`).
+fn events(db: &Osis, rx: &Receiver<osis::Commit>, t: Tid, k: &str) -> Vec<(osis::CommitId, osis::Body<Value>)> {
+    db.settle().unwrap();
+    rx.try_iter().map(|c| (c.stamp.id, crate::common::part(&c, t, &ak(k)).body)).collect()
 }
 
-// notes/client-port.md §2 (Commits): `on_fire` and `on_write` through a socket client hear each
-// commit made at the node, as the node's own listeners do; one dropped hears no more.
+// notes/client-port.md §2 (Commits): `on_fire` through a socket client hears each
+// fire made at the node, as the node's own does; one dropped hears no more.
 #[test]
-fn commit_listeners_through_a_socket_notes_client_port() {
+fn fires_through_a_socket_notes_client_port() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-listen");
     let (t, _) = history(&a);
-    let (txf, fires) = channel();
-    let (txw, writes) = channel();
-    let f = cl.at(t, signal()).on_fire(move |_, e| txf.send(e).unwrap()).unwrap();
-    let _w = cl.on_write(&crate::common::one(t, &v()), move |_, e| txw.send(e).unwrap()).unwrap();
-    let (txh, here) = channel();
-    let _h = a.at(t, signal()).on_fire(move |_, e| txh.send(e).unwrap()).unwrap();
+    let ((txf, fires), (txh, here)) = (channel(), channel());
+    let f = cl.on_fire(t, signal(), move |c| txf.send(c.unwrap()).unwrap());
+    let _h = a.on_fire(t, signal(), move |c| txh.send(c.unwrap()).unwrap());
+    // (another's fires are heard once the node was asked)
+    cl.settle().unwrap();
     let fired = crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("new"))).stamp.id;
-    let set = crate::common::commit_with(&cl, |w| w.at(t, v()).set(&Value::Int(3))).stamp.id;
+    crate::common::commit_with(&cl, |w| w.at(t, v()).set(&Value::Int(3)));
     let heard = events(&cl, &fires, t, "x:log~0");
-    assert_eq!(heard, vec![(fired, Some(osis::Body::Held(Some(text("new")))))]);
+    assert_eq!(heard, vec![(fired, osis::Body::Held(Some(text("new"))))]);
     assert_eq!(heard, events(&a, &here, t, "x:log~0"));
-    assert_eq!(events(&cl, &writes, t, "x:v.0"), vec![(set, Some(osis::Body::Held(Some(Value::Int(3)))))]);
     drop(f);
     crate::common::commit_with(&a, |w| w.at(t, signal()).fire(&text("later")));
-    // a dropped listener goes at its next Notify, which it does not pass on
     assert_eq!(events(&cl, &fires, t, "x:log~0"), vec![]);
 }
 
-// notes/client-port.md §2 (Rows that wait): dropping a wait's future ends it at the node, as
+// notes/client-port.md §2 (The row that waits): dropping a wait's future ends it at the node, as
 // dropping it locally does.
 #[test]
 fn a_dropped_wait_ends_at_the_node_notes_client_port() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-drop-wait");
-    // a thing never known there: its wait runs on
-    let t = a.write().create_held().unwrap();
+    // a link whose node is away: its redeem runs on
+    let (b, _) = node(&net, 2, &c);
+    let t = b.commit_with(|w| w.create_held()).unwrap();
+    let link = b.make_link(t, Role::Read, b.node_root(), Default::default()).unwrap();
+    net.set_online(2, false);
     {
-        let mut f = std::pin::pin!(cl.wait_synced(osis::SyncScope::Thing(t)));
-        for _ in 0..3 {
-            assert!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending(), "never known there");
-            net.run();
-        }
+        let mut f = std::pin::pin!(cl.redeem(&link, cl.node_root()));
+        assert!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending(), "nobody answers");
         assert_eq!(osis::internals::port_waits(&a), 1);
     }
     net.run();
@@ -870,17 +842,15 @@ fn notifications_through_a_socket_notes_client_port() {
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-diag");
     let (tx, rx) = channel();
     let node = cl.node_root();
-    let _d = cl.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
+    let _d = cl.on_fire(node, osis::core::NOTIFICATION, move |c| tx.send(c).unwrap());
+    cl.settle().unwrap();
     let t = a.commit_with(|w| w.create_held()).unwrap();
-    let _p = a.at(t, v()).on_change(|_, ch| assert!(ch.value != Ok(Some(Value::Int(9))), "a callback that panics")).unwrap();
+    let _p = a.watch(move |w| assert!(w.read(|r| r.at(t, v()).get()) != Ok(Some(Value::Int(9))), "a call that panics"));
     crate::common::commit_with(&a, |w| w.at(t, v()).set(&Value::Int(9)));
-    a.settle();
-    cl.settle();
-    let got: Vec<_> = rx.try_iter().filter_map(|e| match e {
-        osis::CommitEvent::Commit { commit: Some(c), .. } => match c.at(node, osis::core::NOTIFICATION)?.body {
-            osis::Body::Held(n) => n?.kind,
-            _ => None,
-        },
+    a.settle().unwrap();
+    cl.settle().unwrap();
+    let got: Vec<_> = rx.try_iter().filter_map(|c| match c.unwrap().at(node, osis::core::NOTIFICATION)?.body {
+        osis::Body::Held(n) => n?.kind,
         _ => None,
     }).collect();
     assert!(got.contains(&osis::core::NotificationKind::Callback), "{got:?}");
@@ -906,8 +876,8 @@ fn a_main_session_holds_by_its_node_root() {
 
 // notes/client-port.md §0 (a main session is the node), spec/wire.md §11.2: through its socket
 // a main session makes every call that does not need its own process to be the node, each
-// answered as the node answers it in process: backlinks and holds and their watch, sharing,
-// keys, links, clients, forks and their watch, the node's addresses.
+// answered as the node answers it in process: backlinks, holds, links, forks and how things sync, and a watch of them, sharing,
+// keys, clients, the node's addresses.
 #[test]
 fn a_main_session_makes_the_nodes_calls() {
     let c = clock();
@@ -915,16 +885,16 @@ fn a_main_session_makes_the_nodes_calls() {
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-main");
     let (t, u) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     let q = osis::BacklinkQuery::default();
-    let (tx, pages) = channel();
-    let _b = cl.on_backlinks_change(t, &q, move |_, p| tx.send(p.unwrap()).unwrap()).unwrap();
-    cl.settle();
-    assert_eq!(pages.try_recv().unwrap(), a.backlinks(t, &q).unwrap(), "the page now");
+    let all = q.clone();
+    let (_b, pages) = crate::common::follow(&cl, move |r| (r.backlinks(t, &all).unwrap(), r.links().unwrap(), r.forks().unwrap(), r.status(t).unwrap()));
+    cl.settle().unwrap();
+    assert_eq!(pages.try_recv().unwrap(), (a.backlinks(t, &q).unwrap(), a.links().unwrap(), a.forks().unwrap(), a.status(t).unwrap()), "as they read now");
     a.commit_with(|w| w.at(u, osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
-    cl.settle();
+    cl.settle().unwrap();
     let page = a.backlinks(t, &q).unwrap();
     assert!(page.backlinks.iter().any(|b| b.tid == u), "{page:?}");
     assert_eq!(cl.backlinks(t, &q).unwrap(), page);
-    assert_eq!(pages.try_recv().unwrap(), page, "and on a change");
+    assert_eq!(pages.try_recv().unwrap().0, page, "and on a change");
     assert!(cl.holds(u, t).unwrap());
     // an actor known here: a client's
     let (x, secret) = cl.add_client(cl.node_root(), None).unwrap();

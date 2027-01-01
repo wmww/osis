@@ -5,16 +5,16 @@
 //! lengths, spec/wire.md §6).
 
 use crate::error::{Error, Result};
-use crate::handle::ReadOnly;
+use crate::handle::Reads;
 use crate::read::{PathRef, ak_of};
 use osis_base::{Link, Tid, Value};
 use osis_schema::{AspectKey, ValueKey};
-use osis_schema::{Path, Type, type_at};
+use osis_schema::Path;
 use std::io::{Read, Seek, SeekFrom};
 
 /// The payload of a string or blob position, read lazily.
 pub struct ValueStream {
-    db: ReadOnly,
+    db: Reads,
     tid: Tid,
     src: Src,
     /// Payload length in bytes.
@@ -48,10 +48,10 @@ fn tree_reader(link: Link) -> osis_blob::TreeReader {
 }
 
 impl ValueStream {
-    fn open(db: &ReadOnly, tid: Tid, v: Value) -> Result<ValueStream> {
+    fn open(db: &Reads, tid: Tid, v: Value) -> Result<ValueStream> {
         match v {
-            Value::Str(s) => Ok(ValueStream { db: db.clone(), tid, len: s.len() as u64, held: s.len(), src: Src::Inline(s.into_bytes()), pos: 0, chunks: 0 }),
-            Value::Bytes(b) => Ok(ValueStream { db: db.clone(), tid, len: b.len() as u64, held: b.len(), src: Src::Inline(b), pos: 0, chunks: 0 }),
+            Value::Str(s) => Ok(ValueStream { db: db.outside(), tid, len: s.len() as u64, held: s.len(), src: Src::Inline(s.into_bytes()), pos: 0, chunks: 0 }),
+            Value::Bytes(b) => Ok(ValueStream { db: db.outside(), tid, len: b.len() as u64, held: b.len(), src: Src::Inline(b), pos: 0, chunks: 0 }),
             Value::Link(link) => {
                 let mut reader = Box::new(tree_reader(*link));
                 let (mut first, mut chunks) = (Vec::new(), 0);
@@ -59,7 +59,7 @@ impl ValueStream {
                     if let Some((_, len, n)) = osis_blob::string_head(&first).map_err(|_| not_string())? {
                         break (len, n);
                     }
-                    match db.shown()?.next_chunk(&tid, &mut reader)? {
+                    match db.shown()?.v.next_chunk(&tid, &mut reader)? {
                         Some(c) => first.extend(c),
                         None => return Err(not_string()),
                     }
@@ -67,7 +67,7 @@ impl ValueStream {
                 };
                 let held = first.len() + reader.path_links() * std::mem::size_of::<Link>();
                 let src = Src::Tree { reader, buf: first, start: 0, at: head, head: head as u64 };
-                Ok(ValueStream { db: db.clone(), tid, len, src, pos: 0, chunks, held })
+                Ok(ValueStream { db: db.outside(), tid, len, src, pos: 0, chunks, held })
             }
             _ => Err(not_string()),
         }
@@ -104,7 +104,7 @@ impl ValueStream {
             }
             Src::Tree { reader, buf, start, at, .. } => {
                 while *at >= buf.len() {
-                    match self.db.shown()?.next_chunk(&tid, reader)? {
+                    match self.db.shown()?.v.next_chunk(&tid, reader)? {
                         Some(c) => {
                             *start += buf.len() as u64;
                             *buf = c;
@@ -163,7 +163,7 @@ impl Seek for ValueStream {
     }
 }
 
-impl ReadOnly {
+impl Reads {
     /// The stored value at `path` of an aspect, links unmaterialized.
     fn raw_at<K: AspectKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<(Tid, Value)>> {
         let ak = ak_of(key)?;
@@ -171,17 +171,17 @@ impl ReadOnly {
     }
 }
 
-impl<K: ValueKey, H: std::borrow::Borrow<ReadOnly>> PathRef<'_, '_, K, H> {
+impl<K: ValueKey> PathRef<'_, '_, K> {
     /// The string or blob here as a stream (`Read + Seek`), of any size. `None` when absent.
     pub fn stream(&self) -> Result<Option<ValueStream>> {
         let (db, tid, key, path) = self.read_parts();
         db.local("stream")?;
-        if db.tracking.is_some() {
+        if db.reading.is_some() {
             // the link, not the bytes: a change of the value is a new link, and one whose bytes are to come reads otherwise
             // once they are here
             let (ak, at) = (ak_of(key)?, path.clone());
             let name = format!("raw {}", crate::read::value_key(tid, &ak, path));
-            db.read_answer(|| name, crate::track::digest, move |r| {
+            db.read_answer(|| name, crate::watch::digest, move |r| {
                 let v = r.raw_at(tid, &ak, &at)?;
                 let here = if let Some(Value::Link(l)) = &v { r.v.holds_blob(&l.blob)? } else { true };
                 Ok((v, here))
@@ -192,12 +192,4 @@ impl<K: ValueKey, H: std::borrow::Borrow<ReadOnly>> PathRef<'_, '_, K, H> {
             None => Ok(None),
         }
     }
-}
-
-/// The schema type at a path of a key, if typed, its names expanded to a structure
-/// (`Schema::expand`: `markdown` is `text`); one that does not expand as it is, for the write to refuse.
-pub(crate) fn type_of<K: AspectKey>(key: &K, path: &Path) -> Result<Option<Type>> {
-    let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return Ok(None) };
-    let t = type_at(s, ty, path)?.0;
-    Ok(Some(s.expand(&t).map_or(t.clone(), std::borrow::Cow::into_owned)))
 }

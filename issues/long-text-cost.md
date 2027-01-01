@@ -4,7 +4,7 @@
 > Tags: performance, crdt, engine, osis, bench
 
 Found by profile: three quarters of the time of typing into a 12 kB text and saving is `osis_crdt::stream::stream`. What reads the whole text:
-- A text session reads its field again at every change, its own save's echo included (`merge` in core/osis/src/text.rs).
+- A text session reads its field again at every change, its own save's echo included (`merge` in libs/kit/src/text_session.rs).
 - A writer compacts each time what a snapshot frees passes twice its size: in a text typed a line a commit, every few dozen saves.
 - Sync's reading of what the save changed (`Read::settle`).
 

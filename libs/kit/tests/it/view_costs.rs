@@ -22,7 +22,7 @@ mod rows {
     use osis::core::NAME;
     use osis_kit::facets::create;
     use osis_kit::testing::Screen;
-    use osis_kit::view::{Config, Costs, Cx, Tree, ViewSpec, WindowState};
+    use osis_kit::view::{Config, Costs, Tree, ViewSpec, WindowState};
     use crate::view_tree::{data, name};
 
     /// Rows built by changing one row and by adding one, and the memo runs of the change.
@@ -31,7 +31,7 @@ mod rows {
         let tag = big(&d, n);
         let first = rows_keys(&d, &WindowState::default(), &rows_spec(tag))[0].parse().unwrap();
         let w = WindowState::default();
-        Cx::new(&d, &w, false);
+        osis_kit::testing::cx(&d, &w, false);
         let (mut tree, mut screen) = (Tree::default(), Screen::default());
         let mut spec = ViewSpec::new("collection", tag);
         spec.config = Config::default().with("arrange", arrange);
@@ -39,7 +39,7 @@ mod rows {
         w.graph.take_costs();
         screen.rows = 0;
         let step = |tree: &mut Tree, screen: &mut Screen, w: &WindowState| {
-            Cx::new(&d, w, false);
+            osis_kit::testing::cx(&d, w, false);
             tree.update(w, screen).unwrap();
             w.graph.take_costs()
         };
@@ -97,13 +97,13 @@ mod rows {
         let above = d.create_note().unwrap();
         name(&d, above, "a first");
         d.add_tag(above, tag).unwrap();
-        d.db.settle();
+        d.db.settle().unwrap();
         assert_eq!(keys(&w), seen);
         // a row sorted in just before the anchor: the rows from the anchor on stay as they were
         let near = d.create_note().unwrap();
         name(&d, near, "note 0039 x");
         d.add_tag(near, tag).unwrap();
-        d.db.settle();
+        d.db.settle().unwrap();
         let after = keys(&w);
         assert_eq!(after.iter().position(|k| *k == anchor), Some(2), "{after:?}");
         assert_eq!(after[2..], seen[2..]);
@@ -111,7 +111,7 @@ mod rows {
 
     fn rows_keys(d: &osis_kit::store::Data, w: &WindowState, spec: &ViewSpec) -> Vec<String> {
         use osis_kit::view::Block;
-        let cx = Cx::new(d, w, false);
+        let cx = osis_kit::testing::cx(d, w, false);
         let s = osis_kit::views::render(&cx, "c", spec).unwrap();
         s.blocks.iter().find_map(|b| if let Block::List(l) = b { Some(l.rows().iter().map(|r| r.key.clone()).collect()) } else { None }).unwrap()
     }
@@ -150,7 +150,7 @@ mod rows {
         w.graph.set_local_at(LIST_WINDOW, "c#items", ListWindow { anchor: Some(k.clone()), row: Some(40), before: 2, after: 3, scope: String::new() });
         assert_eq!(rows_keys(&d, &w, &spec), all[38..43].to_vec());
         d.delete(k.parse().unwrap()).unwrap();
-        d.db.settle();
+        d.db.settle().unwrap();
         assert_eq!(rows_keys(&d, &w, &spec), [&all[38..40], &all[41..44]].concat(), "the neighbour took its place");
     }
 
@@ -176,7 +176,7 @@ mod rows {
         big(&d, 100);
         let w = WindowState::default();
         let results = |w: &WindowState| {
-            let cx = Cx::new(&d, w, false);
+            let cx = osis_kit::testing::cx(&d, w, false);
             let s = osis_kit::views::render(&cx, "r", &ViewSpec::new("results", d.home().unwrap())).unwrap();
             s.blocks.iter().find_map(|b| if let Block::List(l) = b { Some(l.rows().iter().map(|r| r.key.clone()).collect::<Vec<_>>()) } else { None }).unwrap()
         };

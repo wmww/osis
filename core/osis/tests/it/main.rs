@@ -13,8 +13,6 @@ mod watch;
 mod write_ops;
 mod scale;
 mod codegen;
-mod text;
-mod tracking;
 mod minting;
 mod thing_cost;
 mod sync;

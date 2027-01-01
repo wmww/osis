@@ -1,6 +1,6 @@
 //! Carets kept across merges into text sessions (`edit::shown_edits`, `edit::map_byte`).
 use osis_kit::edit::{map_byte, shown_edits};
-use osis::Splice;
+use osis_kit::text_session::Splice;
 
 /// A caret kept across a remote merge: through the reported edits when they lead from the shown
 /// text to the session's, else through one diffed splice; byte indices, multi-byte chars.

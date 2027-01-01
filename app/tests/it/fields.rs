@@ -64,8 +64,8 @@ fn edits_are_well_typed() {
     let d = crate::common::data();
     let e = osis_kit::facets::create(&d, "event").unwrap();
     osis_app::facets::event_time::set_repeat(&d, e, Some(osis_app::event::RepeatFreq::Weekly)).unwrap();
-    let s = d.db.at(e, BODY).path(osis::p![]).edit_text().unwrap();
-    s.edit("", "line one\nline two\n").unwrap();
+    let s = osis_kit::text_session::TextSession::open(&d.db, e, d.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    s.edit("", "line one\nline two\n");
     s.commit().unwrap();
     drop(s);
     let rows = d.field_rows(e).unwrap();
@@ -105,7 +105,7 @@ fn a_tile_tells_of_emails_it_cannot_read() {
     w.at(c, osis_app::contact::EMAILS).set(&many).unwrap();
     w.commit().unwrap();
     let w = osis_kit::view::WindowState::default();
-    assert!(matches!(osis_kit::view::Cx::new(&d, &w, false).summary(c), Err(osis::Error::TooLarge { .. })));
+    assert!(matches!(osis_kit::testing::cx(&d, &w, false).summary(c), Err(osis::Error::TooLarge { .. })));
 }
 
 /// A value that cannot be read shows as such, read-only: an empty editable row could overwrite it.

@@ -3,8 +3,7 @@
 //! and the client socket's directory rules. Real timers run here; no assert is on wall time.
 
 use crate::common::*;
-use osis::{Error, Osis, Runtime, Store, Value};
-use std::time::Duration;
+use osis::{Error, Osis, Runtime, Store};
 
 fn at(dir: &std::path::Path, rt: Runtime) -> osis::internals::Opening {
     let mut c = osis::internals::Opening::at(Store::Dir(dir.to_path_buf()));
@@ -105,32 +104,6 @@ fn a_store_open_elsewhere_is_in_use() {
     assert_eq!(open().unwrap().close().unwrap(), osis::Close::Closed, "free once the other process ends");
 }
 
-/// A node in memory on `Runtime::Own`, on manual clock `c`.
-fn own(c: &std::sync::Arc<osis::internals::ManualClock>) -> Osis {
-    let mut o = cfg(0, osis::MemStore::new(), c);
-    o.runtime = Runtime::Own;
-    o.app.internals.idle_commit = Some(Duration::from_millis(20));
-    osis::internals::create(o).unwrap()
-}
-
-// notes/api.md Text editing sessions, notes/principles.md (Core permits: one commit per editing
-// pause): with a runtime, a session commits after a pause without edits, with no further
-// edit or call.
-#[test]
-fn a_text_session_commits_when_idle() {
-    let db = own(&clock());
-    db.register_schema("t.osis", "revision 1;\naspect n:body.0: text;\n").unwrap();
-    let k = db.aspect_key("n:body.0").unwrap();
-    let t = db.commit_with(|w| w.create_held()).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _w = db.on_write(&one(t, &k), move |_, e| drop(tx.send(e))).unwrap();
-    let s = db.at(t, k.clone()).path(osis::p![]).edit_text().unwrap();
-    s.edit("", "typed").unwrap();
-    recv(&rx);
-    assert_eq!(db.at(t, k).get().unwrap(), Some(Value::Str("typed".into())));
-    drop(s);
-}
-
 // notes/api.md Handle and lifecycle: `close` returns `Closed` only once the node's sync driver is
 // gone, on the app's runtime (so the app may shut it down next) and on osis's own (shut down after
 // the driver, never from it: a task that shuts its runtime down goes on polling it, and a timer
@@ -162,10 +135,7 @@ fn close_returns_once_the_driver_is_gone() {
         let mut o = at(&dir.0, rt);
         o.app.internals.no_listen = true;
         o.app.internals.driver_step = Some(hook.clone());
-        let kept = Dropped(gone_tx);
-        o.app.internals.text_save = Some(Arc::new(move || {
-            let _ = &kept;
-        }));
+        o.app.internals.kept = Some(Arc::new(Mutex::new(Dropped(gone_tx))));
         let db = osis::internals::create(o).unwrap();
         db.listen(&[osis::socket_url(&dir.0).unwrap()]).unwrap();
         // a client's arrival is a step of the driver's; the client's own outcome does not matter

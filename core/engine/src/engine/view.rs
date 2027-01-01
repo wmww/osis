@@ -305,6 +305,28 @@ impl View {
         self.judged(|st| st.forks(max, true))
     }
 
+    /// Whether the time this is read at is at or past `t`.
+    pub fn reached(&self, t: osis_base::Time) -> bool {
+        self.judged(|st| st.time.reached(t.0))
+    }
+
+    /// The links whose seed this node holds, each its actor and what is kept of it (`Engine::held_links`).
+    pub fn links(&self) -> Result<Vec<(ActorId, osis_schema::core_types::KeptLink)>> {
+        use osis_schema::core_types as ct;
+        let ak = ct::LINK.name();
+        let keep: Vec<Tid> = self.judged(|st| st.ix.aspect_things.get(&ak).into_iter().flatten().copied().collect());
+        let mut out = Vec::new();
+        for t in keep {
+            // (one that does not read as its type is none)
+            if let Some(k) = self.get_within(&t, &ak, None)?.and_then(|v| <ct::KeptLink as osis_schema::Codec>::from_value(&v).ok()) {
+                out.push((osis_blob::ShareLink::actor(&osis_crypto::Secret32::from_bytes(k.seed)).1.id(), k));
+            }
+        }
+        out.sort_by_key(|(a, _)| *a);
+        out.dedup_by_key(|(a, _)| *a);
+        Ok(out)
+    }
+
     /// The node's actor.
     pub fn node_actor(&self) -> ActorId {
         self.st().me()

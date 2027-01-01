@@ -5,8 +5,8 @@
 
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{Body, CommitEvent, CommitFrom, CommitId, CommitKind, CommitQuery, Error, Osis, Scope, Tid, Value};
-use std::sync::mpsc::{Receiver, channel};
+use osis::{Body, CommitFrom, CommitId, CommitKind, CommitQuery, Error, Osis, Scope, Tid, Value};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 fn msg() -> osis::Ak {
@@ -40,36 +40,28 @@ fn bodies(db: &Osis, t: Tid, k: &osis::Ak) -> Vec<Body<Value>> {
     db.writes(&one(t, &key(k.clone())), &q).unwrap().commits.iter().map(|c| part(c, t, k).body).collect()
 }
 
-fn watch(db: &Osis, t: Tid, k: osis::Ak) -> (osis::Subscription, Receiver<CommitEvent>) {
-    let (tx, rx) = channel();
-    let sub = db.on_write(&one(t, &key(k)), move |_, e| tx.send(e).unwrap()).unwrap();
-    (sub, rx)
+/// A page of `k`'s commits through a watch, each time it reads otherwise: the ids listed.
+fn watch(db: &Osis, t: Tid, k: osis::Ak) -> (osis::Watch, Receiver<Vec<CommitId>>) {
+    follow(db, move |r| r.writes(&one(t, &key(k.clone())), &page(CommitFrom::Oldest, 100)).unwrap().commits.iter().map(|c| c.stamp.id).collect())
 }
 
-/// What the listener said since the last call.
-fn heard(db: &Osis, rx: &Receiver<CommitEvent>) -> Vec<CommitEvent> {
-    db.settle();
-    rx.try_iter().collect()
-}
-
-/// The commits a listener heard of, listed or not.
-fn ids(evs: &[CommitEvent]) -> Vec<(CommitId, bool)> {
-    evs.iter().filter_map(|e| if let CommitEvent::Commit { id, commit } = e { Some((*id, commit.is_some())) } else { None }).collect()
+/// What it was last told.
+fn heard(db: &Osis, rx: &Receiver<Vec<CommitId>>) -> Option<Vec<CommitId>> {
+    db.settle().unwrap();
+    rx.try_iter().last()
 }
 
 // spec/validity.md §2, notes/api.md Commits: through
-// the API a page carries value, author, times, kind and validity; the listener tells a new commit
-// with no read of a page; a page past the cap ends early and says more.
+// the API a page carries value, author, times, kind and validity; a watch of a page hears a new commit; a page past the cap ends early and says more.
 #[test]
 fn page_and_listener() {
     let db = db(0);
     let t = thing(&db);
-    let (_sub, rx) = watch(&db, t, msg());
+    let (_w, rx) = watch(&db, t, msg());
     let a = say(&db, t, "one");
-    let got = heard(&db, &rx);
-    let [CommitEvent::Commit { id, commit: Some(c) }] = got.as_slice() else { panic!("{got:?}") };
-    assert_eq!(*id, a);
-    let p = part(c, t, &msg());
+    assert_eq!(heard(&db, &rx), Some(vec![a]));
+    let c = db.at(t, key(msg())).commit(a).unwrap().unwrap();
+    let p = part(&c, t, &msg());
     assert_eq!((p.body, p.valid, c.stamp.author, c.kind), (Body::Held(Some(s("one"))), true, db.author(), CommitKind::Content));
     say(&db, t, "two");
     let got = db.writes(&one(t, &untyped("t:msg.0")), &page(CommitFrom::Newest, 10)).unwrap();
@@ -135,7 +127,6 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     let first = timer();
     assert!(first.is_some(), "the kept aspect's wake, listened or not");
     let p = thing(&db);
-    let (_p, prx) = watch(&db, p, plain.clone());
     for v in ["x", "y"] {
         db.commit_set(p, key(plain.clone()), &s(v)).unwrap();
     }
@@ -147,16 +138,15 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     // replaced while no listener was on it
     let (_late, rx2) = watch(&db, t, k.clone());
     heard(&db, &rx);
-    heard(&db, &prx);
+    heard(&db, &rx2);
+    let live = |t: Tid| db.writes(&one(t, &key(k.clone())), &page(CommitFrom::Newest, 1)).unwrap().commits[0].stamp.id;
     c.advance(2 * 86_400_000);
     db.engine(|e| e.tick().unwrap());
-    assert_eq!(ids(&heard(&db, &rx)), vec![(a, false)], "told leaving");
-    assert_eq!(ids(&heard(&db, &rx2)), vec![(x, false)], "to a listener added after its replacement too");
+    assert!(!heard(&db, &rx).unwrap().contains(&a), "told leaving");
+    assert_eq!(heard(&db, &rx2), Some(vec![live(t)]), "{x:?} to a watch begun after its replacement too");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b")))], "as a page reads");
     commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("d")));
-    // a snapshot may cover it now: dropped and forgotten (spec/history.md §12 Forgetting), each a change a listener may hear again, never as listed
-    let after = ids(&heard(&db, &rx));
-    assert!(after.iter().all(|x| x.0 != a || !x.1), "never listed again: {after:?}");
+    assert!(!heard(&db, &rx).unwrap().contains(&a), "never listed again");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);
 }
 
@@ -233,7 +223,8 @@ fn purge_commit_is_delete_for_everyone() {
     let t = thing(&db);
     let a = say(&db, t, "secret");
     let b = say(&db, t, "next");
-    let (_sub, rx) = watch(&db, t, msg());
+    let (_w, rx) = follow(&db, move |r| part(&r.at(t, key(msg())).commit(a).unwrap().unwrap(), t, &msg()).body);
+    db.settle().unwrap();
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
     let rq = w.commit().unwrap().unwrap().stamp.id;
@@ -244,8 +235,8 @@ fn purge_commit_is_delete_for_everyone() {
     assert_eq!(part(written[0], t, &msg()).body, Body::Purged { by: rq, author: Some(db.author()) });
     assert_eq!(part(written[1], t, &msg()).body, Body::Held(Some(s("next"))));
     assert_eq!(db.at(t, untyped("t:msg.0")).get().unwrap(), Some(s("next")));
-    let evs = heard(&db, &rx);
-    assert!(evs.iter().any(|e| matches!(e, CommitEvent::Commit { id, commit: Some(c) } if *id == a && matches!(part(c, t, &msg()).body, Body::Purged { .. }))), "{evs:?}");
+    db.settle().unwrap();
+    assert!(matches!(rx.try_iter().last(), Some(Body::Purged { .. })));
     // a register's live write purged, no history kept: it leaves no trace, listed nowhere
     // (spec/history.md §13 Listed parts), and the register reads what it replaced
     let x = commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).set(&s("x")));

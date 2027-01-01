@@ -1,7 +1,7 @@
 //! The shell (Masonry over kit): the window, the rail, the bar, one screen: the open thing's page
 //! (home is the page of the app's home thing; `opened()` being `None` shows it). What is shown comes from
-//! osis through a `Tree` of view nodes: a read that changed marks its node dirty on the UI thread
-//! (`Dispatcher::Pump`), and only marked nodes run. A slot per facet section is rebuilt only when
+//! osis through a `Tree` of view nodes: what reads otherwise marks its node and wakes the UI
+//! thread, and only marked nodes run. A slot per facet section is rebuilt only when
 //! its model changes, so editors keep their caret.
 
 mod blocks;
@@ -19,9 +19,9 @@ use crate::platform::Platform;
 use crate::view::{Act, Block, Cx, Do, Graph, Icon, Input, Open, QUERY, Section, Surface, TYPE_IN, Tree, ViewSpec, WindowState};
 use crate::view::keyed::{self, ListSteps};
 use crate::view::paged::{Item, LIST_WINDOW, ListRow, ListWindow};
-use crate::view::sessions::Key;
+use crate::view::sessions::{Heard, Key};
 use crate::views::{self, RAIL, open_spec};
-use osis::{Subscription, Tid};
+use osis::Tid;
 use crate::masonry::app::RenderRoot;
 use crate::masonry::peniko::Color;
 use crate::masonry::core::{Capitalize, EnterKey, TextInputHints, TextPurpose};
@@ -306,7 +306,7 @@ pub struct Ui {
     typing: Vec<WidgetId>,
     /// The widgets that report an action and what it does.
     acts: blocks::Acts,
-    _diag_sub: Subscription,
+    _notified: osis::Hearing,
     diag: Option<String>,
     redeeming: bool,
     /// Nodes that fill the page: their foot is pinned.
@@ -315,19 +315,18 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(data: Data, waker: Waker) -> osis::Result<Ui> {
-        // osis callbacks run on this thread, inside the `settle` that the Wakeup drains after
         let (tx, rx) = channel();
         let (theme, mode) = data.look().unwrap_or((None, Mode::Auto));
         let theme = Theme::named(theme.as_deref());
         let m = tx.clone();
         let node = data.db.node_root();
-        let diag_sub = data.db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
-            if let osis::CommitEvent::Commit { commit: Some(c), .. } = e
-                && let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body)
-            {
+        let w = waker.clone();
+        let diag = data.db.on_fire(node, osis::core::NOTIFICATION, move |c| {
+            if let Some(osis::Body::Held(Some(n))) = c.ok().and_then(|c| c.at(node, osis::core::NOTIFICATION)).map(|p| p.body) {
                 let _ = m.send(Msg::Notification(n.message));
+                w.wake();
             }
-        })?;
+        });
         let look = Arc::new(Look::new(&theme, mode == Mode::Dark, None));
         let state = WindowState::default();
         state.graph.attach(&data);
@@ -345,8 +344,14 @@ impl Ui {
                 w.wake();
             }
         });
-        let m = tx.clone();
-        state.sessions.set_notify(Arc::new(move |k| { let _ = m.send(Msg::Merged(k)); }));
+        let (m, w) = (tx.clone(), waker.clone());
+        state.sessions.set_notify(Arc::new(move |h| {
+            let _ = m.send(match h {
+                Heard::Merged(k) => Msg::Merged(k),
+                Heard::Unsaved(e) => Msg::Notification(format!("typing not saved: {e}")),
+            });
+            w.wake();
+        }));
         Ok(Ui {
             data,
             tx,
@@ -365,7 +370,7 @@ impl Ui {
             host: Host::default(),
             typing: Vec::new(),
             acts: blocks::Acts::default(),
-            _diag_sub: diag_sub,
+            _notified: diag,
             diag: None,
             redeeming: false,
             pinned: BTreeSet::new(),
@@ -407,7 +412,6 @@ impl Ui {
     }
 
     fn update_inner(&mut self, rr: &mut RenderRoot, force: bool) -> osis::Result<()> {
-        self.data.db.settle();
         Graph::drain(&self.state.graph);
         let main = self.data.home()?;
         let sh = Graph::view(&self.state.graph, ("shell", main), move |r| shell(r, &("shell", main)))?.value;
@@ -747,9 +751,10 @@ impl Ui {
         Some((window, m, block, l))
     }
 
-    /// Runs an action on the UI thread.
+    /// Runs an action on the UI thread. What it wrote is marked as it returns, so the update it wakes for shows all of it.
     fn run(&mut self, rr: &mut RenderRoot, d: Do, input: Input) {
         let r = d.run(&Act::new(&self.data, &self.state), &input);
+        let _ = self.data.db.settle();
         self.report(rr, r);
     }
 
@@ -933,8 +938,6 @@ impl Ui {
             });
         });
         self.host.attach(platform, alarm, self.look.clone());
-        self.data.db.settle();
-        while self.rx.try_recv().is_ok() {}
         self.waker.wake();
     }
 
@@ -969,6 +972,7 @@ impl Ui {
         }
         let r = self.data.set_open(None);
         self.report(rr, r);
+        let _ = self.data.db.settle();
         self.update(rr, false);
         true
     }
@@ -978,9 +982,8 @@ impl Ui {
         self.look.bg
     }
 
-    /// A `Waker` woke the UI thread: run osis callbacks and what they posted, then update.
+    /// A `Waker` woke the UI thread: what was posted to it, then an update.
     pub(crate) fn wake(&mut self, rr: &mut RenderRoot) {
-        self.data.db.settle();
         for m in self.rx.try_iter().collect::<Vec<_>>() {
             match m {
                 Msg::Notification(d) => {

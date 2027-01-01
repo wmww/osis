@@ -1,11 +1,11 @@
 //! The handle (notes/api.md Handle and lifecycle): `Osis` over one node's engine behind one lock;
-//! every call drains the engine's events into the dispatcher queue before the lock is released,
+//! every call drains what the engine tells into the dispatcher's queue before the lock is released,
 //! so the queue is in commit order.
 
 use crate::error::{Error, Result};
 use crate::net::Runtime;
 use crate::share::Address;
-use crate::watch::{Dispatch, Dispatcher, Msg, lock};
+use crate::watch::{Dispatch, Msg, Reading, Readings, StatusKey, lock};
 use osis_base::{ActorId, Clock, SystemClock, Tid};
 use osis_crypto::{OsRng, SeededRng};
 use osis_engine::{Engine, Event};
@@ -17,9 +17,6 @@ use std::time::Duration;
 
 /// Default bound on what one read holds in memory: 64 MiB.
 const DEFAULT_LIMIT: usize = 64 << 20;
-/// Inactivity before a text session commits. Minor: at 0 every keystroke is a commit, at infinity
-/// typing reaches others only as the session is committed or dropped.
-const IDLE_COMMIT: Duration = Duration::from_secs(2);
 
 /// A store in memory; clones share it, so a test can close a node and open it again. Like a
 /// store in a directory, it is one node's until that node is closed (`InUse`).
@@ -81,8 +78,6 @@ pub struct AppConfig {
     /// to, and of the aspect's state as held in memory (about 100 times its value for maps of small
     /// entries); past it the read fails `TooLarge` (read by stream or path).
     pub read_limit: usize,
-    /// Where watch callbacks run (default: a dispatcher thread).
-    pub dispatch: Dispatcher,
     /// Test hooks.
     #[doc(hidden)]
     pub internals: crate::internals::Knobs,
@@ -90,7 +85,7 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> AppConfig {
-        AppConfig { read_limit: DEFAULT_LIMIT, dispatch: Dispatcher::Thread, internals: Default::default() }
+        AppConfig { read_limit: DEFAULT_LIMIT, internals: Default::default() }
     }
 }
 
@@ -114,8 +109,10 @@ pub(crate) struct Locked {
     pub port: crate::port::Port,
     /// The node this thin client is of (`Osis::connect`).
     pub remote: Option<crate::port::client::Remote>,
-    /// When the armed timer writes the next notification edit due (`ReadOnly::locked`).
+    /// When the armed timer writes the next notification edit due (`Reads::locked`).
     pub notify_at: Option<osis_base::Mono>,
+    /// How each thing that a watch reads it of syncs (`Inner::statuses`), as of the last step.
+    pub statuses: Statuses,
 }
 
 /// A clean close ends the session (`SESSION`); the store's own failure leaves it open.
@@ -143,10 +140,21 @@ impl Locked {
     }
 }
 
-/// What reads read (`ReadOnly::shown`): the node as its last writer step left it, and when its writer next acts on the
+/// What a thing's sync status reads, per asker and thing.
+pub(crate) type Statuses = Arc<osis_base::memo::Stamped<StatusKey, Result<crate::Status>>>;
+
+/// The node as one reading sees it: an engine view at a time, and how what is watched syncs.
+#[derive(Clone)]
+pub(crate) struct Seen {
+    pub v: osis_engine::View,
+    pub statuses: Statuses,
+}
+
+/// What reads read (`Reads::shown`): the node as its last writer step left it, and when its writer next acts on the
 /// clock alone (an expiry).
 pub(crate) struct Shown {
     view: osis_engine::View,
+    statuses: Statuses,
     due: Option<osis_base::Time>,
     /// The stamp of the process as it was published (`memo::latest`): no later one, nothing changed since.
     stamp: u64,
@@ -156,19 +164,23 @@ pub(crate) struct Inner {
     pub eng: Mutex<Locked>,
     /// What reads read, replaced at the end of each writer step; held for a copy alone. `Closed` once the node closed.
     pub shown: Mutex<Result<Arc<Shown>>>,
-    /// What reads found for the writer (`ReadOnly::tell_found`).
+    /// What reads found for the writer (`Reads::tell_found`).
     pub found: Mutex<Vec<crate::read::Found>>,
-    /// The writer is to step once more (`ReadOnly::step_again`).
+    /// The writer is to step once more (`Reads::step_again`).
     pub again: std::sync::atomic::AtomicBool,
     pub dispatch: Dispatch,
     /// The node root, and the node's actor.
     pub root: Tid,
     pub actor: ActorId,
     pub limit: usize,
-    /// Inactivity before a text session commits.
-    pub idle_commit: Duration,
-    /// `Knobs::text_save`.
-    pub text_save: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// `Knobs::kept`.
+    pub _kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Whose sync status is kept up to date, for how many that read it.
+    pub statuses: Mutex<std::collections::BTreeMap<StatusKey, usize>>,
+    /// The watches' readings running.
+    pub readings: Readings,
+    /// With no network: when the node wakes, kept by the dispatcher.
+    pub tick: Mutex<Option<osis_base::Mono>>,
     pub clock: Arc<dyn Clock>,
     pub schemas: Mutex<Vec<Arc<Schema>>>,
     /// Serializes undo and redo: candidate selection and commit.
@@ -179,7 +191,7 @@ pub(crate) struct Inner {
     pub net: crate::net::Net,
     /// The store's directory (its client socket is named by it).
     pub store_dir: Option<std::path::PathBuf>,
-    /// Futures waiting on sync (`wait_synced`, `redeem`): polled again after each step.
+    /// Futures waiting on sync (`redeem`): polled again after each step.
     pub waiters: Mutex<Vec<std::task::Waker>>,
     /// A thin client (`Osis::connect`): its node's answers to who it is. Its
     /// own engine is a scratch one no call reads.
@@ -189,6 +201,12 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
+    /// How long until the dispatcher is to wake the node, where no network's loop does.
+    pub(crate) fn tick_in(&self) -> Option<Duration> {
+        let at = (*lock(&self.tick))?;
+        Some(Duration::from_millis(at.0.saturating_sub(self.clock.mono().0)))
+    }
+
     /// Runs `f` once `d` has passed, on a thread of its own; `false` with no runtime configured
     /// (`Runtime::None`: nothing runs in the background).
     pub(crate) fn after(&self, d: Duration, f: Box<dyn FnOnce() + Send>) -> bool {
@@ -204,7 +222,7 @@ impl Inner {
 }
 
 /// What `close` waits on: the count of user handles (clones, `WeakOsis::upgrade`, streams,
-/// text sessions; not the dispatcher's or timers' short-lived ones), whether `Inner` is gone,
+/// watches; not the dispatcher's or timers' short-lived ones), whether `Inner` is gone,
 /// and whether the driver task still runs (`DriverAlive`).
 #[derive(Default)]
 pub(crate) struct Life {
@@ -265,90 +283,67 @@ pub enum Close {
 }
 
 /// A handle to a node, or for a thin client to a node elsewhere. Clones share it, and it closes
-/// with the last one. Every read is on `ReadOnly`, which this derefs to.
+/// with the last one. Every read is on `Reads`, which this derefs to.
 #[derive(Clone)]
-pub struct Osis(ReadOnly);
+pub struct Osis(Reads);
 
 impl std::ops::Deref for Osis {
-    type Target = ReadOnly;
-    fn deref(&self) -> &ReadOnly {
+    type Target = Reads;
+    fn deref(&self) -> &Reads {
         &self.0
     }
 }
 
-/// What a `ReadOnly` cannot do, checked at compile time; what it can:
+/// What a `Reads` cannot do, checked at compile time; what it can:
 /// ```
 /// # use osis::internals::checks::N;
 /// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.at(t, N).get().unwrap();
-/// let _ = r.author();
+/// let _ = db.watch(move |w| {
+///     w.read(|r| r.at(t, N).get()).unwrap();
+/// });
 /// ```
 ///
 /// writes:
 /// ```compile_fail,E0599
 /// # use osis::internals::checks::N;
 /// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.write();
-/// ```
-///
-/// listeners:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.at(t, N).on_change(|_, _| {});
-/// ```
-///
-/// escalating to a full handle:
-/// ```compile_fail,E0599
-/// # use osis::internals::checks::N;
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let set = osis::ReadSet::new(|_| {});
-/// # let r = db.tracking(&set);
-///
-/// let _ = r.downgrade();
+/// let _ = db.watch(move |w| {
+///     w.read(|r| r.write().commit());
+/// });
 /// ```
 #[cfg(doctest)]
-pub struct ReadOnlyChecks;
+pub struct ReadsChecks;
 
-impl std::borrow::Borrow<ReadOnly> for Osis {
-    fn borrow(&self) -> &ReadOnly {
+impl std::borrow::Borrow<Reads> for Osis {
+    fn borrow(&self) -> &Reads {
         &self.0
     }
 }
 
-/// A handle that reads and does nothing else: writes, listeners and sessions do not compile on
-/// it. An `&Osis` is one (`Deref`); `tracking` makes one whose reads keep their listeners.
-pub struct ReadOnly {
+/// A handle that reads and does nothing else. An `&Osis` is one (`Deref`), and a watch's `read` gives one, which is of no use
+/// once that `read` ended.
+pub struct Reads {
     pub(crate) inner: Arc<Inner>,
     /// Counted in `Life` (an app's handle; internal short-lived ones are not).
     user: bool,
     /// The actor this handle acts as (`act_as`): `author()`, and every read and write held to its
     /// roles. `None`: this node's own.
     pub(crate) acting: Option<ActorId>,
-    /// The set this handle's reads are tracked in (`tracking`).
-    pub(crate) tracking: Option<Arc<crate::track::SetInner>>,
+    /// The watch's reading this reads for (`Watch::read`).
+    pub(crate) reading: Option<Arc<Reading>>,
 }
 
-impl Clone for ReadOnly {
+impl Clone for Reads {
     /// Always a user handle (a callback may keep a clone of the `&Osis` it is passed).
-    fn clone(&self) -> ReadOnly {
-        let mut o = ReadOnly::user(self.inner.clone());
+    fn clone(&self) -> Reads {
+        let mut o = Reads::user(self.inner.clone());
         o.acting = self.acting;
-        o.tracking = self.tracking.clone();
+        o.reading = self.reading.clone();
         o
     }
 }
 
-impl Drop for ReadOnly {
+impl Drop for Reads {
     fn drop(&mut self) {
         if self.user {
             self.inner.life.0.users(-1);
@@ -356,9 +351,9 @@ impl Drop for ReadOnly {
     }
 }
 
-impl std::fmt::Debug for ReadOnly {
+impl std::fmt::Debug for Reads {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ReadOnly({})", self.inner.root)
+        write!(f, "Reads({})", self.inner.root)
     }
 }
 
@@ -572,12 +567,12 @@ impl Osis {
         if let Some((only, sink)) = cfg.app.internals.trace.clone() {
             sync.trace(only, Box::new(move |l| sink(l)));
         }
-        let dispatch = Dispatch::new(&cfg.app.dispatch);
+        let dispatch = Dispatch::new(cfg.app.internals.pump);
         let (mut net, driver) = crate::net::Net::new(&cfg.runtime, cfg.app.internals.net.as_ref())?;
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None };
+        let mut locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, woken: None, secret, port: Default::default(), remote: None, notify_at: None, statuses: Default::default() };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
@@ -591,8 +586,10 @@ impl Osis {
             root,
             actor,
             limit: cfg.app.read_limit,
-            idle_commit: cfg.app.internals.idle_commit.unwrap_or(IDLE_COMMIT),
-            text_save: cfg.app.internals.text_save.clone(),
+            _kept: cfg.app.internals.kept.clone(),
+            statuses: Mutex::default(),
+            readings: Readings::default(),
+            tick: Mutex::new(None),
             clock: clock.clone(),
             schemas: Mutex::new(Vec::new()),
             undo: Mutex::new(()),
@@ -612,13 +609,12 @@ impl Osis {
     }
 
     pub(crate) fn user(inner: Arc<Inner>) -> Osis {
-        Osis(ReadOnly::user(inner))
+        Osis(Reads::user(inner))
     }
 
-    /// A handle for osis's own short-lived use (the dispatcher running a callback, as its
-    /// subscriber's `acting`), not counted.
+    /// A handle for osis's own short-lived use, not counted.
     pub(crate) fn internal(inner: Arc<Inner>, acting: Option<ActorId>) -> Osis {
-        Osis(ReadOnly { inner, user: false, acting, tracking: None })
+        Osis(Reads { inner, user: false, acting, reading: None })
     }
 
     /// A handle acting as `actor`, whose keys this node holds (notes/client-port.md §3): `author()`
@@ -630,14 +626,13 @@ impl Osis {
         Osis::internal(self.inner.clone(), Some(actor))
     }
 
-    /// A handle that does not keep the node open (for the rare callback that must capture
-    /// one; callbacks are passed `&Osis`).
+    /// A handle that does not keep the node open.
     pub fn downgrade(&self) -> WeakOsis {
         WeakOsis(Arc::downgrade(&self.inner))
     }
 
-    /// Closes this handle. With no other handle left (clones, upgraded `WeakOsis`, value streams,
-    /// text sessions), returns once the node is closed (every commit is already
+    /// Closes this handle. With no other handle left (clones, watches, upgraded `WeakOsis`, value streams),
+    /// returns once the node is closed (every commit is already
     /// durable), so the store can be opened again at once; a callback still running ends first.
     /// While other handles keep it open, this one is closed and it returns
     /// `Close::StillOpen` at once. From a callback (the dispatcher, which holds the node while it
@@ -661,10 +656,10 @@ impl Osis {
     }
 }
 
-impl ReadOnly {
-    fn user(inner: Arc<Inner>) -> ReadOnly {
+impl Reads {
+    fn user(inner: Arc<Inner>) -> Reads {
         inner.life.0.users(1);
-        ReadOnly { inner, user: true, acting: None, tracking: None }
+        Reads { inner, user: true, acting: None, reading: None }
     }
 
     /// The node root, this node's own thing: it holds what this node alone keeps and syncs (`core::HOLDS`), and
@@ -727,8 +722,6 @@ impl ReadOnly {
                 eprintln!("world {l}");
             }
         }
-        let locked_by = &self.inner.dispatch.shared.locked_by;
-        *lock(locked_by) = Some(std::thread::current().id());
         g.stepped = false;
         // a writer step: what it follows (`Dispatch::moved`) is judged at now
         let now = g.engine().wall();
@@ -759,26 +752,30 @@ impl ReadOnly {
         if g.stepped == stepped && g.engine().committed() != before {
             g.handle(osis_sync::Input::Wrote);
         }
-        let moved = self.inner.dispatch.moved(g.engine());
-        // an end that only what listens turns on wakes the node too
-        let next = g.engine().clock_next();
-        if next != g.woken {
+        if g.stepped {
+            self.follow_statuses(&mut g);
+        }
+        let closed = g.engine().closed();
+        // what reads read from here on, before anybody is told: who hears of it reads what it did
+        self.publish(&mut g);
+        self.inner.dispatch.moved(closed);
+        self.drain(&mut g);
+        // an end that only what listens turns on wakes the node too, as one of a reading does
+        let (next, late) = (g.engine().clock_next(), self.inner.readings.expire(self.inner.clock.mono()));
+        if next != g.woken || late.is_some() {
             g.woken = next;
             let w = g.node.wake_out();
             g.out.push(w);
         }
+        for o in &mut g.out {
+            if let osis_sync::Out::Wake(at) = o {
+                *at = [*at, late].into_iter().flatten().min();
+            }
+        }
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;
-        // before an event is told: who hears of it reads what it did
-        self.publish(&mut g);
-        self.drain(&mut g, moved);
-        if stepped && self.inner.dispatch.status_listened() {
-            g.seq += 1;
-            self.inner.dispatch.send(g.seq, Msg::Status);
-        }
-        *lock(locked_by) = None;
+        self.keep_tick(&g);
         drop(g);
-        self.inner.dispatch.wake();
         // what a read asked for while this held the lock
         if self.inner.again.swap(false, std::sync::atomic::Ordering::AcqRel) {
             self.locked(STEP);
@@ -794,6 +791,33 @@ impl ReadOnly {
         r
     }
 
+    /// Has the dispatcher wake the node, where no network's loop does.
+    fn keep_tick(&self, l: &Locked) {
+        if matches!(self.inner.net, crate::net::Net::Off) {
+            let was = std::mem::replace(&mut *lock(&self.inner.tick), l.wake);
+            if l.wake.is_some_and(|at| was.is_none_or(|w| at < w)) {
+                self.inner.dispatch.send(0, Msg::Tick);
+            }
+        }
+    }
+
+    /// At the end of a step: how each thing that a watch reads it of syncs now.
+    fn follow_statuses(&self, l: &mut Locked) {
+        let asked: Vec<StatusKey> = lock(&self.inner.statuses).keys().copied().collect();
+        let gone: Vec<StatusKey> = l.statuses.keys().filter(|k| asked.binary_search(k).is_err()).copied().collect();
+        if asked.is_empty() && gone.is_empty() {
+            return;
+        }
+        let now: Vec<(StatusKey, Result<crate::Status>)> = asked.into_iter().map(|k| (k, crate::syncing::status_in(l, k.0, k.1))).collect();
+        let all = Arc::make_mut(&mut l.statuses);
+        for k in gone {
+            all.remove(&k);
+        }
+        for (k, v) in now {
+            all.insert(k, v);
+        }
+    }
+
     /// What the node is now is what reads read from here on.
     fn publish(&self, l: &mut Locked) {
         let due = l.engine().clock_next();
@@ -806,18 +830,35 @@ impl ReadOnly {
         }
     }
 
-    /// The node as reads see it now. A writer step running is not waited for: what it does shows once it ends. Only where an
-    /// end came that the writer has not acted on (an expiry) does the read wait until it has: nothing is read past its end.
-    pub(crate) fn shown(&self) -> Result<osis_engine::View> {
+    /// The node as this handle reads it: inside a watch's reading as that began. Else as it is now. A writer step running is
+    /// not waited for: what it does shows once it ends. Only where an end came that the writer has not acted on (an
+    /// expiry) does the read wait until it has: nothing is read past its end.
+    pub(crate) fn shown(&self) -> Result<Seen> {
+        if let Some(r) = &self.reading {
+            return r.seen(self.inner.clock.mono());
+        }
         let now = || lock(&self.inner.shown).clone();
         let s = now()?;
         let v = s.view.now();
         if s.due.is_none_or(|t| t > v.time()) {
-            return Ok(v);
+            return Ok(Seen { v, statuses: s.statuses.clone() });
         }
         self.locked(STEP);
         // at the writer's time, later than this read began: an end that came since is not acted on
-        Ok(now()?.view.published())
+        let s = now()?;
+        Ok(Seen { v: s.view.published(), statuses: s.statuses.clone() })
+    }
+
+    /// This handle, reading for no watch.
+    pub(crate) fn outside(&self) -> Reads {
+        let mut o = Reads::user(self.inner.clone());
+        o.acting = self.acting;
+        o
+    }
+
+    /// This handle, reading for `r`.
+    pub(crate) fn reading(&self, r: Arc<Reading>) -> Reads {
+        Reads { inner: self.inner.clone(), user: false, acting: self.acting, reading: Some(r) }
     }
 
     /// When the writer next acts on the clock, as it last published.
@@ -883,31 +924,13 @@ impl ReadOnly {
         crate::port::serve(&self.inner, port);
     }
 
-    /// Queues the engine's events for the dispatcher, then what `moved` names that none of them
-    /// told (`Dispatch::moved`): a grants event for each thing watched for its grants that read otherwise, and
-    /// the tracked reads to make again.
-    fn drain(&self, l: &mut Locked, (mut grants, ids): (Vec<Tid>, Vec<u64>)) {
+    /// Queues what the engine tells of commits for the dispatcher: what hears fires.
+    fn drain(&self, l: &mut Locked) {
         while let Ok(e) = l.events.try_recv() {
-            if let Event::Grants { thing } | Event::Created { thing } = &e {
-                grants.retain(|t| t != thing);
+            if let Event::Commits(all) = e {
+                l.seq += 1;
+                self.inner.dispatch.send(l.seq, Msg::Commits(all));
             }
-            l.seq += 1;
-            let m = match &e {
-                Event::Applied { id, .. } | Event::Ephemeral { id, .. } => {
-                    let by = l.engine().view().map(|v| crate::read::behind(&v, id, None)).unwrap_or_default();
-                    Msg::Written(e, by)
-                }
-                _ => Msg::Event(e),
-            };
-            self.inner.dispatch.send(l.seq, m);
-        }
-        for thing in grants {
-            l.seq += 1;
-            self.inner.dispatch.send(l.seq, Msg::Event(Event::Grants { thing }));
-        }
-        for id in ids {
-            l.seq += 1;
-            self.inner.dispatch.send(l.seq, Msg::Reread(id));
         }
     }
 }
@@ -919,7 +942,7 @@ const STEP: fn(&mut Locked) = |_| ();
 pub(crate) fn publish(l: &mut Locked) -> Result<Arc<Shown>> {
     let stamp = osis_base::memo::latest();
     let due = l.engine().clock_next();
-    Ok(Arc::new(Shown { view: l.engine().view()?, due, stamp }))
+    Ok(Arc::new(Shown { view: l.engine().view()?, statuses: l.statuses.clone(), due, stamp }))
 }
 
 /// Acts on what the clock turned (`Engine::tick`: expiries among it, spec/history.md §9), so
@@ -934,25 +957,22 @@ fn expire_due(e: &mut Engine) {
 }
 
 impl Osis {
-    /// Returns once every callback for commits made so far has run: with
-    /// `Dispatcher::Thread` it waits for the dispatcher thread (tests and scripts wait this
-    /// way without sleeping); with `Dispatcher::Pump` it runs them on this thread, which is
-    /// how the app pumps (after its wake callback). Returns at once inside a callback.
-    // Never inside an `Internals::engine` closure: a callback may need the lock it holds (deadlock).
-    pub fn settle(&self) {
+    /// Returns once each watch and each listener to fires has been called for everything committed so far. At once inside
+    /// such a call. `Network` where a client's node cannot be reached.
+    // Never inside an `Internals::engine` closure: a call may need the lock it holds (deadlock).
+    pub fn settle(&self) -> Result<()> {
         if self.inner.dispatch.shared.on_dispatcher() {
-            return;
+            return Ok(());
         }
-        // a thin client's node tells its watches of commits so far first
-        if !self.has_store() {
-            let _: Result<()> = self.forward(crate::port::method::SETTLE, ());
-        }
+        // a client's node tells its watches first
+        let far = if self.has_store() { Ok(()) } else { self.forward(crate::port::method::SETTLE, ()) };
         self.settle_here();
+        far
     }
 
-    /// `settle` for this process's own callbacks alone (the port never waits on another node).
+    /// `settle` for this process's own calls alone (the port never waits on another node).
     pub(crate) fn settle_here(&self) {
-        self.inner.dispatch.settle(Arc::downgrade(&self.inner));
+        self.inner.dispatch.settle(&Arc::downgrade(&self.inner));
     }
 
     /// Registers a `*.osis` schema source in this process (it reaches no node this process is a
@@ -975,7 +995,7 @@ impl Osis {
     }
 }
 
-impl ReadOnly {
+impl Reads {
     /// The key named `ak`: typed by the registered schema that declares it, else untyped.
     pub fn aspect_key(&self, ak: &str) -> Result<crate::DynamicAspectKey> {
         let ak = osis_base::Ak::new(ak).map_err(|_| Error::Invalid(format!("bad AK {ak:?}")))?;

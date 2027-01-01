@@ -136,7 +136,7 @@ pub enum Out {
     Wake(Option<Mono>),
 }
 
-/// What a scope of `Node::wait` covers (the osis API's `SyncScope`).
+/// What a scope of `Node::wait` covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     All,

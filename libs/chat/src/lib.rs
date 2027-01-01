@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
-use osis::{ActorId, Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, ReadOnly, Result, Tid, Time};
+use osis::{ActorId, Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, Reads, Result, Tid, Time};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -193,7 +193,7 @@ pub fn purge_sent(db: &Osis, c: Tid, account: ActorId) -> Result<()> {
     w.commit().map(drop)
 }
 
-fn arrivals(db: &ReadOnly, c: Tid) -> Result<Arrivals> {
+fn arrivals(db: &Reads, c: Tid) -> Result<Arrivals> {
     let fires = all(|f| db.at(c, MSG).fired(&content(f)))?;
     let mut entries = Vec::new();
     for k in &fires {
@@ -213,7 +213,7 @@ fn arrivals(db: &ReadOnly, c: Tid) -> Result<Arrivals> {
 /// stays watches `chat:msg~0` (`on_fire`).
 /// Limit: an entry arriving in the cursor's millisecond with a lesser place, or after this node's
 /// clock jumped back past the cursor, is not returned.
-pub fn since(db: &ReadOnly, c: Tid, after: Option<&Cursor>, n: usize) -> Result<Since> {
+pub fn since(db: &Reads, c: Tid, after: Option<&Cursor>, n: usize) -> Result<Since> {
     let Arrivals { messages, mut entries } = arrivals(db, c)?;
     entries.retain(|e| after.is_none_or(|a| e.0 > *a));
     entries.sort();
@@ -226,6 +226,6 @@ pub fn since(db: &ReadOnly, c: Tid, after: Option<&Cursor>, n: usize) -> Result<
 }
 
 /// The cursor of everything here: the entry that arrived last.
-pub fn cursor(db: &ReadOnly, c: Tid) -> Result<Option<Cursor>> {
+pub fn cursor(db: &Reads, c: Tid) -> Result<Option<Cursor>> {
     Ok(arrivals(db, c)?.entries.into_iter().map(|e| e.0).max())
 }

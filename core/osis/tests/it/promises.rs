@@ -373,8 +373,8 @@ fn an_admin_back_from_revoking_away_is_synced_within_a_redial() {
     w.lower(0, t, 2, Some(Role::Sync)).unwrap();
     w.online(0, true);
     let db = w.db(0).clone();
-    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
-    assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
+    let ((), ms) = w.net.drive(crate::common::synced(&db, t));
+    assert!(ms <= osis::internals::REDIAL_MS, "{ms} ms");
 }
 
 // spec/sync-status.md §2 (what no other node may hold): a writer whose thing's only other actor
@@ -386,8 +386,8 @@ fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
     w.quiet();
     w.write(0, t, 0).unwrap();
     let db = w.db(0).clone();
-    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
-    assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
+    let ((), ms) = w.net.drive(crate::common::synced(&db, t));
+    assert_eq!(ms, 0);
 }
 
 // spec/sync-status.md §3 (several units): a writer connected to a node keeping the thing in a blind store, its
@@ -399,13 +399,12 @@ fn a_writer_is_synced_by_a_blind_store_while_the_reader_is_away() {
     w.online(2, false);
     w.run();
     let v = w.write(0, t, 0).unwrap();
-    let state = |w: &World, i: usize| w.db(i).status().unwrap().things.get(&t).map(|u| u.state);
+    let state = |w: &World, i: usize| w.db(i).status(t).ok().map(|u| u.state);
     assert_eq!(state(&w, 0), Some(osis::SyncState::Syncing), "the store lacks the write");
     let db = w.db(0).clone();
-    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
-    assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
-    let (r, _) = w.net.drive(db.wait_synced(osis::SyncScope::All));
-    assert!(r.is_ok(), "{r:?}");
+    let ((), ms) = w.net.drive(crate::common::synced(&db, t));
+    assert!(ms <= osis::internals::REDIAL_MS, "{ms} ms");
+    w.net.drive(crate::common::synced(&db, db.node_root()));
     assert_eq!(state(&w, 0), Some(osis::SyncState::Synced));
     w.online(0, false);
     w.online(2, true);
@@ -1470,7 +1469,7 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
 fn status_says_what_is_true_now() {
     let (mut w, t) = World::sharing(28, 2, &[Role::Read]);
     w.quiet();
-    let state = |w: &World, i: usize| w.db(i).status().unwrap().things.get(&t).map(|u| u.state);
+    let state = |w: &World, i: usize| w.db(i).status(t).ok().map(|u| u.state);
     use osis::SyncState::*;
     assert_eq!((state(&w, 0), state(&w, 1)), (Some(Synced), Some(Synced)));
     w.online(1, false);

@@ -246,7 +246,7 @@ fn a_member_joins_through_a_blind_store_each_step_its_own_run() {
     net.run();
     drive(&net, shared.redeem(&locator, shared_acc.home())).unwrap();
     net.run();
-    assert_eq!(shared.status().unwrap().things[&c].state, osis::SyncState::Synced, "the shared node has the chat of its admin");
+    assert_eq!(shared.status(c).unwrap().state, osis::SyncState::Synced, "the shared node has the chat of its admin");
     assert!(shared.at(c, SETTINGS).get().unwrap().is_none(), "unread");
     let mut bob = node(200);
     let first = bob.open(true);

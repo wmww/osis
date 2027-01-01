@@ -1,6 +1,6 @@
 //! Commits (notes/api.md Commits; spec/history.md §13 Listing, §14 Undo, spec/crdt.md §4.6): one `Commit` for every
 //! commit the API shows, listed at an address (a value aspect's or a scope's writes, a signal's
-//! fires) and heard by that address's listener; and undo, redo and revert. A part of a commit is
+//! fires); the fires of a signal heard as they come; and undo, redo and revert. A part of a commit is
 //! listed while it is in its aspect's read, kept by history until its keep bound, purged and still
 //! listed by its header, or this node's own invalid write; a commit is listed at an address while it has a
 //! listed part there. Nothing is stored for it: a revert is a commit naming the commit it
@@ -9,11 +9,10 @@
 
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::error::{Error, Result};
-use crate::handle::{Inner, Osis, ReadOnly};
+use crate::handle::{Inner, Osis, Reads};
 use crate::port::method;
-use std::borrow::Borrow;
 use crate::read::{AspectRef, Reader, Stamp, ak_of, lenient};
-use crate::watch::{Delivery, Filter, Subscription, lock};
+use crate::watch::{Heard, Hearing, digest, lock};
 use osis_base::{ActorId, Ak, Tid, Ts, Value};
 use osis_commit::Kind;
 use osis_engine::engine::listing::{CommitRow, PartBody};
@@ -28,7 +27,7 @@ use std::sync::Weak;
 #[doc(hidden)]
 pub const COMMIT_PAGE: usize = 256;
 
-/// Which aspects a listing, a listener, undo or redo ranges over; resolved when used. `Thing`
+/// Which aspects a listing, undo or redo ranges over; resolved when used. `Thing`
 /// covers durable value aspects; an ephemeral aspect (a cursor, a selection) is in scope
 /// only when named by `Aspects`. A signal is in none: its fires are listed at its key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,25 +74,6 @@ pub struct CommitPage {
     pub more: bool,
 }
 
-/// What a commit listener hears.
-#[derive(Clone, Debug, PartialEq)]
-pub enum CommitEvent {
-    /// This commit reads otherwise at the address: new (late ones too), a part turned valid or
-    /// invalid, a body arrived, purged, dropped; or an ephemeral signal fired, as it arrived
-    /// (nobody holds it: no page shows it). `None`: it is not listed there (any more).
-    Commit {
-        /// The commit.
-        id: CommitId,
-        /// It as it reads now.
-        commit: Option<Commit>,
-    },
-    /// Events may have been missed: a connection to the node dropped or came back, or a commit
-    /// did not fit. Read the pages shown again; the subscription goes on.
-    Reread,
-    /// The subscription is over (a thin client's node ended it): subscribe again.
-    Ended(Error),
-}
-
 /// What is here of a part's body.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<T> {
@@ -120,7 +100,7 @@ pub enum Body<T> {
 /// One aspect's part of a commit: what it wrote there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part<T> {
-    /// Valid here, now: it may change (a listener says when). The commit's author is verified
+    /// Valid here, now: it may change. The commit's author is verified
     /// exactly when it is. An invalid part is listed only where this node wrote it.
     pub valid: bool,
     /// What is here of what it wrote; for a fire its author replaced (`replace`), of the newest
@@ -213,7 +193,7 @@ impl Commit {
     }
 
     /// Reports mismatches at `db`'s node (a commit a thin client read).
-    pub(crate) fn reporting(mut self, db: &ReadOnly) -> Commit {
+    pub(crate) fn reporting(mut self, db: &Reads) -> Commit {
         self.report = Reporter(Some(std::sync::Arc::downgrade(&db.inner)));
         self
     }
@@ -328,7 +308,7 @@ struct Found {
     depth: usize,
 }
 
-impl ReadOnly {
+impl Reads {
     /// A page of the commits listed in `scope`: those with a listed part on one of its value
     /// aspects, each with its parts there alone. A page costs what it shows of the commits it
     /// walks, however long the history and however much else they wrote. An unknown thing, or one the caller may not read, has
@@ -350,14 +330,14 @@ impl ReadOnly {
     }
 
     fn target(&self, scope: &Scope, redo: bool) -> Result<Option<Commit>> {
-        if self.remote("undo target")? {
+        if !self.has_store() {
             let c: Option<Commit> = self.forward(if redo { method::REDO_TARGET } else { method::UNDO_TARGET }, (scope.clone(),))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
         // what it picks from: where each commit of the scope and its listed parts stand
-        if self.tracking.is_some() {
+        if self.reading.is_some() {
             let at = Address::Writes(scope.clone());
-            self.read_answer(|| format!("target {at:?}"), crate::track::digest, { let at = at.clone(); move |r| {
+            self.read_answer(|| format!("target {at:?}"), digest, { let at = at.clone(); move |r| {
                 let aks = address_aspects(r, &at)?;
                 let all = r.v.places(&aks, osis_engine::engine::listing::CommitFrom::Newest, usize::MAX);
                 all.into_iter().map(|p| Ok((p, r.v.listed_at(&p.id, &aks)?))).collect::<Result<Vec<_>>>()
@@ -374,23 +354,18 @@ impl ReadOnly {
         Ok(self.read_local(|r| told(r, a, id, fired))?.map(|c| c.reporting(self)))
     }
 
-    /// `listed_commit` at this engine.
-    pub(crate) fn listed_here(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-        Ok(self.read_local(|r| listed(r, a, id))?.map(|c| c.reporting(self)))
-    }
-
     /// Commit `id` as listed at `a` now; `None` when it is not listed there.
-    fn listed_commit(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
-        if self.remote("commit")? {
+    pub(crate) fn listed_commit(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
+        if !self.has_store() {
             let c: Option<Commit> = self.forward(method::LISTED_COMMIT, (a.clone(), id))?;
             return Ok(c.map(|c| c.reporting(self)));
         }
         let at = a.clone();
-        Ok(self.read_answer(|| format!("{a:?} {id}"), crate::track::digest, move |r| listed(r, &at, id))?.map(|c| c.reporting(self)))
+        Ok(self.read_answer(|| format!("{a:?} {id}"), digest, move |r| listed(r, &at, id))?.map(|c| c.reporting(self)))
     }
 }
 
-/// `ReadOnly::commit_told_here`, read through `r`.
+/// `Reads::commit_told_here`, read through `r`.
 fn told(r: &mut Reader<'_>, a: &Address, id: CommitId, fired: Option<CommitRow>) -> Result<Option<Commit>> {
     let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
     // the commit's aspects at `a` the caller may read: judged from the commit, never from
@@ -422,46 +397,44 @@ fn listed(r: &mut Reader<'_>, a: &Address, id: CommitId) -> Result<Option<Commit
 }
 
 impl Osis {
-    /// Calls `f` for each commit that reads otherwise at `a`.
-    fn on_commits(&self, a: Address, mut f: crate::watch::CallbackOf<CommitEvent>) -> Result<Subscription> {
-        if self.remote("commit listener")? {
-            return self.remote_commits_watch(&a, f);
+    /// Calls `f` for each fire of `signal` on `thing` from now on, as it then reads: one made, here or elsewhere, a late
+    /// one too; one its author replaced; one purged. An ephemeral signal's fire is told once, as it arrives, and is held
+    /// by nobody. `Err` where fires may have been missed, as where a client lost its node: read the history again; it
+    /// goes on. To miss nothing, begin to listen before reading the history.
+    pub fn on_fire<K: SignalKey>(&self, thing: Tid, signal: K, mut f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing {
+        let d = &self.inner.dispatch;
+        let ak = match ak_of(&signal) {
+            Ok(ak) => ak,
+            Err(e) => {
+                f(Err(e));
+                return d.hear(0, None, None, Box::new(|_, _| {}));
+            }
+        };
+        if !self.has_store() {
+            return self.hear_far(thing, ak, f);
         }
-        self.subscribe(Filter::Commits(a.clone()), false, move |_| {
-            Box::new(move |db, d| {
-                if let Some(e) = commit_event(db, &a, d) {
-                    f(db, e)
+        let a = Address::Fired(thing, ak.clone());
+        self.locked(|l| {
+            l.engine().listen_commits(d.heard_on());
+            d.hear(l.seq + 1, Some((thing, ak)), self.acting, Box::new(move |db, x| {
+                if let Some(c) = fire_told(db, &a, x) {
+                    f(c);
                 }
-            })
+            }))
         })
     }
 }
 
-/// What a commit listener at `a` hears of delivery `d`, read as `db` (its subscriber) reads
-/// (`on_write`, `on_fire`, and their subscriptions through the port).
-pub(crate) fn commit_event(db: &Osis, a: &Address, d: Delivery) -> Option<CommitEvent> {
-    match d {
-        // what it may not read is not told: an event would tell the commit is there
-        Delivery::Commit { tids, .. }
-            if db.acting.is_some_and(|x| db.shown().is_ok_and(|v| !tids.iter().any(|t| v.readable_by(&x, t)))) => None,
-        Delivery::Commit { id, fired, .. } => {
-            Some(match db.commit_told_here(a, id, fired) {
-                Ok(commit) => CommitEvent::Commit { id, commit },
-                Err(e) => CommitEvent::Ended(e),
-            })
-        }
-        _ => None,
+/// What a hearing at `a` is told of `x`, read as `db` reads.
+pub(crate) fn fire_told(db: &Osis, a: &Address, x: Heard) -> Option<Result<Commit>> {
+    match x {
+        // (one it may not read, or no longer listed, is not told)
+        Heard::Commit { id, fired } => db.commit_told_here(a, CommitId(id), fired).transpose(),
+        Heard::Far(_) => None,
     }
 }
 
 impl Osis {
-    /// Calls `f` for each commit that reads otherwise in `scope` (`writes`), one call per commit,
-    /// with the commit as it reads then. Subscribe first, then read pages: nothing after the
-    /// subscription is missed, and an event repeating what a page showed is harmless.
-    pub fn on_write(&self, scope: &Scope, f: impl FnMut(&Osis, CommitEvent) + Send + 'static) -> Result<Subscription> {
-        self.on_commits(Address::Writes(scope.clone()), Box::new(f))
-    }
-
     /// Undoes the newest commit in effect in `scope` that this node made, as whichever actor (a redo counts as a commit),
     /// or on a client with an actor of its own, that client: reverts it. `None` when there is none, `NotUndoable` when it cannot be reverted (nothing older is
     /// undone instead).
@@ -566,7 +539,7 @@ pub enum NotUndoableReason {
     Superseded,
 }
 
-impl<K: AspectKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
+impl<K: AspectKey> AspectRef<'_, K> {
     /// Commit `id` as `fired` here, or `Osis::writes` of this aspect, would list it now, with its parts
     /// here; `None` when it is not listed here (not held, not a commit of this aspect,
     /// or no longer listed). A fire its author replaced reads as its newest replacement, under its
@@ -575,44 +548,39 @@ impl<K: AspectKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
     pub fn commit(&self, id: CommitId) -> Result<Option<Commit>> {
         let ak = ak_of(&self.key)?;
         let a = if ak.signal() { Address::Fired(self.tid, ak) } else { Address::Writes(Scope::Aspects(vec![(self.tid, ak)])) };
-        self.ro().listed_commit(&a, id)
-    }
-}
-
-impl<K: SignalKey, H: Borrow<ReadOnly>> AspectRef<'_, K, H> {
-    /// A page of this signal's fires, each a commit as `Osis::writes` lists it. A dynamic key of a value aspect lists nothing.
-    pub fn fired(&self, q: &CommitQuery) -> Result<CommitPage> {
-        self.ro().listing(&Address::Fired(self.tid, ak_of(&self.key)?), q)
-    }
-
-    /// A page of fire `id` and the replacements of it shown in its place, as `fired`, each as its
-    /// commit wrote it (`edited: None`): the oldest is `id` itself. Nothing when `id` is not a
-    /// fire listed here (a replacement lists none: its fire does). Changes are heard by
-    /// `on_fire`, under `id`.
-    pub fn versions(&self, id: CommitId, q: &CommitQuery) -> Result<CommitPage> {
-        self.ro().listing(&Address::Versions(self.tid, ak_of(&self.key)?, id), q)
+        self.db.listed_commit(&a, id)
     }
 }
 
 impl<K: SignalKey> AspectRef<'_, K> {
-    /// Calls `f` for each fire of this signal that reads otherwise (`fired`), as `Osis::on_write`.
-    /// Each fire of an ephemeral signal is one call, local ones too, with the commit as it
-    /// arrived.
-    pub fn on_fire(&self, f: impl FnMut(&Osis, CommitEvent) + Send + 'static) -> Result<Subscription> {
-        self.db.on_commits(Address::Fired(self.tid, ak_of(&self.key)?), Box::new(f))
+    /// A page of this signal's fires, each a commit as `Osis::writes` lists it. A dynamic key of a value aspect lists nothing.
+    pub fn fired(&self, q: &CommitQuery) -> Result<CommitPage> {
+        self.db.listing(&Address::Fired(self.tid, ak_of(&self.key)?), q)
+    }
+
+    /// A page of fire `id` and the replacements of it shown in its place, as `fired`, each as its
+    /// commit wrote it (`edited: None`): the oldest is `id` itself. Nothing when `id` is not a
+    /// fire listed here (a replacement lists none: its fire does).
+    pub fn versions(&self, id: CommitId, q: &CommitQuery) -> Result<CommitPage> {
+        self.db.listing(&Address::Versions(self.tid, ak_of(&self.key)?, id), q)
     }
 }
 
-impl crate::handle::ReadOnly {
+impl crate::handle::Reads {
     /// A page of the commits listed at `a`.
     pub(crate) fn listing(&self, a: &Address, q: &CommitQuery) -> Result<CommitPage> {
-        if self.remote("commit listing")? {
+        self.listing_within(a, q, usize::MAX)
+    }
+
+    /// `listing`, at most `budget` bytes of bodies.
+    pub(crate) fn listing_within(&self, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
+        if !self.has_store() {
             let mut p: CommitPage = self.forward(method::LISTING, (a.clone(), q.clone()))?;
             p.commits = p.commits.into_iter().map(|c| c.reporting(self)).collect();
             return Ok(p);
         }
         let (at, of) = (a.clone(), q.clone());
-        let p = self.read_answer(|| format!("{a:?} {q:?}"), crate::track::digest, move |r| page(r, &at, &of, usize::MAX))?;
+        let p = self.read_answer(|| format!("{a:?} {q:?}"), digest, move |r| page(r, &at, &of, budget))?;
         Ok(self.reports(p))
     }
 
@@ -637,11 +605,6 @@ impl crate::handle::ReadOnly {
     /// not held here.
     fn commit_here(&self, id: CommitId) -> Result<Option<Commit>> {
         Ok(self.read_local(|r| commit_in(r, id, None))?.map(|c| c.reporting(self)))
-    }
-
-    /// A page of the commits listed at `a` at this engine, at most `budget` bytes of bodies.
-    pub(crate) fn listing_here(&self, a: &Address, q: &CommitQuery, budget: usize) -> Result<CommitPage> {
-        Ok(self.reports(self.read_local(|r| page(r, a, q, budget))?))
     }
 
     fn reports(&self, p: CommitPage) -> CommitPage {

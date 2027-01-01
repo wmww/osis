@@ -1,180 +1,132 @@
-//! How sync stands and waiting for it (notes/api.md Sync configuration and status;
-//! spec/sync-status.md §3): `status` reads sync's status per unit, as of its last step, and
-//! shows it per thing; `on_status_change` hears it after each step; `wait_synced` and every
-//! other call that waits for another node is a future polled again after each step.
+//! How sync stands (notes/api.md Sync configuration and status; spec/sync-status.md §3): `status` of a thing, or of
+//! everything by the node root. What a watch reads of it is kept up to date at the end of each sync step
+//! (`Inner::statuses`). A call that waits for another node is a future polled again after each step.
 
 use crate::error::{Error, Result};
-use crate::handle::{Locked, Osis, ReadOnly, WeakOsis};
-use crate::watch::{Delivery, Filter, Subscription, lock};
+use crate::handle::{Locked, Osis, Reads, WeakOsis};
+use crate::read::thing_key;
+use crate::watch::{digest, lock};
 use osis_base::{ActorId, Tid};
+use osis_engine::sync::{Holding, Unit};
 use osis_sync::status::{State, SyncStatus, own_unit, stands};
+use osis_sync::types::{Scope, Waiting as Wait};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-/// How a thing's sync stands here (`ThingSync::state`), best first.
+/// Where a thing's sync has got to, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SyncState {
-    /// A node is connected with it open, each such node caught up both ways, and every commit
-    /// of this node's on it held elsewhere.
+    /// Each connected node that has it open is caught up both ways, and what was written here is held elsewhere. So too
+    /// what no other node may hold: there is nothing to do.
     Synced,
     /// A node is connected with it open, and something is still on its way.
     Syncing,
-    /// No node is connected with it open: what is written here stays here for now.
+    /// Others may hold it, and no node is connected with it open: what is written here stays here for now.
     NotConnected,
     /// This node may read the thing and was not given the means to read what its peers hold now:
     /// it reads nothing new until someone who writes it gives them again.
     Stranded,
 }
 
-/// How one thing syncs here.
+/// How a thing syncs, or with the node root everything here (`Reads::status`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThingSync {
-    /// Where its sync has got to.
+pub struct Status {
+    /// Whether another node is connected now with it open. How many cannot be said: a node meets others under a name for
+    /// each of its actors, and tells nobody which of them are one.
+    pub connected: bool,
+    /// Where its sync has got to; of everything, the worst.
     pub state: SyncState,
-    /// Connected nodes with it open that take no more of it for now: full, or refusing what
-    /// this node sends. Informational: they are not waited for.
-    pub not_taking: usize,
+    /// A connected node with it open takes no more of it for now, full or refusing what this node sends. It is not waited
+    /// for.
+    pub full: bool,
     /// While `Stranded`: whose writes left it so. A writer stranding others shows here, as does
     /// one that left this node out unknowingly; revoking it is an admin's call.
     pub stranded_by: BTreeSet<ActorId>,
 }
 
-/// How sync stands: whether anybody is there, and each thing this node holds, read or kept in a blind store.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Status {
-    /// Whether any other node is connected now. How many cannot be said: a node meets others under a name for each of its actors, and
-    /// tells nobody which of them are one.
-    pub connected: bool,
-    /// How each thing this node holds stands (one kept in a blind store: with everything kept
-    /// with it).
-    pub things: BTreeMap<Tid, ThingSync>,
-}
-
-/// What `Osis::wait_synced` waits for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncScope {
-    /// Everything this node syncs.
-    All,
-    /// This thing: a node connected that holds it, caught up, and this node's own changes on
-    /// it held there. Runs to the caller's timeout while no node holding it is connected, or
-    /// this node does not hold the thing.
-    Thing(Tid),
-}
-
-/// How sync stands, as `acting` may see it (notes/client-port.md §3 Status): the things it may
-/// read, and whether anybody is connected with one of them open; everything without one.
-/// A thing is listed where this node holds it, read or kept in a blind store, as the units carrying it stand together
-/// (spec/sync-status.md §3).
-pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>) -> Result<Status> {
-    use osis_engine::sync::{Holding, Unit};
-    let per_id = l.node.status();
-    let mut connected = l.node.connections() > 0;
-    let mut things: BTreeMap<Tid, ThingSync> = BTreeMap::new();
-    if per_id.is_empty() {
-        return Ok(Status { connected: connected && acting.is_none(), things });
+/// How `thing` syncs as of the last step, as `acting` may see it (notes/client-port.md §3 Status); with the node root,
+/// everything `acting` may read, or this node holds.
+pub(crate) fn status_in(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> Result<Status> {
+    let root = l.engine().root();
+    match (thing == root, acting) {
+        (false, a) => status_of(l, a, thing)?.ok_or(Error::UnknownThing { tid: thing }),
+        (true, None) => {
+            let all = l.node.status();
+            let wait = l.node.wait(Scope::All);
+            let connected = l.node.connections() > 0;
+            Ok(standing(connected, wait, connected, all.values()))
+        }
+        (true, Some(_)) => {
+            let things: BTreeSet<Tid> = l.node.status().keys().filter_map(|u| u.tid()).collect();
+            let mut out = Status { connected: false, state: SyncState::Synced, full: false, stranded_by: BTreeSet::new() };
+            for t in things {
+                let Some(s) = status_of(l, acting, t)? else { continue };
+                out.connected |= s.connected;
+                out.state = out.state.max(s.state);
+                out.full |= s.full;
+                out.stranded_by.extend(s.stranded_by);
+            }
+            Ok(out)
+        }
     }
-    // what this node syncs: the sync set, and each unit that left it while it waits to stop
-    let syncs = l.node.store().syncs();
-    let e = l.engine();
-    let mut open = false;
+}
+
+/// How `thing` syncs; none of one this node holds not, or `acting` may not read.
+fn status_of(l: &mut Locked, acting: Option<ActorId>, thing: Tid) -> Result<Option<Status>> {
+    if acting.is_some_and(|a| !l.engine().readable_by(&a, &thing)) {
+        return Ok(None);
+    }
+    let units = l.engine().carrying(&thing)?;
+    let of: BTreeMap<Unit, SyncStatus> = units.iter().filter_map(|u| Some((*u, l.node.status_of(u)?))).filter(|(_, s)| s.holding.is_some()).collect();
     // held: read (its thing unit read) or kept in a blind store (its kept unit)
-    let held: BTreeSet<Tid> = per_id.keys().filter_map(|s| match (s, syncs.get(s)?) {
-        (Unit::Thing(t), Holding::Read) | (Unit::Kept(t), Holding::Kept) => Some(*t),
-        _ => None,
-    }).collect();
-    for t in held {
-        if acting.is_some_and(|a| !e.readable_by(&a, &t)) {
-            continue;
-        }
-        let units: BTreeSet<Unit> = e.carrying(&t)?.into_iter().filter(|s| syncs.contains_key(s)).collect();
-        let of: Vec<(&Unit, &SyncStatus)> = units.iter().filter_map(|s| per_id.get_key_value(s)).collect();
-        if of.is_empty() {
-            continue;
-        }
-        open |= of.iter().any(|(_, s)| !s.sources.is_empty());
-        let state = match stands(&own_unit(t, &units), of.iter().copied()) {
-            State::Synced => SyncState::Synced,
-            State::Syncing => SyncState::Syncing,
-            State::Unconnected => SyncState::NotConnected,
-            State::Stranded => SyncState::Stranded,
-        };
-        let not_taking = of.iter().flat_map(|(_, s)| s.sources.values()).filter(|x| !x.waited()).count();
-        let stranded_by = of.iter().filter_map(|(_, s)| s.stranded.as_ref()).flatten().copied().collect();
-        things.insert(t, ThingSync { state, not_taking, stranded_by });
+    let held = |u: Unit, h: Holding| of.get(&u).is_some_and(|s| s.holding == Some(h));
+    if !held(Unit::Thing(thing), Holding::Read) && !held(Unit::Kept(thing), Holding::Kept) {
+        return Ok(None);
     }
-    if acting.is_some() {
-        connected = open;
-    }
-    Ok(Status { connected, things })
+    let wait = l.node.wait(Scope::Thing(thing));
+    let own = own_unit(thing, &of.keys().copied().collect());
+    let connected = of.values().any(|s| !s.sources.is_empty());
+    Ok(Some(standing(connected, wait, stands(&own, of.iter()) != State::Unconnected, of.values())))
 }
 
-impl ReadOnly {
-    /// How sync stands now. On a thin client, at its node: the things its acting actor may read
-    /// there, and the connections with one of them open.
-    pub fn status(&self) -> Result<Status> {
+/// `connected`: as it is told; `open`: a node is there to sync with.
+fn standing<'a>(connected: bool, wait: Wait, open: bool, units: impl Iterator<Item = &'a SyncStatus> + Clone) -> Status {
+    let state = match wait {
+        Wait::Done => SyncState::Synced,
+        Wait::Stranded(_) => SyncState::Stranded,
+        _ if open => SyncState::Syncing,
+        _ => SyncState::NotConnected,
+    };
+    let full = units.clone().flat_map(|s| s.sources.values()).any(|x| !x.waited());
+    let stranded_by = units.filter_map(|s| s.stranded.as_ref()).flatten().copied().collect();
+    Status { connected, state, full, stranded_by }
+}
+
+impl Reads {
+    /// How `thing` syncs now; of the node root, how everything here does. To wait until something has reached another node,
+    /// watch this until it is `Synced`. `UnknownThing` while `thing` is not here. For a client with an actor of its own,
+    /// what it may read counts alone.
+    pub fn status(&self, thing: Tid) -> Result<Status> {
         if !self.has_store() {
-            return self.forward(crate::port::method::STATUS, ());
+            return self.forward(crate::port::method::STATUS, (thing,));
         }
-        self.locked(|l| status_in(l, self.acting))
+        let key = (self.acting, thing);
+        let Some(r) = &self.reading else { return self.locked(|l| status_in(l, key.0, key.1)) };
+        let known = self.shown()?.statuses.contains_key(&key);
+        if self.follow_status(r, key, known) {
+            return self.locked(|l| {
+                let s = status_in(l, key.0, key.1);
+                std::sync::Arc::make_mut(&mut l.statuses).insert(key, s.clone());
+                s
+            });
+        }
+        self.read_answer(|| thing_key("status", thing), digest, move |r| r.statuses.get(&key).cloned().unwrap_or(Err(Error::UnknownThing { tid: thing })))
     }
 }
 
 impl Osis {
-    /// Calls `f` with the status now and on every change.
-    pub fn on_status_change(&self, mut f: impl FnMut(&Osis, Status) + Send + 'static) -> Result<Subscription> {
-        if !self.has_store() {
-            return self.remote_status_watch(f);
-        }
-        let mut last = None;
-        self.subscribe(Filter::Status, true, move |_| {
-            Box::new(move |db, d| {
-                if let Delivery::Initial | Delivery::Due = d
-                    && let Ok(s) = db.status()
-                    && last.as_ref() != Some(&s)
-                {
-                    last = Some(s.clone());
-                    f(db, s);
-                }
-            })
-        })
-    }
-
-    /// Resolves once everything in `scope` is synced: every connected node with it open caught
-    /// up both ways (none of them full or refusing it left waited for) and each commit of this
-    /// node's on it held elsewhere. A thing no other node may hold (no thing but this node's own
-    /// holds a role on it) holds nothing up; it never resolves while one some other node may
-    /// hold is unconnected. It fails `Stranded` while a thing in scope is stranded here (naming
-    /// them); with no network (`Runtime::None`) one not done at once fails `Network`.
-    pub async fn wait_synced(&self, scope: SyncScope) -> Result<()> {
-        if !self.has_store() {
-            return self.remote_wait(crate::port::method::WAIT_SYNCED, (scope,))?.await;
-        }
-        self.syncing(scope).await
-    }
-
-    /// `wait_synced` here, as a future holding nothing of the node (the port runs it for a main
-    /// session).
-    pub(crate) fn syncing(&self, scope: SyncScope) -> impl Future<Output = Result<()>> + Send + 'static {
-        let s = match scope {
-            SyncScope::All => osis_sync::types::Scope::All,
-            SyncScope::Thing(t) => osis_sync::types::Scope::Thing(t),
-        };
-        self.waiting(move |db| match db.locked(|l| l.node.wait(s)) {
-            osis_sync::types::Waiting::Done => Some(Ok(())),
-            osis_sync::types::Waiting::Pending => None,
-            // a stranded unit fails the wait (notes/api-design.md), naming the things whose
-            // units are stranded
-            osis_sync::types::Waiting::Stranded(ids) => {
-                let things: BTreeSet<Tid> = ids.iter().filter_map(|s| s.tid()).collect();
-                Some(Err(Error::Stranded { things: things.into_iter().collect() }))
-            }
-            // spec/sync-status.md §3 has no wait sure never to end: sync answers none here
-            osis_sync::types::Waiting::Never(why) => Some(Err(Error::Invalid(why.into()))),
-        })
-    }
-
     /// A future that asks `check` now and after each sync step until it answers. With no
     /// network anything but success fails `Network` at once: nothing will ever step the node.
     pub(crate) fn waiting<R, F: FnMut(&Osis) -> Option<Result<R>> + Send + Unpin>(&self, check: F) -> Waiting<F> {

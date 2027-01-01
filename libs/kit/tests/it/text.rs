@@ -1,51 +1,76 @@
-//! Text sessions follow their field, whoever writes it (notes/listeners.md Text sessions;
-//! notes/api.md Text editing sessions), and a keystroke never waits for a save.
+//! Text sessions (`osis_kit::text_session`) follow their field, whoever writes it, and a keystroke never waits for a save.
 
-use crate::common::*;
-use osis::{DynamicAspectKey, MemStore, Osis, Scope, TextSession, Tid, Value};
+use osis::{DynamicAspectKey, MemStore, Osis, Scope, Store, Tid, Value};
+use osis_kit::text_session::{SaveHook, TextSession, Told};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const SCHEMA: &str = "revision 1;\naspect n:body.0: text;\naspect n:title.0: string;\n";
+/// Long past any test: nothing commits by itself.
+const NEVER: Duration = Duration::from_secs(3600);
 
-fn setup(db: Osis) -> (Osis, Tid, DynamicAspectKey) {
-    db.register_schema("t.osis", SCHEMA).unwrap();
-    let title = db.aspect_key("n:title.0").unwrap();
-    // a title keeps the thing when its body is removed
-    let t = db.commit_with(|w| {
-        let t = w.create_held()?;
-        w.at(t, title).set(&Value::Str("t".into()))?;
-        Ok(t)
-    }).unwrap();
+fn setup() -> (Osis, Tid, DynamicAspectKey) {
+    setup_with(SCHEMA)
+}
+
+/// A node with a thing that keeps the history of what is written on it a day: its commits stay commits of their own (no
+/// snapshot stands for them, spec/sync-compaction.md §1 trigger), and undo has what it needs.
+fn setup_with(schema: &str) -> (Osis, Tid, DynamicAspectKey) {
+    let db = Osis::create(Store::Memory(MemStore::new()), Default::default()).unwrap();
+    db.register_schema("t.osis", schema).unwrap();
+    let mut w = db.write();
+    let t = w.create(db.author(), None).unwrap();
+    w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap();
+    let day = osis::core::RetentionEntry { history: Some(osis::History::AfterReplaced(Duration::from_secs(86_400))), ..Default::default() };
+    w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(day), ..Default::default() }).unwrap();
+    w.at(t, db.aspect_key("n:title.0").unwrap()).set(&Value::Str("t".into())).unwrap();
+    w.commit().unwrap();
     let k = db.aspect_key("n:body.0").unwrap();
     (db, t, k)
 }
 
-/// `t`'s setting keeps the body's history a day: its commits stay commits of their own (no
-/// snapshot stands for them, spec/sync-compaction.md §1 trigger), and undo has what it needs.
-fn keep_body(db: &Osis, t: Tid) {
-    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&crate::common::setting(&[("n:body.0", crate::common::DAY)]))).unwrap();
+fn recv<T>(rx: &Receiver<T>) -> T {
+    rx.recv_timeout(Duration::from_secs(20)).expect("nothing came")
 }
 
-/// A node (`setup`) whose first text save stops between its snapshot and its commit: `saving`
+fn write(db: &Osis, t: Tid, k: &DynamicAspectKey, v: Option<&str>) {
+    let mut w = db.write();
+    match v {
+        Some(v) => w.at(t, k.clone()).set(&Value::Str(v.into())).unwrap(),
+        None => w.at(t, k.clone()).remove().unwrap(),
+    }
+    w.commit().unwrap();
+}
+
+/// A save's hook that stops the first one between its snapshot and its commit: `saving`
 /// hears when it stopped, a send on `go` lets it go on.
-fn stopped_save() -> (Osis, Tid, DynamicAspectKey, Receiver<()>, Sender<()>) {
+fn stopped() -> (SaveHook, Receiver<()>, Sender<()>) {
     let (saving_tx, saving) = channel();
     let (go, go_rx) = channel::<()>();
     let first = Mutex::new(Some((saving_tx, go_rx)));
-    let mut c = cfg(0, MemStore::new(), &clock());
-    c.app.internals.text_save = Some(Arc::new(move || {
-        if let Some((tx, rx)) = first.lock().unwrap().take() {
+    let hook = Arc::new(move || {
+        let stop = first.lock().unwrap().take();
+        if let Some((tx, rx)) = stop {
             tx.send(()).unwrap();
             rx.recv().unwrap();
         }
-    }));
-    let (db, t, k) = setup(osis::internals::create(c).unwrap());
-    (db, t, k, saving, go)
+    });
+    (hook, saving, go)
 }
 
-fn open(db: &Osis, t: Tid, k: &DynamicAspectKey) -> TextSession {
-    db.at(t, k.clone()).path(osis::p![]).edit_text().unwrap()
+/// A session on the field, and the texts it merged.
+fn open_at(db: &Osis, t: Tid, k: &DynamicAspectKey, pause: Duration, hook: Option<SaveHook>) -> (TextSession, Receiver<String>) {
+    let (tx, rx) = channel();
+    let tell = move |t: Told<'_>| drop(tx.send(match t {
+        Told::Merged(text, _) => text.to_string(),
+        Told::Failed(e) => format!("failed: {e}"),
+    }));
+    (TextSession::open_with(db, t, k.clone(), osis::p![], tell, pause, hook).unwrap(), rx)
+}
+
+fn open(db: &Osis, t: Tid, k: &DynamicAspectKey) -> (TextSession, Receiver<String>) {
+    open_at(db, t, k, NEVER, None)
 }
 
 fn field(db: &Osis, t: Tid, k: &DynamicAspectKey) -> Option<String> {
@@ -56,118 +81,110 @@ fn field(db: &Osis, t: Tid, k: &DynamicAspectKey) -> Option<String> {
     }
 }
 
-/// The texts `s` reports through `on_merge`, as they arrive.
-fn merges(s: &TextSession) -> (osis::Subscription, Receiver<String>) {
-    let (tx, rx) = channel();
-    let sub = s.on_merge(move |_, text, _| tx.send(text.to_string()).unwrap()).unwrap();
-    (sub, rx)
+/// How many commits wrote the field.
+fn commits(db: &Osis, t: Tid, k: &DynamicAspectKey) -> usize {
+    db.writes(&Scope::Aspects(vec![(t, k.name())]), &Default::default()).unwrap().commits.len()
 }
 
-/// The commits listed at `k` of `t`, as they arrive.
-fn commits(db: &Osis, t: Tid, k: &DynamicAspectKey) -> (osis::Subscription, Receiver<osis::CommitEvent>) {
+// A session commits after a pause without typing, with no further call.
+#[test]
+fn text_session_commits_when_idle() {
+    let (db, t, k) = setup();
+    let (s, _) = open_at(&db, t, &k, Duration::from_millis(20), None);
     let (tx, rx) = channel();
-    let sub = db.on_write(&one(t, k), move |_, e| tx.send(e).unwrap()).unwrap();
-    (sub, rx)
+    let key = k.clone();
+    let _w = db.watch(move |w| drop(tx.send(w.read(|r| r.at(t, key.clone()).get()).unwrap())));
+    assert_eq!(recv(&rx), None);
+    s.edit("", "typed");
+    assert_eq!(recv(&rx), Some(Value::Str("typed".into())));
 }
 
 // A `remove` of the field empties an open session and is reported as a merge.
 #[test]
 fn text_remove_empties_open_session() {
-    let (db, t, k) = setup(db(0));
-    let s = open(&db, t, &k);
-    let (_m, merged) = merges(&s);
-    s.edit("", "hello").unwrap();
-    s.commit().unwrap().unwrap();
-    db.commit_with(|w| w.at(t, k.clone()).remove()).unwrap();
-    db.settle();
+    let (db, t, k) = setup();
+    let (s, merged) = open(&db, t, &k);
+    s.edit("", "hello");
+    s.commit().unwrap();
+    write(&db, t, &k, None);
+    db.settle().unwrap();
     assert_eq!(s.text(), "");
     assert_eq!(merged.try_iter().collect::<Vec<_>>(), [""]);
-    s.edit("", "new").unwrap();
-    s.commit().unwrap().unwrap();
+    s.edit("", "new");
+    s.commit().unwrap();
     assert_eq!(field(&db, t, &k).as_deref(), Some("new"), "typing after the remove writes only itself");
 }
 
 // Two sessions on one field of one node: each one's typing reaches the other, both texts kept.
 #[test]
 fn text_two_sessions_keep_both_texts() {
-    let (db, t, k) = setup(db(0));
-    let (a, b) = (open(&db, t, &k), open(&db, t, &k));
-    a.edit("", "one").unwrap();
-    b.edit("", "two").unwrap();
-    a.commit().unwrap().unwrap();
+    let (db, t, k) = setup();
+    let ((a, _a), (b, _b)) = (open(&db, t, &k), open(&db, t, &k));
+    a.edit("", "one");
+    b.edit("", "two");
+    a.commit().unwrap();
     // b merges a's commit, committing its own typing first; a then merges b's
-    db.settle();
-    db.settle();
+    db.settle().unwrap();
+    db.settle().unwrap();
     let f = field(&db, t, &k).unwrap();
     assert!(f.contains("one") && f.contains("two"), "{f}");
     assert_eq!(a.text(), f);
     assert_eq!(b.text(), f);
-    assert_eq!(a.commit().unwrap(), None);
-    assert_eq!(b.commit().unwrap(), None);
+    assert!(!a.commit().unwrap());
+    assert!(!b.commit().unwrap());
 }
 
 // spec/data-model.md §3 (standard named types): a field the schema types by a name standing for
-// text, `markdown` or an alias of it, is text as core expands it: two sessions keep both texts, and
-// `set_stream` writes a string, not a blob.
+// text, `markdown` or an alias of it, is text as core expands it: two sessions keep both texts.
 #[test]
 fn text_named_types_are_text() {
     for ty in ["markdown", "note"] {
-        let db = db(0);
-        db.register_schema("t.osis", &format!("revision 1;\ntype note = markdown;\naspect n:body.0: {ty};\naspect n:title.0: string;\n")).unwrap();
-        let k = db.aspect_key("n:body.0").unwrap();
-        let t = db.commit_with(|w| w.create_held()).unwrap();
-        let (a, b) = (open(&db, t, &k), open(&db, t, &k));
-        a.edit("", "one").unwrap();
-        b.edit("", "two").unwrap();
-        a.commit().unwrap().unwrap();
-        db.settle();
-        db.settle();
+        let (db, t, k) = setup_with(&format!("revision 1;\ntype note = markdown;\naspect n:body.0: {ty};\naspect n:title.0: string;\n"));
+        let ((a, _a), (b, _b)) = (open(&db, t, &k), open(&db, t, &k));
+        a.edit("", "one");
+        b.edit("", "two");
+        a.commit().unwrap();
+        db.settle().unwrap();
+        db.settle().unwrap();
         let f = field(&db, t, &k).unwrap();
         assert!(f.contains("one") && f.contains("two"), "{ty}: {f}");
-        drop((a, b));
-        db.commit_with(|w| w.at(t, k.clone()).set(&osis::Value::Str("streamed".into()))).unwrap();
-        assert_eq!(field(&db, t, &k).as_deref(), Some("streamed"), "{ty}");
     }
 }
 
 // A session's own commit is its echo: no merge reported, pending typing not committed by it.
 #[test]
 fn text_own_commit_reports_and_commits_nothing() {
-    let (db, t, k) = setup(db(0));
-    let s = open(&db, t, &k);
-    let (_m, merged) = merges(&s);
-    let (_c, listed) = commits(&db, t, &k);
-    s.edit("", "a").unwrap();
-    s.commit().unwrap().unwrap();
-    s.edit("a", "ab").unwrap();
-    db.settle();
-    assert_eq!(listed.try_iter().count(), 1, "the commit, and no other");
+    let (db, t, k) = setup();
+    let (s, merged) = open(&db, t, &k);
+    s.edit("", "a");
+    s.commit().unwrap();
+    s.edit("a", "ab");
+    db.settle().unwrap();
+    assert_eq!(commits(&db, t, &k), 1, "the commit, and no other");
     assert_eq!(merged.try_iter().count(), 0, "nothing merged");
     assert_eq!(s.text(), "ab");
     assert_eq!(field(&db, t, &k).as_deref(), Some("a"), "b still pending");
-    s.commit().unwrap().unwrap();
-    db.settle();
-    assert_eq!(listed.try_iter().count(), 1);
+    s.commit().unwrap();
+    db.settle().unwrap();
+    assert_eq!(commits(&db, t, &k), 2);
     assert_eq!(merged.try_iter().count(), 0);
 }
 
 // An undo of the session's own commit shows in it while it stays open.
 #[test]
 fn text_undo_shows_in_open_session() {
-    let (db, t, k) = setup(db(0));
-    keep_body(&db, t);
-    let s = open(&db, t, &k);
-    let (_m, merged) = merges(&s);
-    s.edit("", "hello").unwrap();
-    s.commit().unwrap().unwrap();
-    s.edit("hello", "hello world").unwrap();
-    s.commit().unwrap().unwrap();
+    let (db, t, k) = setup();
+    let (s, merged) = open(&db, t, &k);
+    s.edit("", "hello");
+    s.commit().unwrap();
+    s.edit("hello", "hello world");
+    s.commit().unwrap();
     db.undo(&Scope::Thing(t)).unwrap().unwrap();
-    db.settle();
+    db.settle().unwrap();
     assert_eq!(s.text(), "hello");
     assert_eq!(merged.try_iter().collect::<Vec<_>>(), ["hello"]);
     db.redo(&Scope::Thing(t)).unwrap().unwrap();
-    db.settle();
+    db.settle().unwrap();
     assert_eq!(s.text(), "hello world");
 }
 
@@ -176,56 +193,54 @@ fn text_undo_shows_in_open_session() {
 // writes its snapshot, the keystroke stays pending, and nothing is committed twice.
 #[test]
 fn text_keystroke_does_not_wait_for_a_save() {
-    let (db, t, k, saving, go) = stopped_save();
-    let (_c, listed) = commits(&db, t, &k);
-    let s = Arc::new(open(&db, t, &k));
-    s.edit("", "a").unwrap();
+    let (db, t, k) = setup();
+    let (hook, saving, go) = stopped();
+    let s = Arc::new(open_at(&db, t, &k, NEVER, Some(hook)).0);
+    s.edit("", "a");
     let s2 = s.clone();
     let saver = std::thread::spawn(move || s2.commit().unwrap());
     recv(&saving);
     let (typed_tx, typed) = channel();
     let s3 = s.clone();
     let typist = std::thread::spawn(move || {
-        s3.edit("a", "ab").unwrap();
+        s3.edit("a", "ab");
         typed_tx.send(s3.text()).unwrap();
     });
     assert_eq!(recv(&typed), "ab", "the keystroke returned while the save was stopped");
     go.send(()).unwrap();
     typist.join().unwrap();
-    assert!(saver.join().unwrap().is_some());
+    assert!(saver.join().unwrap());
     assert_eq!(field(&db, t, &k).as_deref(), Some("a"), "the save wrote its snapshot");
-    db.settle();
+    db.settle().unwrap();
     assert_eq!(s.text(), "ab", "the echo merged nothing");
-    s.commit().unwrap().unwrap();
+    s.commit().unwrap();
     assert_eq!(field(&db, t, &k).as_deref(), Some("ab"), "each edit applied once");
-    db.settle();
-    assert_eq!(listed.try_iter().count(), 2);
+    db.settle().unwrap();
+    assert_eq!(commits(&db, t, &k), 2);
 }
 
 // A merge whose save is in flight while the user types: the keystroke does not wait, the merge
 // commits the typing by another round, and every edit is applied once.
 #[test]
 fn text_typing_during_a_merge_goes_round_again() {
-    let (db, t, k, saving, go) = stopped_save();
-    keep_body(&db, t);
-    let s = open(&db, t, &k);
-    let (_m, merged) = merges(&s);
-    let (_c, listed) = commits(&db, t, &k);
-    s.edit("", "x").unwrap();
-    db.commit_with(|w| w.at(t, k.clone()).set(&Value::Str("B".into()))).unwrap();
+    let (db, t, k) = setup();
+    let (hook, saving, go) = stopped();
+    let (s, merged) = open_at(&db, t, &k, NEVER, Some(hook));
+    s.edit("", "x");
+    write(&db, t, &k, Some("B"));
     // the merge stopped in its save of "x"
     recv(&saving);
-    s.edit("x", "xy").unwrap();
+    s.edit("x", "xy");
     assert_eq!(s.text(), "xy", "the keystroke returned while the merge's save was stopped");
     go.send(()).unwrap();
-    db.settle();
-    db.settle();
+    db.settle().unwrap();
+    db.settle().unwrap();
     let f = field(&db, t, &k).unwrap();
     assert!(f.contains('B') && f.contains("xy") && f.len() == 3, "{f}");
     assert_eq!(s.text(), f);
     assert_eq!(merged.try_iter().collect::<Vec<_>>(), std::slice::from_ref(&f));
-    assert_eq!(s.commit().unwrap(), None, "nothing left pending");
-    assert_eq!(listed.try_iter().count(), 3, "the write, then x, then y");
+    assert!(!s.commit().unwrap(), "nothing left pending");
+    assert_eq!(commits(&db, t, &k), 3, "the write, then x, then y");
 }
 
 // A merge lands in the buffer after the UI took the text it shows and before its keystroke
@@ -234,20 +249,19 @@ fn text_typing_during_a_merge_goes_round_again() {
 // text would land inside the merge.
 #[test]
 fn text_edit_after_an_unshown_merge_lands_where_typed() {
-    let (db, t, k) = setup(db(0));
-    let s = open(&db, t, &k);
-    s.edit("", "hello world").unwrap();
-    s.commit().unwrap().unwrap();
-    let (_m, merged) = merges(&s);
+    let (db, t, k) = setup();
+    let (s, merged) = open(&db, t, &k);
+    s.edit("", "hello world");
+    s.commit().unwrap();
     let shown = s.text();
-    let other = open(&db, t, &k);
-    other.edit("hello world", "hello brave world").unwrap();
-    other.commit().unwrap().unwrap();
-    db.settle();
+    let (other, _) = open(&db, t, &k);
+    other.edit("hello world", "hello brave world");
+    other.commit().unwrap();
+    db.settle().unwrap();
     assert_eq!(recv(&merged), "hello brave world", "merged into the buffer, not shown");
-    s.edit(&shown, "hello world!").unwrap();
+    s.edit(&shown, "hello world!");
     assert_eq!(s.text(), "hello brave world!");
-    s.commit().unwrap().unwrap();
+    s.commit().unwrap();
     assert_eq!(field(&db, t, &k).as_deref(), Some("hello brave world!"));
 }
 
@@ -255,14 +269,14 @@ fn text_edit_after_an_unshown_merge_lands_where_typed() {
 // the user did them, both merges kept.
 #[test]
 fn text_edit_between_unshown_merges_lands_where_typed() {
-    let (db, t, k) = setup(db(0));
-    let s = open(&db, t, &k);
+    let (db, t, k) = setup();
+    let (s, _) = open(&db, t, &k);
     let shown = "one two three";
-    s.edit("", shown).unwrap();
-    s.edit(shown, "zero one two three four").unwrap();
-    s.edit(shown, "one twos three").unwrap();
+    s.edit("", shown);
+    s.edit(shown, "zero one two three four");
+    s.edit(shown, "one twos three");
     assert_eq!(s.text(), "zero one twos three four", "typed between them");
-    s.edit("one twos three", "one tos three").unwrap();
+    s.edit("one twos three", "one tos three");
     assert_eq!(s.text(), "zero one tos three four", "deleted between them");
 }
 
@@ -272,9 +286,9 @@ fn text_edit_between_unshown_merges_lands_where_typed() {
 // lose only chars the user removed.
 #[test]
 fn text_edit_random_against_reference() {
-    let (db, t, k) = setup(db(0));
-    let s = open(&db, t, &k);
-    let mut rnd = osis_base::testenv::picker(0);
+    let (db, t, k) = setup();
+    let (s, _) = open(&db, t, &k);
+    let mut rnd = osis::internals::base::testenv::picker(0);
     let word = |rnd: &mut dyn FnMut(usize) -> usize, n: usize| -> Vec<char> { (0..rnd(n)).map(|_| if rnd(2) == 0 { 'a' } else { 'b' }).collect() };
     let apply = |t: &[char], at: usize, del: usize, ins: &[char]| -> Vec<char> { [&t[..at], ins, &t[at + del..]].concat() };
     // every (at, del, ins) with apply(a, at, del, ins) == b
@@ -298,8 +312,8 @@ fn text_edit_random_against_reference() {
         let (rins, lins) = (word(&mut rnd, 4), word(&mut rnd, 4));
         let remote = apply(&sh, rat, rdel, &rins);
         let new = apply(&sh, ldat, ldel, &lins);
-        s.edit(&s.text(), &st(&remote)).unwrap();
-        s.edit(&st(&sh), &st(&new)).unwrap();
+        s.edit(&s.text(), &st(&remote));
+        s.edit(&st(&sh), &st(&new));
         let got: Vec<char> = s.text().chars().collect();
         let case = format!("shown {:?} remote {:?} new {:?} got {:?}", st(&sh), st(&remote), st(&new), st(&got));
         if ldat + ldel <= rat || ldat >= rat + rdel {
@@ -333,65 +347,39 @@ fn text_edit_random_against_reference() {
         }
         let ldat = rnd(sh.len() + 1);
         let new = apply(&sh, ldat, rnd(sh.len() - ldat + 1), &word(&mut rnd, 4));
-        s.edit(&s.text(), &st(&remote)).unwrap();
-        s.edit(&st(&sh), &st(&new)).unwrap();
+        s.edit(&s.text(), &st(&remote));
+        s.edit(&st(&sh), &st(&new));
         let got: Vec<char> = s.text().chars().collect();
         let ok = readings(&sh, &new).into_iter().any(|(_, ld, li)| st(&got).contains(&st(&li)) && got.len() + ld >= remote.len() + li.len() && got.len() <= remote.len() + li.len());
         assert!(ok, "shown {:?} remote {:?} new {:?} got {:?}", st(&sh), st(&remote), st(&new), st(&got));
     }
 }
 
-/// The things of `db`'s `uncommitted` notifications, as they are fired.
-fn uncommitted(db: &Osis) -> (osis::Subscription, Receiver<Tid>) {
-    let (tx, rx) = channel();
-    let node = db.node_root();
-    let sub = db
-        .at(node, osis::core::NOTIFICATION)
-        .on_fire(move |_, e| {
-            if let osis::CommitEvent::Commit { commit: Some(c), .. } = e
-                && let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body)
-                && let Some(osis::core::NotificationKind::Uncommitted(x)) = n.kind
-            {
-                for t in x.things {
-                    let _ = tx.send(t.0);
-                }
-            }
-        })
-        .unwrap();
-    (sub, rx)
-}
-
-// A session whose commit is refused (its writer lowered to read by another node, carried by
-// `deliver`) says so at `commit` and keeps its edits; it commits them once it can write again;
-// dropped while it cannot, it reports them lost.
+// A session whose commit is refused (here its role was lowered) says so at `commit` and keeps its edits; it commits them once
+// it can write again; dropped while it cannot, it tells them lost. One whose thing was destroyed never makes it anew.
 #[test]
 fn text_session_refused_commit_keeps_edits() {
-    let (alice, bob) = (db(1), db(2));
-    deliver(&bob, &alice);
-    let (alice, t, _) = setup(alice);
-    bob.register_schema("t.osis", SCHEMA).unwrap();
-    let k = bob.aspect_key("n:body.0").unwrap();
-    let role = |r: osis::Role| {
-        if !alice.grants(t).unwrap().contains_key(&bob.author()) {
-            alice.set_role(t, bob.author(), crate::common::full(r), Default::default()).unwrap();
-        }
-        alice.set_role(t, bob.author(), crate::common::full(r), osis::RoleOpts::default()).unwrap();
-        deliver(&alice, &bob);
-        bob.settle();
-    };
-    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
+    use osis::internals::Internals as _;
+    let (db, t, k) = setup();
+    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let on = db.acting_as(client);
+    let role = |r| db.set_role(t, client, Some(osis::Grant { role: r, may_grant: false, history: true }), Default::default()).unwrap();
     role(osis::Role::Read);
-    crate::common::told(&alice, &bob, t);
-    let s = open(&bob, t, &k);
-    s.edit("", "kept").unwrap();
+    let (s, told) = open(&on, t, &k);
+    s.edit("", "kept");
     assert!(matches!(s.commit(), Err(osis::Error::Permission { .. })));
     assert_eq!(s.text(), "kept");
     role(osis::Role::Write);
-    s.commit().unwrap().unwrap();
-    assert_eq!(field(&bob, t, &k).as_deref(), Some("kept"));
+    assert!(s.commit().unwrap());
+    assert_eq!(field(&db, t, &k).as_deref(), Some("kept"));
     role(osis::Role::Read);
-    let (_d, rx) = uncommitted(&bob);
-    s.edit("kept", "lost kept").unwrap();
+    s.edit("kept", "lost kept");
     drop(s);
-    assert_eq!(recv(&rx), t);
+    assert!(recv(&told).starts_with("failed"));
+    let (s, _) = open(&db, t, &k);
+    s.edit("kept", "gone");
+    db.destroy(t).unwrap();
+    assert!(matches!(s.commit(), Err(osis::Error::UnknownThing { .. })));
+    db.settle().unwrap();
+    assert_eq!(s.text(), "gone");
 }

@@ -1,7 +1,7 @@
 //! Carets across merges: `shown_edits` gives the edits a merge makes to what a widget shows,
 //! `map_byte` moves a caret or selection end through them.
 
-use osis::Splice;
+use crate::text_session::Splice;
 
 /// `o -> n` as one splice: (start, chars removed, chars inserted), common prefix and suffix
 /// kept.

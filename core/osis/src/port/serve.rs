@@ -2,7 +2,7 @@
 //! carries Auth, Call, Sub and Unsub on its sessions (`osis_sync::PortEvent`) and the handle
 //! answers them here, off the node lock, as ordinary calls on itself or, for a client
 //! session, on a handle acting as the client's actor (notes/client-port.md §3). One request at a
-//! time, in order: the one loop feeding the node's inputs serves them (`ReadOnly::step`).
+//! time, in order: the one loop feeding the node's inputs serves them (`Reads::step`).
 //!
 //! State, in `Locked` (memory only: a restart forgets it, and a client resending a write then
 //! hears `OutcomeUnknown`): per connection, who its session acts as, its session id and its
@@ -15,9 +15,9 @@ use super::codec::{self, Form, bad, fixed, list, outcome, outcome_of};
 use crate::commits::Address;
 use super::{MAX_CLIENTS, WRITE_NONCES, filter, method};
 use crate::error::{Error, Result};
-use crate::handle::{Inner, Locked, ReadOnly};
+use crate::handle::{Locked, Reads};
 use crate::read::ReadAs;
-use crate::watch::{Delivery, Digest, Filter, ReadAt, Subscription, digest};
+use crate::watch::{Digest, Ending, Hearing, Watch, Watched, digest, lock};
 use osis_base::{ActorId, Ak, Tid, Value};
 use osis_proto::api::{Outcome, Payload};
 use osis_proto::limits::{MAX_CONNS_PER_CLIENT, MAX_SUBS};
@@ -52,16 +52,49 @@ impl Who {
 struct Session {
     who: Who,
     id: [u8; 16],
-    subs: BTreeMap<u32, Subscription>,
+    subs: BTreeMap<u32, Listens>,
     /// The rows that wait (`filter::WAIT`), by subscription id; with `subs` at most `MAX_SUBS`.
     waits: BTreeMap<u32, Task>,
 }
 
 impl Session {
     /// Drops subscription or wait `id`; what goes is returned, to drop off the lock.
-    fn unsub(&mut self, id: u32) -> (Option<Subscription>, Option<Task>) {
+    fn unsub(&mut self, id: u32) -> (Option<Listens>, Option<Task>) {
         (self.subs.remove(&id), self.waits.remove(&id))
     }
+}
+
+/// What a subscription of a session is here; dropped off the lock.
+enum Listens {
+    Fires { _h: Hearing },
+    Watch(std::sync::Arc<Served>),
+}
+
+/// A client's watch: what it reads, read here by one of this node's as the session's actor. It pushes what reads
+/// otherwise, and answers what the client reads anew with that, in one order.
+struct Served {
+    w: std::sync::Arc<Watched>,
+    _end: Ending,
+    reads: std::sync::Arc<std::sync::Mutex<BTreeMap<u64, Row>>>,
+}
+
+/// A row a watch reads, and the outcome last told.
+struct Row {
+    method: u64,
+    args: Value,
+    told: Option<Digest>,
+}
+
+/// Every row of `reads` read again at one moment: the outcomes that differ from those told, which they then are.
+fn read_rows(w: &Watch, reads: &mut BTreeMap<u64, Row>, limit: usize) -> Vec<(u64, Value)> {
+    let all: Vec<(u64, Value)> = w.read(|r| reads.iter().map(|(k, x)| {
+        let o = outcome(read_row(r, x.method, x.args.clone(), limit));
+        (*k, if reply(o.clone()).encode().len() > limit { Outcome::too_large(limit) } else { o }.to_value())
+    }).collect());
+    all.into_iter().filter(|(k, v)| {
+        let now = Some(digest(v));
+        reads.get_mut(k).is_some_and(|x| std::mem::replace(&mut x.told, now) != now)
+    }).collect()
 }
 
 /// The future of a row that waits: its result in its `Form`.
@@ -169,7 +202,7 @@ impl Port {
     }
 }
 
-/// Serves the client port's events one step took from sync, in order (`ReadOnly::step`): the
+/// Serves the client port's events one step took from sync, in order (`Reads::step`): the
 /// requests served as the node's main handle, whatever handle stepped; the answers to this
 /// process's own requests handed to its client connections (`client`).
 pub(crate) fn serve(inner: &std::sync::Arc<crate::handle::Inner>, events: Vec<PortEvent>) {
@@ -207,16 +240,21 @@ fn answer(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId, m: Ms
 }
 
 /// Answers request `id` on `conn`.
-fn request(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, m: Msg) {
+fn request(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, m: Msg) {
     respond(db, conn, id, m, &mut |l, m| answer(l, conn, id, m));
 }
 
 /// The answer to request `id` on `conn`, given to `answer` under the node lock.
-fn respond(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, m: Msg, answer: &mut dyn FnMut(&mut Locked, Msg)) {
+fn respond(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, m: Msg, answer: &mut dyn FnMut(&mut Locked, Msg)) {
     // a Sub registers and answers under one hold: no Notify of it goes before its Reply
     if let Msg::Sub { max_reply, filter, .. } = m {
         return sub(db, conn, id, max_reply, filter, answer);
     }
+    // answered in one order with what its watch pushes
+    let m = match m {
+        Msg::Call { max_reply, method: method::WATCH_READ, args, .. } => return watch_read(db, conn, max_reply, args, answer),
+        m => m,
+    };
     let a = match m {
         Msg::Auth { secret, session_id, .. } => auth(db, conn, secret.as_ref().map(|s| *s.expose()), session_id),
         Msg::Call { max_reply, method, args, .. } => call(db, conn, max_reply, method, args),
@@ -236,7 +274,7 @@ fn respond(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, m: Ms
 /// and a client that can no longer authenticate keeps no write outcomes, so what the port holds
 /// is bounded by the clients that can (no timer needed: every later request of an ended
 /// session is checked when it runs).
-fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> Msg {
+fn auth(db: &Reads, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> Msg {
     let current = match clients(db) {
         Ok(c) => c,
         Err(e) => return reply(outcome_of(&e)),
@@ -266,7 +304,7 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
 
 /// The `clients^.0` entries that authenticate now (`until` not passed): thing to secret hash.
 /// The node's own read, whatever `db` acts as (a session's callback checks it).
-fn clients(db: &ReadOnly) -> Result<BTreeMap<ActorId, [u8; 32]>> {
+fn clients(db: &Reads) -> Result<BTreeMap<ActorId, [u8; 32]>> {
     let now = db.inner.clock.now_wall_ms();
     let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.root, &osis_schema::core_types::CLIENTS))?.unwrap_or_default();
     Ok(entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a, c.secret_hash)).collect())
@@ -279,7 +317,7 @@ fn client_of(current: &BTreeMap<ActorId, [u8; 32]>, hash: &[u8; 32]) -> Option<A
 
 /// The session on `conn`, checked now: a client session ends when its entry goes, its
 /// secret hash changes or its `until` passes (spec/sync-transport.md §6 End of a client session).
-fn session(db: &ReadOnly, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
+fn session(db: &Reads, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
     let Some((who, id)) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id))) else { return Ok(None) };
     if let Who::Client { actor, hash } = who
         && client_of(&clients(db)?, &hash) != Some(actor)
@@ -292,12 +330,12 @@ fn session(db: &ReadOnly, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
 }
 
 /// `session` for a request: what the peer is answered where there is none.
-fn session_of(db: &ReadOnly, conn: ConnId) -> std::result::Result<(Who, [u8; 16]), Msg> {
+fn session_of(db: &Reads, conn: ConnId) -> std::result::Result<(Who, [u8; 16]), Msg> {
     session(db, conn).map_err(|e| reply(outcome_of(&e)))?.ok_or_else(|| error(Code::REFUSED))
 }
 
 /// The handle a session's rows run on.
-fn handle(db: &ReadOnly, who: Who) -> crate::Osis {
+fn handle(db: &Reads, who: Who) -> crate::Osis {
     match who {
         Who::Main => crate::Osis::internal(db.inner.clone(), None),
         Who::Client { actor, .. } => crate::Osis::internal(db.inner.clone(), Some(actor)),
@@ -305,7 +343,7 @@ fn handle(db: &ReadOnly, who: Who) -> crate::Osis {
 }
 
 /// A Call: run as the session's actor, its reply within `max_reply`.
-fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>) -> Msg {
+fn call(db: &Reads, conn: ConnId, max_reply: u64, method: u64, args: Vec<Value>) -> Msg {
     let (who, id) = match session_of(db, conn) {
         Ok(s) => s,
         Err(m) => return m,
@@ -316,6 +354,8 @@ fn call(db: &ReadOnly, conn: ConnId, max_reply: u64, method: u64, args: Vec<Valu
         outcome_of(&main_only())
     } else if matches!(method, method::WRITE | method::UNDO | method::REDO | method::REVERT) {
         write(db, &h, who, id, method, args)
+    } else if method == method::WATCH_FORGET {
+        outcome(watch_forget(db, conn, args))
     } else {
         outcome(row(&h, method, Value::List(args), limit))
     };
@@ -342,40 +382,98 @@ fn on<A: Form, R: Form>(args: Value, f: impl FnOnce(A) -> Result<R>) -> Result<V
 fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value> {
     match method {
         method::WHOAMI => on(args, |()| Ok((h.author(), h.node_actor(), h.node_root(), h.settings_thing()?))),
-        method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
-        method::ASPECTS => on(args, |(t,)| h.aspects(t)),
-        method::ROLE_ON => on(args, |(t,)| h.role_on(t)),
-        method::ACTORS => on(args, |(t,)| h.actors(t)),
-        method::CREATED => on(args, |(t,)| h.created(t)),
-        method::UNDO_TARGET => on(args, |(scope,)| h.undo_target(&scope)),
-        method::REDO_TARGET => on(args, |(scope,)| h.redo_target(&scope)),
-        method::STATUS => on(args, |()| h.status()),
         // every Notify for what changed before this goes before its Reply
         method::SETTLE => on(args, |()| {
             h.settle_here();
             Ok(())
         }),
-        method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
-        method::LISTED_COMMIT => on(args, |(a, id)| h.listed_here(&a, id)),
         method::MAKE_LINK => on(args, |(t, role, kept_on, until, single_use)| h.make_link(t, role, kept_on, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
-        method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
         method::SET_ROLE => on(args, |(t, actor, g, o)| h.set_role(t, actor, g, o)),
         method::MAKE_ACTOR => on(args, |(t,)| h.make_actor(t)),
         method::DESTROY => on(args, |(t,)| h.destroy(t)),
-        method::LINKS => on(args, |()| h.links()),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
-        method::FORKS => on(args, |()| h.forks()),
         method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
         method::ADD_CLIENT => on(args, |(kept_on, until)| h.add_client(kept_on, until)),
         method::CLIENTS => on(args, |()| h.clients()),
         method::REMOVE_CLIENT => on(args, |(t,)| h.remove_client(t)),
         method::ROTATE_CLIENT_SECRET => on(args, |(t,)| h.rotate_client_secret(t)),
+        _ => read_row(h, method, args, limit),
+    }
+}
+
+/// A row that is a read, which a watch may read too.
+fn read_row(r: &Reads, method: u64, args: Value, limit: usize) -> Result<Value> {
+    match method {
+        method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| r.untyped(t, &k, &p)),
+        method::ASPECTS => on(args, |(t,)| r.aspects(t)),
+        method::ROLE_ON => on(args, |(t,)| r.role_on(t)),
+        method::ACTORS => on(args, |(t,)| r.actors(t)),
+        method::CREATED => on(args, |(t,)| r.created(t)),
+        method::UNDO_TARGET => on(args, |(scope,)| r.undo_target(&scope)),
+        method::REDO_TARGET => on(args, |(scope,)| r.redo_target(&scope)),
+        method::STATUS => on(args, |(t,)| r.status(t)),
+        method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(r.listing_within(&a, &q, limit)?, limit))),
+        method::LISTED_COMMIT => on(args, |(a, id)| r.listed_commit(&a, id)),
+        method::BACKLINKS => on(args, |(t, q)| r.backlinks(t, &q)),
+        method::KNOWS => on(args, |(a,)| r.knows(a)),
+        method::LINKS => on(args, |()| r.links()),
+        method::FORKS => on(args, |()| r.forks()),
         m => Err(Error::Unsupported(format!("unknown method {m}"))),
     }
+}
+
+/// `WATCH_READ`: a watch of this session's reads another row.
+fn watch_read(db: &Reads, conn: ConnId, max_reply: u64, args: Vec<Value>, answer: &mut dyn FnMut(&mut Locked, Msg)) {
+    let mut say = |m: Msg| db.locked(|l| answer(l, m));
+    let who = match session_of(db, conn) {
+        Ok((who, _)) => who,
+        Err(m) => return say(m),
+    };
+    let (sub, key, method, args): (u64, u64, u64, Value) = match Form::from_wire(Value::List(args)) {
+        Ok(x) => x,
+        Err(e) => return say(reply(outcome_of(&e))),
+    };
+    if who != Who::Main && !method::for_client(method) {
+        return say(reply(outcome_of(&main_only())));
+    }
+    let served = db.locked(|l| match l.port.sessions.get(&conn)?.subs.get(&u32::try_from(sub).ok()?)? {
+        Listens::Watch(w) => Some(w.clone()),
+        Listens::Fires { .. } => None,
+    });
+    let Some(served) = served else { return say(reply(outcome_of(&Error::Invalid("no such watch".into())))) };
+    let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
+    let mut reads = lock(&served.reads);
+    reads.insert(key, Row { method, args, told: None });
+    let mut moved = read_rows(&Watch::of(handle(db, who), served.w.clone()), &mut reads, limit);
+    let own = moved.iter().position(|(k, _)| *k == key).map(|i| moved.swap_remove(i).1).unwrap_or_else(|| Value::List(Vec::new()));
+    let m = reply(Outcome::Ok { value: (own, moved).to_wire() });
+    // (all of it past the limit: the watch begins anew)
+    if m.encode().len() > limit {
+        say(reply(Outcome::too_large(limit)));
+        drop(reads);
+        return drop(db.locked(|l| lapse(l, conn, sub as u32)));
+    }
+    say(m);
+}
+
+/// `WATCH_FORGET`: a watch of this session's reads these no more.
+fn watch_forget(db: &Reads, conn: ConnId, args: Vec<Value>) -> Result<Value> {
+    let (sub, keys): (u64, Vec<u64>) = Form::from_wire(Value::List(args))?;
+    let served = db.locked(|l| match l.port.sessions.get(&conn)?.subs.get(&u32::try_from(sub).ok()?)? {
+        Listens::Watch(w) => Some(w.clone()),
+        Listens::Fires { .. } => None,
+    });
+    if let Some(w) = served {
+        let mut reads = lock(&w.reads);
+        for k in keys {
+            reads.remove(&k);
+        }
+    }
+    Ok(().to_wire())
 }
 
 /// `p` cut to what a Reply of at most `limit` bytes carries, `more` set when cut (a single
@@ -400,23 +498,15 @@ fn fitted(mut p: crate::CommitPage, limit: usize) -> crate::CommitPage {
 }
 
 /// A row that waits (`filter::WAIT`), as a future holding nothing of the node: the API call's
-/// own (`syncing`, `redeeming`, `knowing`), run on `h`.
+/// own (`redeeming`), run on `h`.
 fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
     fn pending<R: Form>(f: impl std::future::Future<Output = Result<R>> + Send + 'static) -> Pending {
         Box::pin(async move { f.await.map(|r| r.to_wire()) })
     }
     match method {
-        method::WAIT_SYNCED => {
-            let (s,) = Form::from_wire(args)?;
-            Ok(pending(h.syncing(s)))
-        }
         method::REDEEM => {
             let (l, held_from): (crate::Link, Tid) = Form::from_wire(args)?;
             Ok(pending(h.redeeming(&l, held_from)?))
-        }
-        method::WAIT_KNOWN => {
-            let (actor,) = Form::from_wire(args)?;
-            Ok(pending(h.knowing(actor)))
         }
         m => Err(Error::Unsupported(format!("no row that waits {m}"))),
     }
@@ -481,7 +571,7 @@ fn poll_task(w: &std::sync::Arc<TaskWake>) {
 /// A write row (`WRITE`, `UNDO`, `REDO`, `REVERT`) by nonce (spec/sync-transport.md §6 Write nonces):
 /// a remembered nonce gets its first outcome; a resend this node cannot tell from a repeat is
 /// `OutcomeUnknown` and does not run.
-fn write(db: &ReadOnly, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mut args: Vec<Value>) -> Outcome {
+fn write(db: &Reads, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mut args: Vec<Value>) -> Outcome {
     let Some(nonce) = args.first().and_then(Value::as_uint) else { return outcome_of(&bad("write")) };
     args.remove(0);
     let (n, resent) = (nonce & !RESENT, nonce & RESENT != 0);
@@ -525,148 +615,50 @@ fn write(db: &ReadOnly, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mu
     o
 }
 
-/// What a Sub watches (its filter, notes/client-port.md §2).
-enum Watched {
-    Value(Tid, crate::DynamicAspectKey, Path),
-    Thing(Tid),
-    Status,
-    Commits(Address),
-    Backlinks(Tid, crate::BacklinkQuery),
+/// What a Sub is (its filter, notes/client-port.md §2).
+enum Asked {
+    Watch,
+    Fires(Tid, Ak),
     /// A row that waits: its method and arguments.
     Wait(u64, Value),
 }
 
-fn watched(f: Value) -> Result<Watched> {
+fn asked(f: Value) -> Result<Asked> {
     let mut f = list(f, "filter")?;
     let kind = f.first().and_then(Value::as_uint);
     let rest = Value::List(f.split_off(f.len().min(1)));
-    let no_args = |w: Watched| <()>::from_wire(rest.clone()).map(|()| w);
     match kind {
-        Some(filter::VALUE) => Form::from_wire(rest).map(|(t, k, p): (Tid, Ak, Path)| Watched::Value(t, crate::DynamicAspectKey::untyped(k), p)),
-        Some(filter::THING) => Form::from_wire(rest).map(|(t,)| Watched::Thing(t)),
-        Some(filter::STATUS) => no_args(Watched::Status),
-        Some(filter::COMMITS) => Form::from_wire(rest).map(|(a,)| Watched::Commits(a)),
-        Some(filter::BACKLINKS) => Form::from_wire(rest).map(|(t, q)| Watched::Backlinks(t, q)),
+        Some(filter::WATCH) => <()>::from_wire(rest).map(|()| Asked::Watch),
+        Some(filter::FIRES) => Form::from_wire(rest).map(|(t, ak)| Asked::Fires(t, ak)),
         Some(filter::WAIT) => {
             let [m, args] = fixed(rest, "filter")?;
-            Ok(Watched::Wait(codec::uint(&m, "method")?, args))
+            Ok(Asked::Wait(codec::uint(&m, "method")?, args))
         }
         _ => Err(Error::Unsupported("no such filter".into())),
     }
 }
 
-/// What a subscription's callback makes of a delivery: the Notifies to push, each its value and
-/// the `source` it goes as above `max_reply`. An `Err` (a read failed) lapses it.
-type Tell = Box<dyn FnMut(&crate::Osis, Delivery) -> Result<Vec<(Value, Value)>> + Send>;
-
-/// A Tell that, on each delivery `when` takes, reads `now` and tells it when it differs from what it
-/// last told (`first` at the start).
-fn told_on_change(first: &Value, source: Value, when: fn(&Delivery) -> bool, mut now: impl FnMut(&crate::Osis) -> Result<Value> + Send + 'static) -> Tell {
-    let mut last = first.clone();
-    Box::new(move |db, d| {
-        Ok(match when(&d).then(|| now(db)).transpose()?.filter(|v| *v != last) {
-            Some(v) => {
-                last = v.clone();
-                vec![(v, source.clone())]
-            }
-            None => Vec::new(),
-        })
-    })
-}
-
-/// `t`'s `ak` read as `db` reads, as a Notify of a thing filter when it reads otherwise than
-/// `last` (absent when never told: a thing the session's actor may not read tells nothing).
-fn aspect_told(db: &ReadOnly, last: &mut BTreeMap<Ak, Option<Digest>>, t: Tid, ak: Ak, origin: &crate::Origin, limit: Value) -> Option<(Value, Value)> {
-    let value = db.read_as().read(db, |r| r.value(t, &ak));
-    let now = digest(&value);
-    if value.is_ok() && last.get(&ak).copied().unwrap_or(digest(&Ok(None))) == now {
-        return None;
+/// Pushes a delivery of subscription `id` on `conn`, where its session goes on. One with no room, or too large, lapses
+/// it: the client subscribes again.
+fn push(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, limit: usize, value: Value) {
+    // (checked at every send: an ended one hears nothing more)
+    let goes_on = session(db, conn);
+    if matches!(goes_on, Ok(None)) {
+        return;
     }
-    last.insert(ak.clone(), now);
-    Some(((ak.clone(), value, origin.clone()).to_wire(), Value::List(vec![ak.to_wire(), limit])))
-}
-
-/// The value a Sub's Reply carries and how it goes on: each kind read as `ra`, the session's
-/// handle, which its Tell's deliveries read as too (a callback reads as its subscriber), so a
-/// thing it may not read answers and tells exactly what a never known one does.
-fn watch(inner: &Inner, l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value, Filter, Tell)> {
-    let mut r = ra.on(inner, l.engine())?;
-    let source = Value::uint(limit as u64);
-    Ok(match w {
-        Watched::Value(t, k, p) => {
-            let ak = k.ak.clone();
-            let read = ReadAt::new(move |r| r.get_path(t, &k, &p));
-            let first = read.0(&mut r);
-            let mut last = digest(&first);
-            let tell: Tell = Box::new(move |_, d| {
-                let Delivery::Aspect { value, origin, .. } = d else { return Ok(Vec::new()) };
-                let now = digest(&value);
-                if value.is_ok() && now == last {
-                    return Ok(Vec::new());
-                }
-                last = now;
-                Ok(vec![((value, origin).to_wire(), source.clone())])
-            });
-            (first.to_wire(), Filter::Aspect(t, ak, read), tell)
-        }
-        Watched::Thing(t) => {
-            let mut last = BTreeMap::new();
-            let mut first = Vec::new();
-            for ak in r.aspects(t)? {
-                let v = r.value(t, &ak);
-                last.insert(ak.clone(), digest(&v));
-                first.push((ak.clone(), v).to_wire());
-            }
-            let tell: Tell = Box::new(move |db, d| {
-                Ok(match d {
-                    Delivery::Aspect { ak, origin, .. } => aspect_told(db, &mut last, t, ak, &origin, source.clone()).into_iter().collect(),
-                    _ => Vec::new(),
-                })
-            });
-            (Value::List(first), Filter::Thing(t), tell)
-        }
-        Watched::Status => {
-            let first = crate::syncing::status_in(l, ra.acting)?.to_wire();
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.locked(|l| crate::syncing::status_in(l, db.acting)).map(|s| s.to_wire()));
-            (first, Filter::Status, tell)
-        }
-        Watched::Commits(a) => {
-            let at = a.clone();
-            let tell: Tell = Box::new(move |db, d| Ok(crate::commits::commit_event(db, &at, d).map(|e| (e.to_wire(), Value::List(Vec::new()))).into_iter().collect()));
-            (Value::List(Vec::new()), Filter::Commits(a), tell)
-        }
-        Watched::Backlinks(t, q) => {
-            let first = r.backlinks(t, &q)?.to_wire();
-            let filter = Filter::Backlinks(t, q.aspect.clone());
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).map(|p| p.to_wire()));
-            (first, filter, tell)
-        }
-        // started by `sub` itself: no dispatcher filter
-        Watched::Wait(..) => return Err(Error::Unsupported("a row that waits".into())),
-    })
-}
-
-/// Pushes a delivery of subscription `id` on `conn`; one with no room lapses it (the client
-/// subscribes again): `false`.
-fn push(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, limit: usize, value: Value, source: Value) -> bool {
-    let mut m = Msg::Notify { sub_id: id, payload: Payload::Delivery { value } };
-    if m.encode().len() > limit {
-        m = Msg::Notify { sub_id: id, payload: Payload::TooLarge { source } };
-    }
-    db.locked(|l| match l.node.port_push(conn, m, false) {
+    let m = Msg::Notify { sub_id: id, payload: Payload::Delivery { value } };
+    let fits = goes_on.is_ok() && m.encode().len() <= limit;
+    drop(db.locked(|l| match l.node.port_push(conn, m, false).filter(|_| fits) {
         Some(o) => {
             l.out.extend(o);
-            true
+            None
         }
-        None => {
-            drop(lapse(l, conn, id));
-            false
-        }
-    })
+        None => lapse(l, conn, id),
+    }));
 }
 
 /// Ends subscription `id` on `conn` (given, dropped by the caller), the client told to subscribe again.
-fn lapse(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId) -> Option<crate::Subscription> {
+fn lapse(l: &mut Locked, conn: ConnId, id: osis_sync::session::RequestId) -> Option<Listens> {
     let gone = l.port.sessions.get_mut(&conn).and_then(|s| s.subs.remove(&id));
     let o = l.node.port_push(conn, Msg::Notify { sub_id: id, payload: Payload::Lapsed }, true).unwrap_or_default();
     l.out.extend(o);
@@ -686,64 +678,58 @@ fn run_write(h: &crate::Osis, method: u64, args: Vec<Value>) -> Result<Value> {
     }
 }
 
-/// A Sub: the filter's value now in its Reply and a Notify each time it reads otherwise, read
-/// as the session's actor at each send (notes/client-port.md §2 Subscriptions as pushes).
-fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u64, f: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
+/// A Sub: a watch, the fires of a signal or a row that waits, as the session's actor (notes/client-port.md §2
+/// Subscriptions as pushes).
+fn sub(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, max_reply: u64, f: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
     let mut refuse = |m: Msg| db.locked(|l| answer(l, m));
     let who = match session_of(db, conn) {
         Ok((who, _)) => who,
         Err(m) => return refuse(m),
     };
-    let w = match watched(f) {
-        Ok(w) => w,
+    let a = match asked(f) {
+        Ok(a) => a,
         Err(e) => return refuse(reply(outcome_of(&e))),
     };
     let h = handle(db, who);
-    // the node's own state (spec/wire.md §11.2: main only)
-    if who != Who::Main && matches!(w, Watched::Wait(..)) {
-        return refuse(reply(outcome_of(&main_only())));
-    }
-    if let Watched::Wait(m, args) = w {
-        return start_wait(db, conn, id, &h, m, args, answer);
-    }
-    let ra = h.read_as();
     let limit = usize::try_from(max_reply).unwrap_or(usize::MAX);
-    db.locked(|l| {
-        if let Err(code) = room(l, conn, id) {
-            return answer(l, error(code));
-        }
-        let (first, filter, mut tell) = match watch(&db.inner, l, ra, w, limit) {
-            Ok(x) => x,
-            Err(e) => return answer(l, reply(outcome_of(&e))),
-        };
-        let initial = reply(Outcome::Ok { value: first });
-        if initial.encode().len() > limit {
-            return answer(l, reply(Outcome::too_large(limit)));
-        }
-        let cb = Box::new(move |db: &crate::Osis, d: Delivery| {
-            let out = match tell(db, d) {
-                Ok(out) if out.is_empty() => return,
-                out => out,
-            };
-            // the session is checked at every send: an ended one hears nothing more
-            let out = match out.and_then(|out| Ok(session(db, conn)?.map(|_| out))) {
-                Ok(Some(out)) => out,
-                Ok(None) => return,
-                // a read failed: what to tell is not known, so the client subscribes again
-                Err(_) => return drop(db.locked(|l| lapse(l, conn, id))),
-            };
-            for (value, source) in out {
-                if !push(db, conn, id, limit, value, source) {
-                    return;
+    let listens = match a {
+        // the node's own state (spec/wire.md §11.2: main only)
+        Asked::Wait(..) if who != Who::Main => return refuse(reply(outcome_of(&main_only()))),
+        Asked::Wait(m, args) => return start_wait(db, conn, id, &h, m, args, answer),
+        Asked::Fires(t, ak) => {
+            let to = std::sync::Arc::downgrade(&db.inner);
+            Listens::Fires { _h: h.on_fire(t, crate::DynamicAspectKey::untyped(ak), move |c| {
+                if let Some(i) = to.upgrade() {
+                    push(&crate::Osis::internal(i, None), conn, id, limit, outcome(c.map(|c| c.to_wire())).to_value());
                 }
-            }
-        });
-        let sub = h.subscribe_in(l, filter, false, cb);
-        if let Some(s) = l.port.sessions.get_mut(&conn) {
-            s.subs.insert(id, sub);
+            }) }
         }
-        answer(l, initial);
+        Asked::Watch => {
+            let (reads, to) = (std::sync::Arc::<std::sync::Mutex<BTreeMap<u64, Row>>>::default(), std::sync::Arc::downgrade(&db.inner));
+            let all = reads.clone();
+            let (w, end) = h.watched(Box::new(move |w| {
+                // held over the push: the client is told in the order this read
+                let mut reads = lock(&all);
+                let moved = read_rows(w, &mut reads, limit);
+                if let Some(i) = to.upgrade().filter(|_| !moved.is_empty()) {
+                    push(&crate::Osis::internal(i, None), conn, id, limit, moved.to_wire());
+                }
+            }));
+            Listens::Watch(std::sync::Arc::new(Served { w, _end: end, reads }))
+        }
+    };
+    let gone = db.locked(|l| {
+        if let Err(code) = room(l, conn, id) {
+            answer(l, error(code));
+            return Some(listens);
+        }
+        if let Some(s) = l.port.sessions.get_mut(&conn) {
+            s.subs.insert(id, listens);
+        }
+        answer(l, reply(Outcome::Ok { value: Value::List(Vec::new()) }));
+        None
     });
+    drop(gone);
 }
 
 /// Whether `conn`'s session takes subscription or wait `id`: else the protocol Error's code.
@@ -761,7 +747,7 @@ fn room(l: &Locked, conn: ConnId, id: osis_sync::session::RequestId) -> std::res
 
 /// A row that waits (`filter::WAIT`): its future made and held for the session, the Reply `[]`
 /// under the same hold, then polled; its outcome comes as one Notify (`poll_task`).
-fn start_wait(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, h: &crate::Osis, m: u64, args: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
+fn start_wait(db: &Reads, conn: ConnId, id: osis_sync::session::RequestId, h: &crate::Osis, m: u64, args: Value, answer: &mut dyn FnMut(&mut Locked, Msg)) {
     let fut = match wait_row(h, m, args) {
         Ok(f) => f,
         Err(e) => return db.locked(|l| answer(l, reply(outcome_of(&e)))),
@@ -784,7 +770,7 @@ fn start_wait(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, h:
 
 /// Tests: answers `msgs` as the port does on one connection (`main`: over the unix transport),
 /// without a transport; the replies in order.
-pub(crate) fn answer_all(db: &ReadOnly, conn: ConnId, main: bool, msgs: Vec<Msg>) -> Vec<Msg> {
+pub(crate) fn answer_all(db: &Reads, conn: ConnId, main: bool, msgs: Vec<Msg>) -> Vec<Msg> {
     if main {
         db.locked(|l| l.port.main(conn));
     }

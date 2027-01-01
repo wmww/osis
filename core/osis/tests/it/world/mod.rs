@@ -168,7 +168,7 @@ pub struct World {
 /// none, so it is all waits on timers, and a join to a sharer it reaches waits on none.
 const JOIN_MS: u64 = 0;
 /// How long a node back (online again, or started again) may take to catch up on what it reads
-/// (`wait_synced`): its peers that dial it, or it them, find each other at the next redial,
+/// (`common::synced`): its peers that dial it, or it them, find each other at the next redial,
 /// `REDIAL_MS` after the last.
 const BACK_MS: u64 = osis::internals::REDIAL_MS;
 
@@ -364,7 +364,7 @@ impl World {
         self.net.run();
         for n in &self.nodes {
             if let Some(db) = &n.db {
-                db.settle();
+                db.settle().unwrap();
             }
         }
     }
@@ -381,7 +381,7 @@ impl World {
             let Some(db) = self.nodes[i].db.clone() else { continue };
             let things: Vec<Tid> = self.log.roles.keys().copied().filter(|t| !self.log.forks.contains_key(t) && self.readers(t).contains(&i) && self.reached(t, i)).collect();
             for t in things {
-                let ms = self.net.drive(db.wait_synced(osis::SyncScope::Thing(t))).1;
+                let ms = self.net.drive(crate::common::synced(&db, t)).1;
                 let bound = BACK_MS + if self.lossy { osis::internals::REDIAL_MS } else { 0 };
                 assert!(ms <= bound, "node {i}, back, caught up on {t} in {ms} ms, past {bound}");
             }
@@ -1010,7 +1010,7 @@ fn shown(w: &World, t: Tid) -> String {
     for i in 0..w.nodes.len() {
         let db = w.db(i);
         let given: BTreeSet<Vec<u8>> = w.forensic(i).into_iter().collect();
-        s += &format!("{i}: {given:?} {:?} {:?}\n{:?}\n{:?}\n", w.read(i, t, 0), w.read(i, t, 1), crate::common::notified(db), db.status().unwrap());
+        s += &format!("{i}: {given:?} {:?} {:?}\n{:?}\n{:?}\n", w.read(i, t, 0), w.read(i, t, 1), crate::common::notified(db), (db.status(t), db.status(db.node_root())));
         s += &format!("{}\n", w.net.ups(w.nodes[i].fab));
     }
     s

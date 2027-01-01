@@ -8,7 +8,7 @@ use crate::{Ctx, Io, exit, open, opt_ts, parse_ak, usage};
 use anyhow::{Context as _, anyhow};
 use osis::internals::Internals as _;
 use osis::{
-    Change, Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, Grant, LinkOpts, Origin, Osis, Role, RoleOpts, SyncScope, Tid, Value,
+    Store, CommitId, CommitKind, CommitQuery, DynamicAspectKey, Error, Grant, LinkOpts, Osis, Reads, Role, RoleOpts, SyncState, Tid, Value,
 };
 use std::future::Future;
 use std::sync::mpsc;
@@ -123,48 +123,59 @@ pub(crate) fn confirm<T>(ctx: &Ctx<'_>, f: impl Future<Output = osis::Result<T>>
     race(ctx.timeout()?, f).unwrap_or_else(|| Err(Error::Network("nobody answered for this link in time: it may have ended, no node that has the thing may be reachable (--dial), or who joins may have no role there; trying again is safe".into()))).map_err(Into::into)
 }
 
-/// Waits within `--timeout` until `done`, asked now and whenever what `watch` subscribes to calls
-/// back: whether it came.
-pub fn until(ctx: &Ctx<'_>, watch: impl FnOnce(Box<dyn FnMut() + Send>) -> osis::Result<osis::Subscription>, done: impl Fn() -> osis::Result<bool>) -> anyhow::Result<bool> {
+/// Waits within `--timeout` until `done` of what this node reads: whether it came.
+pub fn until(ctx: &Ctx<'_>, done: impl Fn(&Reads) -> osis::Result<bool> + Send + 'static) -> anyhow::Result<bool> {
     let end = deadline(ctx.timeout()?);
     let (tx, rx) = mpsc::channel();
-    let _sub = watch(Box::new(move || {
-        let _ = tx.send(());
-    }))?;
-    while !done()? {
-        let moved = match end {
-            None => rx.recv().is_ok(),
-            Some(e) => rx.recv_timeout(e.saturating_duration_since(Instant::now())).is_ok(),
+    let _watch = ctx.db.watch(move |w| {
+        let _ = tx.send(w.read(&done));
+    });
+    loop {
+        let got = match end {
+            None => rx.recv().ok(),
+            Some(e) => rx.recv_timeout(e.saturating_duration_since(Instant::now())).ok(),
         };
-        if !moved {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// `wait_synced` on each of `scopes` in turn, all within one `--timeout`: whether all were done
-/// in time. The one wait on other nodes' copies, for `sync` and the delivering commands.
-fn synced(ctx: &Ctx<'_>, scopes: &[SyncScope]) -> anyhow::Result<bool> {
-    let db = ctx.db.clone();
-    let end = deadline(ctx.timeout()?);
-    for s in scopes {
-        match race_until(end, db.wait_synced(*s)) {
-            Some(r) => r?,
+        match got {
+            Some(Ok(false)) => {}
+            Some(r) => return Ok(r?),
             None => return Ok(false),
         }
     }
-    Ok(true)
+}
+
+/// Waits within `--timeout` until each of `things` is synced, or with the node root everything: whether they were in time.
+/// The one wait on other nodes' copies, for `sync` and the delivering commands. A stranded one fails it: waiting would not
+/// help.
+fn synced(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<bool> {
+    let things = things.to_vec();
+    let (stranded, told) = mpsc::channel();
+    let done = until(ctx, move |r| {
+        let states: Vec<Option<SyncState>> = things.iter().map(|t| match r.status(*t) {
+            Ok(s) => Ok(Some(s.state)),
+            // it may still come
+            Err(Error::UnknownThing { .. }) => Ok(None),
+            Err(e) => Err(e),
+        }).collect::<osis::Result<_>>()?;
+        if states.contains(&Some(SyncState::Stranded)) {
+            let _ = stranded.send(());
+            return Ok(true);
+        }
+        Ok(states.iter().all(|s| *s == Some(SyncState::Synced)))
+    })?;
+    if told.try_recv().is_ok() {
+        return Err(exit(6, "stranded: this node was not given the means to read what others hold, and waiting does not help (osis notifications)"));
+    }
+    Ok(done)
 }
 
 /// The end of a grant (notes/cli.md Delivering commands): the things it granted a role on are
 /// synced within `--timeout`, else `Network`, exit 6, after its output, saying whether a node
 /// that may hold them was connected.
 pub fn delivered(ctx: &Ctx<'_>, things: &[Tid]) -> anyhow::Result<()> {
-    if synced(ctx, &things.iter().map(|t| SyncScope::Thing(*t)).collect::<Vec<_>>())? {
+    if synced(ctx, things)? {
         return Ok(());
     }
-    let alone = ctx.db.status().is_ok_and(|s| things.iter().any(|t| s.things.get(t).is_none_or(|u| u.state == osis::SyncState::NotConnected)));
+    let alone = things.iter().any(|t| ctx.db.status(*t).is_ok_and(|s| s.state == SyncState::NotConnected));
     let why = match alone {
         true => "done here; no node that may hold it is connected: it goes out as this node syncs",
         false => "done here, not yet held where it goes: it goes on as this node syncs",
@@ -232,7 +243,7 @@ fn stays_up(c: &Cmd) -> bool {
         Cmd::Serve { .. }
             | Cmd::Pair(_)
             | Cmd::Watch { .. }
-            | Cmd::Status { watch: true }
+            | Cmd::Status { watch: true, .. }
             | Cmd::Writes { list: ListArgs { follow: true, .. }, .. }
             | Cmd::Fired { list: ListArgs { follow: true, .. }, .. }
             | Cmd::Grants { watch: true, .. }
@@ -306,7 +317,8 @@ pub fn session(g: Global, sel: Store, db: Osis, verbose: bool, io: &mut Io<'_>, 
         });
         let mut ctx = Ctx::new(g, db, sel, *stdout, *stdin, *tty)?;
         let r = f(&mut ctx);
-        ctx.db.settle();
+        // (a client whose node went has nothing more to hear)
+        let _ = ctx.db.settle();
         drop(verbose);
         let db = ctx.db.clone();
         drop(ctx);
@@ -347,7 +359,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             // paired. The offering node stays until it has this node's dial entry on the account: so
             // does this one, unless that node is gone
             let a = ctx.account()?.thing();
-            until(ctx, |mut f| db.on_status_change(move |_, _| f()), || Ok(db.status()?.things.get(&a).is_none_or(|t| t.state != osis::SyncState::Syncing)))?;
+            until(ctx, move |r| Ok(r.status(a).is_ok_and(|s| s.state != SyncState::Syncing)))?;
             Ok(())
         }
         Cmd::Hold { ref t } | Cmd::Unhold { ref t } => {
@@ -377,7 +389,8 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 e => e.into(),
             })?;
             ctx.one("node", node)?;
-            let came = until(ctx, |mut f| dials.on_change(move |_, _| f()), || Ok(dials.get()?.is_some_and(|d| d.keys().any(|n| !before.contains_key(n)))))?;
+            let a = account.thing();
+            let came = until(ctx, move |r| Ok(r.at(a, osis::core::DIAL).get()?.is_some_and(|d| d.keys().any(|n| !before.contains_key(n)))))?;
             if came { Ok(()) } else { Err(Error::Network("the node is added and has not got the account yet: it goes on as both nodes sync".into()).into()) }
         }
         Cmd::Node(NodeCmd::Ls) => {
@@ -441,7 +454,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Backlinks { t, watch: true, count } => {
             let t = ctx.tid(&t)?;
-            watch_pages(ctx, count, |p: &osis::BacklinkPage| backlinks_out(&p.backlinks), |mut f| db.on_backlinks_change(t, &osis::BacklinkQuery::default(), move |_, r| f(r)))
+            watch_read(ctx, count, |p: &osis::BacklinkPage| backlinks_out(&p.backlinks), move |r| r.backlinks(t, &osis::BacklinkQuery::default()))
         }
         Cmd::Watch { t, ak, path, count } => watch(ctx, &t, ak.as_deref(), path.as_deref(), count),
         Cmd::Writes { t, ak, scope: s, list, next } => {
@@ -493,7 +506,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Grants { t, watch: true, count } => {
             let t = ctx.tid(&t)?;
-            watch_pages(ctx, count, grants_out, |mut f| db.at(t, osis::core::GRANTS).on_change(move |_, c| f(c.value.map(Option::unwrap_or_default))))
+            watch_read(ctx, count, grants_out, move |r| Ok(r.at(t, osis::core::GRANTS).get()?.unwrap_or_default()))
         }
         Cmd::Actors { t } => {
             let of: Vec<String> = db.actors(ctx.tid(&t)?)?.iter().map(ToString::to_string).collect();
@@ -617,21 +630,17 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let took = if took == "keys" { osis::Took::Keys } else { osis::Took::Role(ctx.actor(&took)?) };
             Ok(db.choose_side(parse_id(&commit)?, took)?)
         }
-        Cmd::Status { watch: false } => {
-            let s = db.status()?;
-            let (l, j) = status_out(&s);
+        Cmd::Status { t, watch } => {
+            let t = t.map_or(Ok(db.node_root()), |t| ctx.tid(&t))?;
+            if watch {
+                return watch_read(ctx, None, status_out, move |r| r.status(t));
+            }
+            let (l, j) = status_out(&db.status(t)?);
             ctx.emit(&l, j)
         }
-        Cmd::Status { watch: true } => {
-            watch_pages(ctx, None, status_out, |mut f| db.on_status_change(move |_, r| f(Ok(r))))
-        }
-        // `wait_synced` asks its peers to sync first: `sync` and `wait` are one call
         Cmd::Sync { thing } => {
-            let s = match thing {
-                Some(g) => SyncScope::Thing(ctx.tid(&g)?),
-                None => SyncScope::All,
-            };
-            match synced(ctx, &[s])? {
+            let t = thing.map_or(Ok(db.node_root()), |t| ctx.tid(&t))?;
+            match synced(ctx, &[t])? {
                 true => Ok(()),
                 false => Err(Error::Network("timed out".into()).into()),
             }
@@ -851,58 +860,37 @@ fn stamp_json(c: osis::Stamp) -> J {
     J::obj([("commit", J::str(c.id.to_string())), ("author", J::id(c.author)), ("ts", J::int(c.written.0))])
 }
 
-/// A change's line; its value printed by type `ty`, else by its aspect's.
-fn change_line(ctx: &Ctx<'_>, c: &Change<Value>, ty: Ty<'_>) -> String {
-    let key = ctx.aspect_key(c.ak.as_str()).ok();
+/// A line of `watch`: what `ak` of `t` reads, its value printed by type `ty`, else by its aspect's.
+fn change_line(ctx: &Ctx<'_>, t: Tid, ak: &osis::Ak, v: &osis::Result<Option<Value>>, initial: bool, ty: Ty<'_>) -> String {
+    let key = ctx.aspect_key(ak.as_str()).ok();
     let own = key.as_ref().and_then(write::type_of);
     let ty = ty.or(own.as_ref());
-    let (src, info) = match &c.origin {
-        Origin::Initial => ("initial", None),
-        Origin::Local(i) => ("local", Some(i)),
-        Origin::Remote(i) => ("remote", Some(i)),
-        Origin::Derived(_) => ("derived", None),
-    };
-    let (vt, vj) = match &c.value {
+    let (vt, vj) = match v {
         Ok(Some(v)) => show_value(ctx, v, ty),
         Ok(None) => ("(absent)".into(), J::Null),
         Err(e) => (format!("(error: {e})"), J::obj([("error", J::str(e.to_string()))])),
     };
     if ctx.g.json {
-        J::obj([
-            ("tid", J::tid(c.tid)),
-            ("ak", J::str(c.ak.as_str())),
-            ("origin", J::str(src)),
-            ("commit", J::opt(info.map(|i| J::str(i.id.to_string())))),
-            ("author", J::opt(info.map(|i| J::id(i.author)))),
-            ("ts", J::opt(info.map(|i| J::int(i.written.0)))),
-            ("value", vj),
-        ])
-        .text()
+        J::obj([("tid", J::tid(t)), ("ak", J::str(ak.as_str())), ("initial", J::Bool(initial)), ("value", vj)]).text()
     } else {
-        let d = |o: Option<String>| o.unwrap_or_else(|| "-".into());
-        format!(
-            "{src} {} {} {} {vt}",
-            d(info.map(|i| i.author.to_string())),
-            d(info.map(|i| ts_text(ctx.g.raw, i.written.0))),
-            c.ak.as_str()
-        )
+        format!("{} {} {vt}", if initial { "initial" } else { "changed" }, ak.as_str())
     }
 }
 
-/// Prints a page subscription's pages, one line each (`show`'s lines joined, or its JSON), until
-/// `count` changes or `--timeout`: the first, the page now, printed but not counted.
-fn watch_pages<T>(
+/// Prints what `read` reads, one line each time (`show`'s lines joined, or its JSON), until
+/// `count` changes or `--timeout`: the first, what it is now, printed but not counted.
+fn watch_read<T>(
     ctx: &mut Ctx<'_>,
     count: Option<usize>,
     show: impl Fn(&T) -> (Vec<String>, J) + Send + 'static,
-    subscribe: impl FnOnce(Box<dyn FnMut(osis::Result<T>) + Send>) -> osis::Result<osis::Subscription>,
+    read: impl Fn(&Reads) -> osis::Result<T> + Send + 'static,
 ) -> anyhow::Result<()> {
     let (tx, rx) = mpsc::channel();
     let (json, mut initial) = (ctx.g.json, true);
-    let _sub = subscribe(Box::new(move |r: osis::Result<T>| {
-        let (l, j) = r.map_or_else(|e| (vec![format!("(error: {e})")], J::obj([("error", J::str(e.to_string()))])), |p| show(&p));
+    let _watch = ctx.db.watch(move |w| {
+        let (l, j) = w.read(&read).map_or_else(|e| (vec![format!("(error: {e})")], J::obj([("error", J::str(e.to_string()))])), |p| show(&p));
         let _ = tx.send((if json { j.text() } else { l.join(", ") }, !std::mem::take(&mut initial)));
-    }))?;
+    });
     stream(ctx, rx, count, "change", false, |_, l| Ok(l))
 }
 
@@ -966,7 +954,7 @@ pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count
         let tx = tx.clone();
         move || drop(tx.send(Ev::Stop))
     })?;
-    ctx.db.settle();
+    let _ = ctx.db.settle();
     while let Ok(x) = rx.try_recv() {
         let _ = tx.send(Ev::Item(x));
     }
@@ -1001,16 +989,15 @@ pub fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count
     Ok(())
 }
 
+/// What each aspect asked for reads now.
+type Read = std::collections::BTreeMap<osis::Ak, osis::Result<Option<Value>>>;
+type ReadFn = Box<dyn Fn(&Reads) -> osis::Result<Read> + Send>;
+
 fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count: Option<usize>) -> anyhow::Result<()> {
-    let db = ctx.db.clone();
     let t = ctx.tid(t)?;
-    let (tx, rx) = mpsc::channel::<Change<Value>>();
-    let f = move |_: &Osis, c| {
-        let _ = tx.send(c);
-    };
     // the type the values print by: the aspect's, or the one at the path
     let mut pty = None;
-    let _sub = match ak {
+    let read: ReadFn = match ak {
         Some(ak) => {
             let a = parse_ak(ak, "AK")?;
             if a.signal() {
@@ -1020,18 +1007,33 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
             match path {
                 None | Some("") => {
                     pty = write::type_of(&key);
-                    db.at(t, DynamicAspectKey::untyped(a)).on_change(f)?
+                    Box::new(move |r| Ok([(a.clone(), r.at(t, DynamicAspectKey::untyped(a.clone())).get())].into()))
                 }
                 Some(p) => {
                     let p = write::path(ctx, t, &key, p, false)?;
                     pty = write::type_at(&key, &p);
-                    db.at(t, key).path(p).on_change::<Value>(f)?
+                    // (a path the schema does not have)
+                    ctx.db.at(t, key.clone()).path(p.clone()).get::<Value>()?;
+                    Box::new(move |r| Ok([(a.clone(), r.at(t, key.clone()).path(p.clone()).get::<Value>())].into()))
                 }
             }
         }
-        None => db.on_thing_change(t, f)?,
+        None => Box::new(move |r| Ok(r.aspects(t)?.into_iter().map(|a| (a.clone(), r.at(t, DynamicAspectKey::untyped(a)).get())).collect())),
     };
-    stream(ctx, rx, count, "change", false, |ctx, c| Ok((change_line(ctx, &c, pty.as_ref()), !matches!(c.origin, Origin::Initial))))
+    let (tx, rx) = mpsc::channel();
+    let mut last: Option<Read> = None;
+    let _watch = ctx.db.watch(move |w| {
+        // (one that fails whole, as a lost node does, is each aspect's)
+        let now = w.read(&read).unwrap_or_else(|e| last.iter().flatten().map(|(a, _)| (a.clone(), Err(e.clone()))).collect());
+        let before = last.take().unwrap_or_default();
+        let gone = before.keys().filter(|a| !now.contains_key(a)).map(|a| (a.clone(), Ok(None)));
+        let initial = before.is_empty();
+        for (a, v) in now.iter().filter(|(a, v)| before.get(a) != Some(v)).map(|(a, v)| (a.clone(), v.clone())).chain(gone) {
+            let _ = tx.send((a, v, initial));
+        }
+        last = Some(now);
+    });
+    stream(ctx, rx, count, "change", false, |ctx, (a, v, initial)| Ok((change_line(ctx, t, &a, &v, initial, pty.as_ref()), !initial)))
 }
 
 /// A place printed by `writes` or `fired`.
@@ -1047,25 +1049,35 @@ enum Listed {
     Versions(Tid, osis::Ak, CommitId),
 }
 
-/// A page of the commits at `at`, or with `--follow` each that reads otherwise from now on.
+/// A page of the commits at `at`, or with `--follow` each from now on: of a signal's fires each that reads otherwise, of
+/// writes each that the newest page of them shows anew or otherwise.
 fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     if l.follow {
-        let (tx, rx) = mpsc::channel::<osis::CommitEvent>();
-        let f = move |_: &Osis, e| {
-            let _ = tx.send(e);
+        let (tx, rx) = mpsc::channel::<osis::Result<osis::Commit>>();
+        // one of the two
+        let (_watch, _hearing) = match at {
+            Listed::Writes(s) => {
+                let (s, max) = (s.clone(), l.max);
+                let mut seen: Option<std::collections::HashMap<CommitId, osis::Commit>> = None;
+                (Some(db.watch(move |w| {
+                    let page = match w.read(|r| r.writes(&s, &CommitQuery { limit: Some(max), ..Default::default() })) {
+                        Ok(p) => p,
+                        Err(e) => return drop(tx.send(Err(e))),
+                    };
+                    let (first, before) = (seen.is_none(), seen.take().unwrap_or_default());
+                    for c in page.commits.iter().rev().filter(|c| !first && before.get(&c.stamp.id) != Some(c)) {
+                        let _ = tx.send(Ok(c.clone()));
+                    }
+                    seen = Some(page.commits.into_iter().map(|c| (c.stamp.id, c)).collect());
+                })), None)
+            }
+            Listed::Fired(t, ak) | Listed::Versions(t, ak, _) => (None, Some(db.on_fire(*t, DynamicAspectKey::untyped(ak.clone()), move |c| drop(tx.send(c))))),
         };
-        let _sub = match at {
-            Listed::Writes(s) => db.on_write(s, f)?,
-            Listed::Fired(t, ak) | Listed::Versions(t, ak, _) => db.at(*t, DynamicAspectKey::untyped(ak.clone())).on_fire(f)?,
-        };
-        return stream(ctx, rx, l.count, "commit", false, |ctx, e| {
-            let (text, j, counts) = match e {
-                osis::CommitEvent::Commit { commit: Some(c), .. } => (commit_line(ctx, &c), commit_j(&c), true),
-                osis::CommitEvent::Commit { id, commit: None } => (format!("{id} not-listed"), J::obj([("not_listed", J::id(id))]), true),
-                osis::CommitEvent::Reread => ("reread".to_string(), J::obj([("reread", J::Bool(true))]), false),
-                // over for good: no more comes
-                osis::CommitEvent::Ended(e) => return Err(e.into()),
+        return stream(ctx, rx, l.count, "commit", false, |ctx, c| {
+            let (text, j, counts) = match c {
+                Ok(c) => (commit_line(ctx, &c), commit_j(&c), true),
+                Err(e) => (format!("missed: {e}"), J::obj([("missed", J::str(e.to_string()))]), false),
             };
             Ok((if ctx.g.json { j.text() } else { text }, counts))
         });
@@ -1159,10 +1171,16 @@ fn grants_out(r: &std::collections::BTreeMap<osis::ActorId, Grant>) -> (Vec<Stri
 }
 
 fn status_out(s: &osis::Status) -> (Vec<String>, J) {
-    let by = |x: &osis::ThingSync| x.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    let units = s.things.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
-    let j = s.things.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::strs(&x.stranded_by))]));
-    (std::iter::once(if s.connected { "connected" } else { "not connected" }.to_string()).chain(units).collect(), J::obj([("things", J::Arr(j.collect())), ("connected", J::Bool(s.connected))]))
+    let state = match s.state {
+        SyncState::Synced => "synced",
+        SyncState::Syncing => "syncing",
+        SyncState::NotConnected => "waiting for a node",
+        SyncState::Stranded => "stranded",
+    };
+    let mut l = vec![if s.connected { "connected" } else { "not connected" }.to_string(), state.to_string()];
+    l.extend(s.full.then(|| "a connected node takes no more for now".to_string()));
+    l.extend((!s.stranded_by.is_empty()).then(|| format!("stranded by {}", s.stranded_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))));
+    (l, J::obj([("connected", J::Bool(s.connected)), ("state", J::str(format!("{:?}", s.state))), ("full", J::Bool(s.full)), ("stranded_by", J::strs(&s.stranded_by))]))
 }
 
 /// A notification kind's name, as `notifications` prints it.
@@ -1222,9 +1240,8 @@ fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey
     }
 }
 
-/// The notification a commit event on the node root carries, as it reads now.
-fn notification_of(node: Tid, e: &osis::CommitEvent) -> Option<osis::core::Notification> {
-    let osis::CommitEvent::Commit { commit: Some(c), .. } = e else { return None };
+/// The notification a fire on the node root carries, as it reads now.
+fn notification_of(node: Tid, c: &osis::Commit) -> Option<osis::core::Notification> {
     match c.at(node, osis::core::NOTIFICATION)?.body {
         osis::Body::Held(n) => n,
         _ => None,
@@ -1243,11 +1260,11 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     // first, so nothing fired meanwhile is missed (one may show twice)
     let _sub = if follow {
         let key = key.clone();
-        Some(db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
-            if let Some(n) = notification_of(node, &e) {
+        Some(db.on_fire(node, osis::core::NOTIFICATION, move |c| {
+            if let Some(n) = c.ok().and_then(|c| notification_of(node, &c)) {
                 let _ = tx.send(notification_line(&n, key.as_ref(), json_out));
             }
-        })?)
+        }))
     } else {
         None
     };
@@ -1274,37 +1291,24 @@ fn notifications(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::
     stream(ctx, rx, None, "line", best_effort, |_, l| Ok((l, true)))
 }
 
-/// Copies notifications to `err` while it lives (`-v` on a command that syncs): best effort.
+/// Copies notifications to `err` while it lives (`-v` on a command that syncs): best effort. What listens ends with it,
+/// and the receiver's stream with that.
 struct Verbose {
-    tx: Arc<std::sync::Mutex<Option<mpsc::Sender<String>>>>,
-    _sub: osis::Subscription,
+    _hearing: osis::Hearing,
 }
 
 impl Verbose {
-    /// Subscribes; the lines go to the receiver, drained by the caller's thread.
+    /// Listens; the lines go to the receiver, drained by the caller's thread.
     fn start(db: &Osis, json: bool) -> anyhow::Result<(Verbose, mpsc::Receiver<String>)> {
         let (tx, rx) = mpsc::channel();
-        let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
-        let t = tx.clone();
         let node = db.node_root();
         let key = db.aspect_key(osis::core::NOTIFICATION.name().as_str()).ok();
-        let sub = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
-            if let Some(n) = notification_of(node, &e)
-                && let Some(tx) = t.lock().ok().as_ref().and_then(|g| g.as_ref())
-            {
+        let hearing = db.on_fire(node, osis::core::NOTIFICATION, move |c| {
+            if let Some(n) = c.ok().and_then(|c| notification_of(node, &c)) {
                 let _ = tx.send(notification_line(&n, key.as_ref(), json));
             }
-        })?;
-        Ok((Verbose { tx, _sub: sub }, rx))
-    }
-}
-
-impl Drop for Verbose {
-    /// Ends the receiver's stream (the subscription may outlive this in the dispatcher).
-    fn drop(&mut self) {
-        if let Ok(mut g) = self.tx.lock() {
-            g.take();
-        }
+        });
+        Ok((Verbose { _hearing: hearing }, rx))
     }
 }
 
@@ -1543,16 +1547,12 @@ mod tests {
         assert!(matches!(crate::config(&cli.g, super::network(&cli.cmd)).unwrap().lan, osis::Lan::On));
     }
 
-    // notes/api.md Sync configuration and status: `status` shows a thing's `not_taking`, in
-    // both forms.
+    // notes/api.md Sync configuration and status: `status` says that a node takes no more, in both forms.
     #[test]
-    fn status_shows_not_taking_notes_api() {
-        let g = osis::Tid::from_bytes([7; 24]);
-        let mut s = osis::Status::default();
-        s.things.insert(g, osis::ThingSync { state: osis::SyncState::Syncing, not_taking: 2, stranded_by: Default::default() });
-        let (l, j) = super::status_out(&s);
-        assert_eq!(l[1], format!("{} Syncing not taking: 2", g.to_uri()));
-        assert!(j.text().contains("\"not_taking\":2"));
+    fn status_shows_a_full_node_notes_api() {
+        let (l, j) = super::status_out(&osis::Status { connected: true, state: osis::SyncState::Syncing, full: true, stranded_by: Default::default() });
+        assert_eq!(l, ["connected", "syncing", "a connected node takes no more for now"]);
+        assert!(j.text().contains("\"full\":true"));
     }
 
     // notes/cli.md Design: `edit`'s temp file is new (`create_new`), randomly named, owner-only.

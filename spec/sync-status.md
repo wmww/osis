@@ -1,5 +1,5 @@
 # Sync: status
-> Summary: When a source is caught up on a unit, the complete pass that decisions wait for, when a node's own commit is held elsewhere, what `status` and `wait_synced` say, and when a node is stranded.
+> Summary: When a source is caught up on a unit, the complete pass that decisions wait for, when a node's own commit is held elsewhere, what `status` says, and when a node is stranded.
 
 **Principle:** status says only what is true now, of the sources connected now. Nothing is synced with nobody connected, and no peer counts as holding something until this node knows it does (spec/sync-judgement.md §4 `known`).
 
@@ -26,13 +26,13 @@
 - The node records it durably per entry, once, whatever it judges of the commit later. Copies under other units are not waited for.
 - **A self-revoke** the node holds, by an actor it acts as (spec/permissions.md §2.3), is judged alike, but a peer counts only where its side (spec/sync-opens.md §3) still has a role on the thing with that self-revoke applied. One that answered what follows its Show (spec/sync-opens.md §6 Passing it on) holds it. Each peer with such a role that is connected or has a record is to be waited for, whether or not it shares the thing. A loss of read (spec/keys.md §12) counts own commits held elsewhere only as recorded.
 
-## 3. Status and waits
-- **`status`** says per thing how it stands by all units carrying it, and how many of their sources are full or refusing:
+## 3. Status
+- **`status`** says of a thing how it stands by the units carrying it that another node may hold (§2), and whether a source of them is full or refusing. Of several, the first:
   - stranded (§4), with who stranded it;
-  - no source: none of the units has one;
-  - synced: each unit that has a source is heard out, with each own commit under it held elsewhere, and each own commit on the thing is held elsewhere under one of the units;
+  - synced: there is no such unit, or one of them has a source, each that has one is heard out with each own commit under it held elsewhere, and each own commit on the thing is held elsewhere under one of them;
+  - no source: none of them has one;
   - syncing: any other.
-- **`wait_synced`** on a thing, or on all, ends when each thing in its scope is synced by the units another node may hold (§2), or has none such. A thing not held, or with no source, holds it until its timeout. It fails, naming the things, while one in its scope is stranded.
+- **Of everything** it says the same of all that the node holds: stranded where anything is, synced where each is. Waiting for it to say synced is how a node waits until others hold what it wrote.
 - **History complete** for a thing: a complete pass of every unit carrying it has ended.
 
 ## 4. Stranded

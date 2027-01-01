@@ -465,7 +465,7 @@ impl WindowState {
     }
 }
 
-/// A view's context: a tracked `db` and `Reader` methods, what it is rendered with (`dark`, the
+/// A view's context: a `db` that listens and `Reader` methods, what it is rendered with (`dark`, the
 /// node's path and config), no writes. An action gets `Act`.
 pub struct Cx {
     reader: Reader,
@@ -481,11 +481,9 @@ impl Deref for Cx {
 }
 
 impl Cx {
-    /// The window's root context, tracked in its graph. `dark` is the window's now.
+    /// The window's root context. `dark` is the window's now.
     pub fn new(data: &Data, window: &WindowState, dark: bool) -> Cx {
-        data.db.settle();
-        // no root only if the graph lost it, which nothing does: reads are then simply untracked
-        let reader = Graph::begin(&window.graph, data).map_or_else(|| (**data).clone(), |(scope, set)| data.scoped(&set, scope));
+        let reader = data.scoped(&data.db, Graph::begin(&window.graph, data));
         window.set_look(dark);
         Cx { reader, window: window.clone(), node: Default::default() }
     }
@@ -522,7 +520,7 @@ impl Cx {
     }
 }
 
-/// An action's context: writes (through `Data`), node state, untracked reads.
+/// An action's context: writes (through `Data`), node state, reads that listen to nothing.
 pub struct Act<'a> {
     pub data: &'a Data,
     pub window: &'a WindowState,

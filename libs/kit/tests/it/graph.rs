@@ -29,7 +29,7 @@ impl Surface for Screen {
 
 /// `w`, its graph told what it reads.
 fn attached<'a>(d: &osis_kit::store::Data, w: &'a WindowState) -> &'a WindowState {
-    Cx::new(d, w, false);
+    osis_kit::testing::cx(d, w, false);
     w
 }
 
@@ -55,7 +55,7 @@ fn no_node_runs_twice_in_a_pass() {
         name(&d, n, &format!("n{i}"));
     }
     let w = WindowState::default();
-    let keys = ran(&w, || drop(page(&Cx::new(&d, &w, false), home).unwrap()));
+    let keys = ran(&w, || drop(page(&osis_kit::testing::cx(&d, &w, false), home).unwrap()));
     let distinct: HashSet<&String> = keys.iter().collect();
     assert_eq!(distinct.len(), keys.len(), "something ran twice in one pass: {keys:?}");
     assert_eq!(keys.iter().filter(|k| k.contains("\"things\"")).count(), 1, "things read once per pass");
@@ -68,19 +68,19 @@ fn equal_output_stops_there() {
     let d = data();
     let t = d.create_note().unwrap();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     let top = |cx: &Cx| cx.memo(("top", t), |r, &(_, t)| Ok(*r.memo(("length", t), |r, &(_, t)| Ok(r.name(t)?.len()))? + 1)).unwrap();
     assert_eq!(*top(&cx), 1);
     drop(cx);
     let keys = ran(&w, || {
         name(&d, t, ""); // the same length, written
-        let cx = Cx::new(&d, &w, false);
+        let cx = osis_kit::testing::cx(&d, &w, false);
         assert_eq!(*top(&cx), 1);
     });
     assert!(!keys.iter().any(|k| k.contains("\"top\"")), "equal output stopped: {keys:?}");
     let keys = ran(&w, || {
         name(&d, t, "x");
-        let cx = Cx::new(&d, &w, false);
+        let cx = osis_kit::testing::cx(&d, &w, false);
         assert_eq!(*top(&cx), 2);
     });
     assert!(keys.iter().any(|k| k.contains("\"top\"")), "a different value propagates: {keys:?}");
@@ -95,7 +95,7 @@ fn a_value_depending_on_itself_fails() {
     fn looped(r: &osis_kit::store::Reader, k: &(&'static str, i32)) -> osis::Result<u32> {
         Ok(*r.memo(*k, looped)? + 1)
     }
-    assert!(Cx::new(&d, &w, false).memo(("self", 1), looped).is_err());
+    assert!(osis_kit::testing::cx(&d, &w, false).memo(("self", 1), looped).is_err());
 }
 
 /// Two collections of everything, sorted by name, summarize without reading each other's summaries.
@@ -116,7 +116,7 @@ fn collections_of_everything_summarize() {
     assert_eq!(d.summary(a).unwrap().sub, "2 items");
     assert_eq!(d.summary(b).unwrap().sub, "2 items");
     let win = WindowState::default();
-    let n = page(&Cx::new(&d, &win, false), a).unwrap();
+    let n = page(&osis_kit::testing::cx(&d, &win, false), a).unwrap();
     assert!(!n.walk().is_empty());
 }
 
@@ -182,7 +182,7 @@ fn a_handled_failure_does_not_stick() {
     fn top(r: &osis_kit::store::Reader, k: &(&'static str, osis::Tid)) -> osis::Result<usize> {
         Ok(*r.memo(("handles", k.1), handles)? + 1)
     }
-    let ask = || *Cx::new(&d, &w, false).memo(("top", t), top).unwrap();
+    let ask = || *osis_kit::testing::cx(&d, &w, false).memo(("top", t), top).unwrap();
     assert_eq!(ask(), 1);
     assert_eq!(ask(), 1, "still failing, still handled");
     name(&d, t, "good");
@@ -202,11 +202,11 @@ fn a_cycle_formed_by_a_change_fails() {
     fn b(r: &osis_kit::store::Reader, k: &K) -> osis::Result<u32> {
         Ok(*r.memo(("a", k.1), a)? + 1)
     }
-    assert_eq!(*Cx::new(&d, &w, false).memo(("b", t), b).unwrap(), 2);
+    assert_eq!(*osis_kit::testing::cx(&d, &w, false).memo(("b", t), b).unwrap(), 2);
     name(&d, t, "loop");
-    assert!(Cx::new(&d, &w, false).memo(("b", t), b).is_err());
+    assert!(osis_kit::testing::cx(&d, &w, false).memo(("b", t), b).is_err());
     name(&d, t, "");
-    assert_eq!(*Cx::new(&d, &w, false).memo(("b", t), b).unwrap(), 2);
+    assert_eq!(*osis_kit::testing::cx(&d, &w, false).memo(("b", t), b).unwrap(), 2);
 }
 
 /// A diamond: a node reading a memo and what the memo read sees one state, and runs once.
@@ -223,10 +223,10 @@ fn a_node_never_sees_a_stale_memo() {
     fn top(r: &osis_kit::store::Reader, k: &K) -> osis::Result<(usize, usize)> {
         Ok((*r.memo(("len", k.1), len)?, r.name(k.1)?.len()))
     }
-    assert_eq!(*Cx::new(&d, &w, false).memo(("top", t), top).unwrap(), (1, 1));
+    assert_eq!(*osis_kit::testing::cx(&d, &w, false).memo(("top", t), top).unwrap(), (1, 1));
     let keys = ran(&w, || {
         name(&d, t, "abc");
-        assert_eq!(*Cx::new(&d, &w, false).memo(("top", t), top).unwrap(), (3, 3));
+        assert_eq!(*osis_kit::testing::cx(&d, &w, false).memo(("top", t), top).unwrap(), (3, 3));
     });
     assert_eq!(keys.iter().filter(|k| k.contains("\"top\"")).count(), 1, "{keys:?}");
 }
@@ -246,7 +246,7 @@ fn a_time_moves_with_the_tick() {
         Ok(1)
     }
     let pass = || {
-        let cx = Cx::new(&d, &w, false);
+        let cx = osis_kit::testing::cx(&d, &w, false);
         cx.memo(("clock", ()), clock).unwrap();
         cx.memo(("fixed", ()), fixed).unwrap();
     };
@@ -266,10 +266,10 @@ fn a_childs_change_stops_at_the_child() {
     let t = d.create_note().unwrap();
     body(&d, t, "one");
     let w = WindowState::default();
-    page(&Cx::new(&d, &w, false), t).unwrap();
+    page(&osis_kit::testing::cx(&d, &w, false), t).unwrap();
     let keys = ran(&w, || {
         body(&d, t, "two");
-        page(&Cx::new(&d, &w, false), t).unwrap();
+        page(&osis_kit::testing::cx(&d, &w, false), t).unwrap();
     });
     assert!(!keys.iter().any(|k| k.contains("render") && k.contains("view_type: \"opener\"")), "{keys:?}");
 }
@@ -285,7 +285,7 @@ fn nothing_grows_and_a_window_frees_its_graph() {
     tree.show(attached(&d, &w), &mut screen, &format!("page:{t}"), &open_spec(t)).unwrap();
     let mut pass = |i: usize| {
         name(&d, t, &format!("n{i}"));
-        d.db.settle();
+        d.db.settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     };
     pass(0);
@@ -310,11 +310,11 @@ fn one_write_costs_the_same_at_n_and_10n() {
             last = Some(t);
         }
         let w = WindowState::default();
-        page(&Cx::new(&d, &w, false), home).unwrap();
+        page(&osis_kit::testing::cx(&d, &w, false), home).unwrap();
         let held = w.graph.len();
         let keys = ran(&w, || {
             name(&d, last.unwrap(), "renamed");
-            page(&Cx::new(&d, &w, false), home).unwrap();
+            page(&osis_kit::testing::cx(&d, &w, false), home).unwrap();
         });
         (keys.len(), held)
     };
@@ -341,14 +341,14 @@ fn only_a_dirty_node_runs() {
     let other = d.create_note().unwrap();
     let keys = ran(&w, || {
         name(&d, other, "elsewhere");
-        d.db.settle();
+        d.db.settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     assert_eq!(rendered(&keys).len(), 0, "an unrelated write renders nothing: {keys:?}");
     screen.shown.clear();
     let keys = ran(&w, || {
         body(&d, t, "two");
-        d.db.settle();
+        d.db.settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     // the body's view alone: the chrome asks whether it can undo, which did not change
@@ -367,7 +367,7 @@ fn a_parents_rerun_leaves_clean_children() {
     let path = format!("page:{t}");
     let keys = ran(&w, || {
         Act::new(&d, &w).set_state(RAW, &path, &true).unwrap();
-        d.db.settle();
+        d.db.settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     let r = rendered(&keys);
@@ -392,7 +392,7 @@ fn one_node_state_write_renders_one_node() {
     tree.show(&w, &mut screen, "two", &spec).unwrap();
     let keys = ran(&w, || {
         Act::new(&d, &w).set_state(WEEK, "one", &3).unwrap();
-        d.db.settle();
+        d.db.settle().unwrap();
         tree.update(&w, &mut screen).unwrap();
     });
     let r = rendered(&keys);
@@ -403,12 +403,12 @@ fn one_node_state_write_renders_one_node() {
 /// A render's handle is the one read-only type: osis's compile-fail tests say what it cannot do.
 #[test]
 fn a_renders_db_is_the_read_only_handle() {
-    fn read_only(cx: &Cx) -> &osis::ReadOnly {
+    fn read_only(cx: &Cx) -> &osis::Reads {
         &cx.db
     }
     let d = data();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     assert_eq!(read_only(&cx).author(), d.db.author());
 }
 

@@ -34,7 +34,7 @@ impl App {
         Ok(App { event_loop: EventLoop::with_user_event().build()?, window: WindowId::next(), wake_id: WidgetId::next() })
     }
 
-    /// A waker for osis's `Dispatcher::Pump` and the UI's own posts.
+    /// A waker for what osis's thread and others post to the UI.
     pub fn waker(&self) -> Waker {
         let (proxy, window, widget): (EventLoopProxy, _, _) = (self.event_loop.create_proxy(), self.window, self.wake_id);
         // fails only once the loop has exited

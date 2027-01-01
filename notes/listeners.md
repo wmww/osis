@@ -1,14 +1,14 @@
-# Listeners, commits and signal edits
-> Summary: The listener model: one listener per changing read, values and signals by key type, what a listing shows, undo only from accessible history, when listeners fire, text sessions, editing a signal. Properties 1-8 are cited by tests.
+# Watching, commits and signal edits
+> Summary: What a watch and a hearing are told and why there is nothing else to listen with; what a listing shows; undo only from accessible history; text sessions; editing a signal. Properties 1-8 are cited by tests.
 
 ## Principle
-**Every read that can change has one listener, at the same address, called when that read's answer differs, whoever caused it.** A tracked read needs no address: it is followed by what it read (notes/committed-views.md, What listens).
-- A **value** has a "now". Its listener is called once with the current value, then when it differs. Calls coalesce.
-- A **list of commits** has none. Its listener is called once per commit whose listed form reads otherwise, and never coalesces. Subscribe first, then read a page.
+**What is read through a watch is what it listens to**, whatever moves it: a write, an expiry, a role, a connection (notes/committed-views.md, What listens).
+- Everything with a "now" is read, so it is watched: a value, a position in one, a page of a history, how a thing syncs. A call says that something reads otherwise, never what: the watch reads again.
+- **A fire is an event.** An ephemeral one is held by nobody and no read shows it, so fires are heard one by one by `on_fire`, which never coalesces. Begin to listen, then read a page.
 
-**Values are written, signals are fired.** A listing and its listener share the act's word: `get`/`on_change`, `writes`/`on_write`, `fired`/`on_fire`. A scope (a thing, or some aspects) lists writes, never signals, so "edited 5 minutes ago" and undo never step through messages. Fires are listed at the signal's key.
+**Values are written, signals are fired.** A scope (a thing, or some aspects) lists writes, never signals, so "edited 5 minutes ago" and undo never step through messages. Fires are listed at the signal's key.
 
-Rejected: one `commits` listing everywhere; signals heard through a thing's `on_write`; a list of changed paths in a change event (a derived change could only say "maybe everything").
+Rejected: a listener per kind of read (each needs its own first call, equality and way through a client); telling the source of a change or a list of changed paths (a derived change could only say "maybe everything"); waits beside watches.
 
 ## The commit
 One `Commit` type for every commit the API shows. `commit.at(t, k)` gives its part there, decoded only when asked.
@@ -26,9 +26,11 @@ One `Commit` type for every commit the API shows. `commit.at(t, k)` gives its pa
 - Rejected: undo from whatever is held (shows housekeeping); a local undo log (answers that depend on the node).
 
 ## Text sessions
-A session follows its field's value, whoever writes it.
+A library of the kit's (`libs/kit/src/text_session.rs`), over reads, `edit` and a watch. A session follows its field's value, whoever writes it.
 - A value equal to its base (its own commit's echo) changes nothing, so pending typing stays pending.
-- Another value commits pending typing first, then takes the merged text and reports the difference through `on_merge`.
+- Another value commits pending typing first, then takes the merged text and tells the edits that lead there.
+- `edit(base, new)` is carried through the changes made between `base` and the buffer, so a merge landing between the UI's read and the keystroke cannot move it.
+- Two locks: a short one for the buffer, taken by keystrokes, and one held across a save or a merge. So typing never waits for a save, and typing during one stays pending.
 
 ## Signal edits
 An edit is a whole fire naming the fire it replaces, counted only from the same author (spec/history.md §7). The newest version shows in the original's place.
@@ -40,11 +42,11 @@ An edit is a whole fire naming the fire it replaces, counted only from the same 
 
 ## Properties
 Tests cite these by step number.
-1. **Ephemeral signals are commits.** Every fire reaches its aspect's commit listener once per time it reads otherwise, and value listeners hear nothing of it. A client too slow for its pushes hears its watch end (`Ended`).
+1. **Ephemeral signals are commits.** Every fire reaches `on_fire` once per time it reads otherwise, and no watch hears of it. A client too slow for its pushes, or that lost its node, is told that it may have missed some.
 2. **Undo touches only accessible history**, the same on every node, before and after a restart or a compaction.
 3. **One commit model.** At every address a commit is listed exactly while it has a listed part there, and shows its listed parts there that the caller may read.
 4. **Key types.** Value operations do not compile on a signal key, nor the reverse.
-5. **Path listeners.** One is called exactly when the value at its path differs from that of its last call, from any cause: a write, a removal, an expiry, a purge, a flip of validity.
+5. **Positions.** A watch that read a position in a value is called exactly when the value there differs from what it read, from any cause: a write, a removal, an expiry, a purge, a flip of validity.
 6. **Sessions follow every write.** An open session holds the field's value merged with its pending typing, whoever wrote the field.
 7. **Callers.** Kit keeps one session per editor. An undo shows in open editors.
 8. **Node state granularity**: one node-state write renders one node again.

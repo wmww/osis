@@ -15,19 +15,18 @@ A row of the protocol is one API call, run on the session's handle, with each ty
 ## 1. Handle
 A thin client's every call goes to its node. With the node down a call fails `Network` at once: there are no stale reads.
 - **It stands on an in-memory scratch node** that no call reads. It carries the connection and runs the watches.
-- **Watches**: remote and local callbacks run on one thread, in order of arrival.
+- **Watches** (`port::client::Far`): a client's watch has one at the node that reads the same rows, and keeps its answers, so its calls read with no request. The node reads all of a watch's rows at one moment whenever one moves and pushes those that differ, in one Notify. A row read for the first time is a request, answered with what else moved since; if something did, the client's closure runs again. So a reading is of one moment here too.
 - **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you read there.
 - **Per process**, not per thing: peers, clients, links, forks, policies. A client session gets `Unsupported` for these.
-- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `edit_text`, opening or making a store, pairing.
+- **Never through a socket**, since they need this process to be the node: `listen`, a value's stream, opening or making a store, pairing.
 
 ## 2. Wire
 - **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending.
 - **Reply allowance**: the client says how large a reply it takes, and a larger value is `TooLarge`.
-- **Subscriptions as pushes**: where a push does not fit, the watch is told `TooLarge`, or the subscription lapses and the client subscribes again. A value subscription keeps a digest of the last value, never the value.
+- **Subscriptions as pushes**: where a push does not fit, the subscription lapses, the client subscribes again and asks for each row by itself. The node keeps a digest of each answer told, never the answer.
 - **Writes** carry a nonce, numbered under the handle's lock as each is sent, so threads sharing a handle never send out of order.
 - **Commits**: a page is cut to what one reply carries. A client's actor gets only the parts it may read.
-- **Backlinks**: a page that reads as last sent sends nothing, since what woke it may be hidden from the client.
-- **Rows that wait** (`wait_synced`, `redeem`, `wait_known`) are subscriptions, never calls: the port serves everyone and must not block.
+- **The row that waits** (`redeem`) is a subscription, never a call: the port serves everyone and must not block.
 - **Decoder limits**: `MAX_WRITE_OPS`.
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
@@ -40,7 +39,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Only the client's node can enforce this.** Other nodes judge the node's own roles. What a client wrote in time stays valid after its roles are lowered, as anybody's.
 - **Kept copy** (spec/keys.md §13): readable through an actor the copy hangs on, or with a role on both its mint admin and such an actor. A mere reader of that actor reads no copy, else later readers would get what it once read.
 - **Revert and undo** need the client's roles on all that is touched. Undo is shared by all of a client's connections.
-- **Status** shows a client only what it may read, and as connected only the connections that are a source of that.
+- **Status** of everything counts for a client only what it may read, and as connected only the connections that are a source of that.
 - **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.
 - **No call blocks for ever**: a stall timer runs on the oldest call with no reply bytes.
 

@@ -3,7 +3,7 @@
 //! `Network`. And the socket a node's own user's programs find it by.
 
 use crate::error::{Error, Result};
-use crate::handle::{AppConfig, Osis, ReadOnly};
+use crate::handle::{AppConfig, Osis, Reads};
 use crate::share::Address;
 use std::path::Path;
 
@@ -43,7 +43,7 @@ pub(crate) fn is_socket(url: &str) -> bool {
     url.starts_with("unix://")
 }
 
-impl ReadOnly {
+impl Reads {
     /// Whether this handle has a store of its own: `false` on a thin client (`connect`).
     pub fn has_store(&self) -> bool {
         self.inner.thin.get().is_none()

@@ -2,21 +2,21 @@
 use osis::core::{NAME, TAG};
 use osis_kit::store::Data;
 use osis_kit::view::search::{search, snippet};
-use osis_kit::view::{Cx, WindowState};
+use osis_kit::view::WindowState;
 use osis_kit::views::page;
 
 use crate::common::data;
 
 fn view_of(d: &Data, t: osis::Tid) -> String {
     let w = WindowState::default();
-    let cx = Cx::new(d, &w, false);
+    let cx = osis_kit::testing::cx(d, &w, false);
     let n = page(&cx, t).unwrap();
     n.children.iter().find(|c| c.spec.view_type != "bar").map(|c| c.spec.view_type.clone()).unwrap()
 }
 
 pub fn found(d: &Data, q: &str) -> osis_kit::view::search::Found {
     let w = WindowState::default();
-    search(&Cx::new(d, &w, false), q).unwrap()
+    search(&osis_kit::testing::cx(d, &w, false), q).unwrap()
 }
 
 /// Home is the account, with no `tag.0`, holding the four seeds, which start as the favorites.
@@ -147,7 +147,7 @@ fn offers_tags_visibility_undo() {
     assert_eq!(d.tags_of(n).unwrap(), vec![tag]);
     assert_eq!(d.tag_contents(tag).unwrap().1, vec![n]);
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     assert_eq!(visibility(&cx, n).unwrap().who(), "Only you");
     assert_eq!(visibility(&cx, tag).unwrap().people, Vec::<String>::new());
     d.remove_tag(n, tag).unwrap();

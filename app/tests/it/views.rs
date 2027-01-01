@@ -7,7 +7,7 @@ use osis_kit::schema::{Arrange, COLLECTION, Collection, CollectionOrder, Collect
 use osis_kit::store::Data;
 use osis_kit::view::search::search;
 use osis_kit::view::sessions::Key;
-use osis_kit::view::{Act, Action, Block, Chip, Composer, Config, Cx, Input, UseOffer, ViewSpec, WindowState};
+use osis_kit::view::{Act, Action, Block, Chip, Composer, Config, Input, UseOffer, ViewSpec, WindowState};
 use osis_kit::view::paged::Item;
 use osis_kit::views::{Node, expand, page};
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ use crate::common::data;
 
 fn open(d: &Data, t: Tid) -> Node {
     let w = WindowState::default();
-    page(&Cx::new(d, &w, false), t).unwrap()
+    page(&osis_kit::testing::cx(d, &w, false), t).unwrap()
 }
 
 fn tabs(n: &Node) -> Vec<String> {
@@ -83,7 +83,7 @@ fn a_chat_is_an_ordinary_thing() {
     let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     assert!(d.things().unwrap().contains(&c));
     let w = WindowState::default();
-    let found = search(&Cx::new(&d, &w, false), "chann").unwrap();
+    let found = search(&osis_kit::testing::cx(&d, &w, false), "chann").unwrap();
     assert_eq!(found.named, vec![c]);
     d.toggle_favorite(c).unwrap();
     assert!(d.is_favorite(c).unwrap());
@@ -190,7 +190,7 @@ fn raw_shows_every_aspect() {
     let d = data();
     let t = create(&d, "event").unwrap();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     let n = expand(&cx, "x", &ViewSpec::new("raw", t)).unwrap();
     let rows = n.out.blocks.iter().find_map(|b| if let Block::Form { rows, .. } = b { Some(rows.clone()) } else { None }).unwrap();
     assert!(rows.iter().any(|r| r.label == "event:start.0"));
@@ -245,7 +245,7 @@ fn window_state_survives_reopening() {
     d.home().unwrap();
     let t = d.create_note().unwrap();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     Act::new(&d, &w).set_state(osis_kit::schema::WEEK, "cal", &2).unwrap();
     Act::new(&d, &w).set_state(osis_app::schema::DRAFT, "n#text", &"half".to_string()).unwrap();
     let win = d.window().unwrap();
@@ -257,7 +257,7 @@ fn window_state_survives_reopening() {
     assert_eq!(d.opened().unwrap(), Some(t));
     assert_eq!(d.window().unwrap(), win);
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     assert_eq!(cx.state(osis_kit::schema::WEEK, "cal").unwrap(), Some(2));
     assert_eq!(cx.state(osis_app::schema::DRAFT, "n#text").unwrap().as_deref(), Some("half"));
 }
@@ -268,7 +268,7 @@ fn two_nodes_keep_separate_state() {
     use osis_kit::schema::WEEK;
     let d = data();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     Act::new(&d, &w).set_state(WEEK, "page:x/content", &1).unwrap();
     Act::new(&d, &w).set_state(WEEK, "rail/element:x", &5).unwrap();
     assert_eq!(cx.state(WEEK, "page:x/content").unwrap(), Some(1));
@@ -282,7 +282,7 @@ fn editor(node: &str, t: Tid, ak: &str, entry: Option<&str>) -> Key {
 
 /// What an open editor shows once the shell has taken the session's merges.
 fn shows(d: &Data, w: &WindowState, k: &Key) -> String {
-    d.db.settle();
+    d.db.settle().unwrap();
     w.sessions.merged(k).unwrap().0
 }
 
@@ -294,7 +294,7 @@ fn a_draft_is_a_session_on_a_map_entry() {
     let d = data();
     let win = d.window().unwrap();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     let (one, two) = (editor("a", win, "osis_app:draft.0", Some("n#text")), editor("b", win, "osis_app:draft.0", Some("n#text")));
     assert_eq!(w.sessions.show(&d, &one).unwrap(), "");
     assert_eq!(w.sessions.show(&d, &two).unwrap(), "");
@@ -342,7 +342,7 @@ fn typing_before_a_merge_shows_keeps_both() {
     // two's write merges into one's session; one's widget still shows "hello world"
     w.sessions.typed(&two, "HELLO world").unwrap();
     w.sessions.commit(t).unwrap();
-    d.db.settle();
+    d.db.settle().unwrap();
     // one types at the end, over the text it shows
     w.sessions.typed(&one, "hello world!").unwrap();
     let (text, shown, edits) = w.sessions.merged(&one).unwrap();
@@ -368,7 +368,7 @@ fn send_clears_the_draft_in_open_editors() {
     let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     let comp = composer(&page(&cx, c).unwrap());
     let keys: Vec<Key> = comp.fields.iter().map(|f| editor("composer", f.thing, &f.ak, Some(&f.key))).collect();
     for k in &keys {
@@ -394,11 +394,11 @@ fn a_message_reruns_the_chat_only() {
     d.window().unwrap();
     let other = d.create_note().unwrap();
     let w = WindowState::default();
-    page(&Cx::new(&d, &w, false), c).unwrap();
-    page(&Cx::new(&d, &w, false), c).unwrap();
+    page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
+    page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
     w.graph.record();
     osis_app::facets::log::send(&d.db, c, "", "hello", None).unwrap();
-    page(&Cx::new(&d, &w, false), c).unwrap();
+    page(&osis_kit::testing::cx(&d, &w, false), c).unwrap();
     let ran = w.graph.recorded();
     assert!(ran.iter().any(|k| k.contains("content:stream")), "the chat re-rendered: {ran:?}");
     assert!(!ran.iter().any(|k| k.contains("\"things\"") || k.contains(&other.to_string())), "nothing else ran: {ran:?}");
@@ -422,12 +422,12 @@ fn one_message_renders_one_node() {
     let c = osis_chat::create(&d.db, &osis_chat::Options { name: "channel".into(), ..Default::default() }, d.me().unwrap(), d.home().unwrap()).unwrap();
     d.window().unwrap();
     let w = WindowState::default();
-    Cx::new(&d, &w, false);
+    osis_kit::testing::cx(&d, &w, false);
     let (mut tree, mut screen) = (osis_kit::view::Tree::default(), Screen::default());
     tree.show(&w, &mut screen, &format!("page:{c}"), &osis_kit::views::open_spec(c)).unwrap();
     w.graph.record();
     osis_app::facets::log::send(&d.db, c, "", "hello", None).unwrap();
-    d.db.settle();
+    d.db.settle().unwrap();
     tree.update(&w, &mut screen).unwrap();
     let keys = w.graph.recorded();
     let renders: Vec<_> = keys.iter().filter(|k| k.contains("\"render\"")).collect();
@@ -437,7 +437,7 @@ fn one_message_renders_one_node() {
 
 /// The about chip of `t`'s page: Undo, pressable or not.
 fn undo_chip(d: &Data, w: &WindowState, t: Tid) -> Chip {
-    let n = page(&Cx::new(d, w, false), t).unwrap();
+    let n = page(&osis_kit::testing::cx(d, w, false), t).unwrap();
     n.blocks().into_iter().find_map(|b| if let Block::Chips(cs) = b { cs.iter().find(|c| c.label.contains("ndo")).cloned() } else { None }).unwrap()
 }
 
@@ -545,7 +545,7 @@ fn home_offers_look_as_a_tab_of_home() {
     let d = data();
     let main = d.home().unwrap();
     let state = Default::default();
-    let cx = osis_kit::view::Cx::new(&d, &state, false);
+    let cx = osis_kit::testing::cx(&d, &state, false);
     let page = osis_kit::views::page(&cx, main).unwrap();
     let tabs = page.blocks().into_iter().find_map(|b| match b {
         osis_kit::view::Block::Tabs(t) => Some(t.iter().map(|t| t.label.clone()).collect::<Vec<_>>()),
@@ -566,7 +566,7 @@ fn stream_pages_have_no_gaps_or_duplicates() {
     let c = log::sample(&d);
     log::grow(&d, c, 300);
     let w = WindowState::default();
-    let cx = Cx::new(&d, &w, false);
+    let cx = osis_kit::testing::cx(&d, &w, false);
     let key = |e: &osis_kit::view::Entry| format!("{:020}/{}", e.time.unwrap_or(0), e.key);
     let mut page = stream_page(&cx, &[c], &At::End, 16).unwrap();
     let mut got: Vec<String> = page.rows.iter().map(key).collect();
@@ -575,7 +575,7 @@ fn stream_pages_have_no_gaps_or_duplicates() {
         let k = key(&page.rows[0]);
         if !late {
             log::send(&d.db, c, "", "while paging", None).unwrap();
-            d.db.settle();
+            d.db.settle().unwrap();
             late = true;
         }
         page = stream_page(&cx, &[c], &At::Before(k, None), 16).unwrap();
@@ -596,17 +596,17 @@ fn chat_change(n: usize, change: impl FnOnce(&Data, Tid, &[osis::CommitId])) -> 
     log::grow(&d, c, n);
     let ids: Vec<_> = log::recent(&d.db, c, n + 1).unwrap().iter().map(|l| l.id).collect();
     let w = WindowState::default();
-    Cx::new(&d, &w, false);
+    osis_kit::testing::cx(&d, &w, false);
     let (mut tree, mut screen) = (osis_kit::view::Tree::default(), osis_kit::testing::Screen::default());
     tree.show(&w, &mut screen, "chat", &ViewSpec::new("stream", c)).unwrap();
-    Cx::new(&d, &w, false);
+    osis_kit::testing::cx(&d, &w, false);
     tree.update(&w, &mut screen).unwrap();
     screen.rows = 0;
     w.graph.take_costs();
     w.graph.record();
     change(&d, c, &ids);
-    d.db.settle();
-    Cx::new(&d, &w, false);
+    d.db.settle().unwrap();
+    osis_kit::testing::cx(&d, &w, false);
     tree.update(&w, &mut screen).unwrap();
     let ran = w.graph.recorded();
     let costs = w.graph.take_costs();
@@ -655,7 +655,7 @@ fn chat_pages_read_flat_in_history() {
         let c = log::sample(&d);
         log::grow(&d, c, n);
         let w = WindowState::default();
-        let cx = Cx::new(&d, &w, false);
+        let cx = osis_kit::testing::cx(&d, &w, false);
         let key = |e: &osis_kit::view::Entry| format!("{:020}/{}", e.time.unwrap_or(0), e.key);
         let mut page = stream_page(&cx, &[c], &At::End, 16).unwrap();
         for _ in 0..n / 32 {

@@ -3,7 +3,7 @@
 
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
-use crate::handle::Osis;
+use crate::handle::{Osis, Reads};
 use osis_base::{ActorId, Role, Tid};
 
 /// What one party of a fork did (`Taking::took`).
@@ -37,7 +37,7 @@ pub struct Taking {
 /// none are listed and all counted, at infinity a hostile flood of k revokes lists k per call.
 const LIST_MAX: usize = 64;
 
-impl Osis {
+impl Reads {
     /// The forks on what this node reads, each the revokes that make it, and how many revokes were left out: a
     /// hostile flood of them could make the list as long as the flood.
     /// `Unsupported` on a client with an actor of its own.
@@ -45,13 +45,15 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::FORKS, ());
         }
-        self.locked(|l| {
-            let (forks, left) = l.engine().forks(LIST_MAX);
+        self.read_answer(|| "forks".into(), crate::watch::digest, |r| {
+            let (forks, left) = r.v.forks(LIST_MAX);
             let taking = |t: osis_engine::Taking| Taking { commit: CommitId(t.commit), thing: t.thing, author: t.author, took: t.actor.map_or(Took::Keys, Took::Role), stands: t.stands, roles: t.roles.into_iter().collect() };
             Ok((forks.into_iter().map(|f| f.into_iter().map(taking).collect()).collect(), left))
         })
     }
+}
 
+impl Osis {
     /// Makes one party of a fork count at this node, whatever the others say, until another is chosen: other nodes
     /// may stand on another side until they switch, and read something else then. Switching may re-read everything the
     /// fork touches and is slow on a long history.

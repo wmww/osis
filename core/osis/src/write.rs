@@ -86,9 +86,6 @@ pub struct Write<'d> {
     key_ix: BTreeMap<(Ak, usize), u32>,
     acts_as: Option<ActorId>,
     created: Vec<Tid>,
-    /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
-    /// the commit's lock: a text session never recreates a thing deleted since it knew it.
-    pub(crate) alive: Option<Tid>,
     /// Why a chained modifier (`purge_by`, `ends`, `purge_on_replace`) could not be recorded: `commit` fails
     /// with it.
     refused: Option<Error>,
@@ -97,7 +94,7 @@ pub struct Write<'d> {
 impl Osis {
     /// A new write.
     pub fn write(&self) -> Write<'_> {
-        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: None, created: Vec::new(), alive: None, refused: None }
+        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: None, created: Vec::new(), refused: None }
     }
 
     /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
@@ -185,11 +182,6 @@ impl<'d> Write<'d> {
     pub fn act_as(&mut self, actor: ActorId) -> &mut Self {
         self.acts_as = Some(actor);
         self
-    }
-
-    /// `t`, failing `UnknownThing` when it is not held; a thin client's node judges it at commit.
-    fn known(&self, t: Tid) -> Result<Tid> {
-        if self.created.contains(&t) || !self.db.has_store() || self.db.has_record(t) { Ok(t) } else { Err(Error::UnknownThing { tid: t }) }
     }
 
     /// The things the ops name: where the write goes.
@@ -309,17 +301,6 @@ impl<'d> Write<'d> {
         Ok(t)
     }
 
-    /// A raw path op through `key` (text sessions).
-    pub(crate) fn raw_op(&mut self, tid: Tid, key: &DynamicAspectKey, op: PathOp) -> Result<()> {
-        let t = self.known(tid)?;
-        if let Some(why) = not_writable(key.ak.as_str()) {
-            return Err(Error::Invalid(why));
-        }
-        let key = self.intern(key.ak.clone(), key);
-        self.ops.push(WriteOp::Path { tid: t, key, op });
-        Ok(())
-    }
-
     /// One aspect of a thing, to write there.
     pub fn at<K: AspectKey>(&mut self, tid: Tid, key: K) -> WriteAt<'_, 'd, K> {
         let ix = match ak_of(&key) {
@@ -349,11 +330,6 @@ impl<'d> Write<'d> {
         let ra = db.read_as();
         db.locked(|l| {
             let e = l.engine();
-            if let Some(t) = self.alive
-                && !crate::read::ReadAs::NODE.on(&db.inner, e)?.knows(t)?
-            {
-                return Err(Error::UnknownThing { tid: t });
-            }
             // what the acting actor may not read is a thing this node does not know, writes
             // included (spec/wire.md §11.2): no Permission tells it apart
             if ra.acting.is_some() {

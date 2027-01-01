@@ -5,7 +5,7 @@ use osis::internals::Exact as _;
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common::*;
-use osis::{Error, MemStore, Osis, Role, Origin, Store, Value};
+use osis::{Error, MemStore, Osis, Role, Store, Value};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -54,22 +54,15 @@ fn write_and_watch_without_commit() {
     assert!(db.has_content(win).unwrap());
     assert_eq!(db.role_on(win).unwrap(), Some(Role::Admin));
     assert_eq!(db.at(win, state.clone()).path(field(0)).get::<String>().unwrap().as_deref(), Some("draft"));
-    let (tx, rx) = channel();
-    let _sub = db.at(win, state.clone()).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    assert_eq!(recv(&rx).origin, Origin::Initial);
-    let watch = watched(&db, win, state.clone()).unwrap();
+    let key = state.clone();
+    let (_w, rx) = follow(&db, move |r| r.at(win, key.clone()).path(field(1)).get::<Vec<String>>().unwrap());
+    assert_eq!(recv(&rx).map(|l| l.len()), Some(1));
     // a path op on the list inside the value
     let mut w = db.write();
     w.at(win, state.clone()).path(field(1)).splice(1..1, &vec![s("b")]).unwrap();
-    let done = w.commit().unwrap().unwrap();
-    let ch = recv(&rx);
-    match ch.origin {
-        Origin::Local(i) => assert_eq!((i.id, i.ts(), i.author), (done.stamp.id, done.ts(), db.author())),
-        other => panic!("{other:?}"),
-    }
+    w.commit().unwrap().unwrap();
     assert_eq!(db.at(win, state.clone()).path(field(1)).get::<Vec<String>>().unwrap(), Some(vec!["a".to_string(), "b".to_string()]));
-    assert!(watch.changed_timeout(Duration::from_secs(20)));
-    assert!(watch.current().unwrap().is_some());
+    assert_eq!(recv(&rx).map(|l| l.len()), Some(2));
     assert_eq!(db.aspects(win).unwrap(), vec![osis::Ak::new("created.0").unwrap(), osis::Ak::new("win:state+.0").unwrap()]);
     // an ephemeral aspect of a durable thing
     let cur = ak("app:selection+.0");
@@ -164,17 +157,16 @@ fn ephemeral_expiry() {
     w.at(t, osis::DynamicAspectKey::untyped(note.clone())).ends(Some(osis::Time(T0 + 60_000))).set(&s("bye")).unwrap();
     w.commit().unwrap();
     let before = durable_marks(&db);
-    let (tx, rx) = channel();
-    let _sub = db.at(t, typing.clone()).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    recv(&rx);
+    let key = typing.clone();
+    let (_w, rx) = follow(&db, move |r| r.at(t, key.clone()).get());
+    assert_eq!(recv(&rx), Ok(Some(Value::Bool(true))));
     assert_eq!(db.engine(|e| e.clock_next().map(|t| t.0)), Some(T0 + 5_000));
     c.advance(4_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(db.at(t, typing.clone()).get().unwrap(), Some(Value::Bool(true)));
     c.advance(2_000);
     db.engine(|e| e.tick().unwrap());
-    let ch = recv(&rx);
-    assert_eq!((ch.origin, ch.value), (Origin::Derived(osis::DerivedFrom::Expired), Ok(None)));
+    assert_eq!(recv(&rx), Ok(None));
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(note.clone())).get().unwrap(), Some(s("bye")));
     // a later write of the same aspect is not touched by the old class
     let mut w = db.write();
@@ -222,16 +214,11 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
     let mut w = db.write();
     let t = w.create_held().unwrap();
     w.commit().unwrap();
-    let (tx, rx) = channel();
-    let _sub = db.at(t, ring.clone()).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    assert_eq!(recv(&rx).value, Ok(None));
-    let (ttx, trx) = channel();
-    let _th = db.on_thing_change(t, move |_, c| ttx.send(c).unwrap()).unwrap();
+    let key = ring.clone();
+    let (_w, rx) = follow(&db, move |r| (r.at(t, key.clone()).get(), r.aspects(t)));
+    assert_eq!(recv(&rx).0, Ok(None));
     let (htx, hrx) = channel();
-    let _h = db.at(t, ring.clone()).on_fire(move |_, e| htx.send(e).unwrap()).unwrap();
-    // the thing's initial reads (its `created.0`)
-    db.settle();
-    while trx.try_recv().is_ok() {}
+    let _h = db.on_fire(t, ring.clone(), move |c| htx.send(c.unwrap()).unwrap());
     let before = durable_marks(&db);
     let mut ids = Vec::new();
     for _ in 0..2 {
@@ -240,21 +227,15 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
         ids.push(w.commit().unwrap().unwrap().stamp.id);
     }
     for id in &ids {
-        match recv(&hrx) {
-            osis::CommitEvent::Commit { id: i, commit: Some(c) } => {
-                assert_eq!(i, *id);
-                assert_eq!(c.stamp.id, *id);
-                let p = c.at(t, ring.clone()).unwrap();
-                assert_eq!((c.stamp.author, c.kind, p.valid), (db.author(), osis::CommitKind::Content, true));
-                assert_eq!(p.body, osis::Body::Held(Some(s("ding"))));
-            }
-            e => panic!("{e:?}"),
-        }
+        let c = recv(&hrx);
+        assert_eq!(c.stamp.id, *id);
+        let p = c.at(t, ring.clone()).unwrap();
+        assert_eq!((c.stamp.author, c.kind, p.valid), (db.author(), osis::CommitKind::Content, true));
+        assert_eq!(p.body, osis::Body::Held(Some(s("ding"))));
     }
-    db.settle();
+    db.settle().unwrap();
     assert!(hrx.try_recv().is_err(), "once each");
-    assert!(rx.try_recv().is_err(), "on_change hears nothing");
-    assert!(trx.try_recv().is_err(), "on_thing_change hears nothing");
+    assert!(rx.try_recv().is_err(), "a watch hears nothing");
     assert!(db.at(t, ring.clone()).fired(&page(osis::CommitFrom::Newest, 10)).unwrap().commits.is_empty(), "nobody holds it");
     assert_eq!(db.at(t, ring.clone()).get().unwrap(), None, "a signal holds nothing");
     assert!(!db.aspects(t).unwrap().contains(&ak("win:ring+~0")));
@@ -269,33 +250,26 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
 
 // spec/data-model.md §2, spec/history.md §7 Signals: a signal without `+` reads absent and each
 // write is a commit kept in history (the thing's setting keeps it), heard through `on_fire` alone
-// (`on_change` sees nothing); a revert writes nothing back for it
+// (a watch sees nothing); a revert writes nothing back for it
 #[test]
 fn signal_without_ephemeral_is_history() {
     let (db, _c) = setup(0);
     db.register_schema("log.osis", "revision 1;\nsignal app:log~0: string;\n").unwrap();
     let log = db.aspect_key("app:log~0").unwrap();
     let t = db.commit_with(|w| { let t = w.create_held()?; keep_all(w, t); Ok(t) }).unwrap();
-    let (tx, rx) = channel();
-    let _sub = db.at(t, log.clone()).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    assert_eq!(recv(&rx).value, Ok(None));
+    let key = log.clone();
+    let (_w, rx) = follow(&db, move |r| r.at(t, key.clone()).get());
+    assert_eq!(recv(&rx), Ok(None));
     let (htx, hrx) = channel();
     let key = log.clone();
-    let _hsub = db
-        .at(t, log.clone())
-        .on_fire(move |_, ev| {
-            if let osis::CommitEvent::Commit { commit: Some(c), .. } = ev {
-                htx.send(c.at(t, key.clone()).unwrap().body).unwrap();
-            }
-        })
-        .unwrap();
+    let _h = db.on_fire(t, log.clone(), move |c| htx.send(c.unwrap().at(t, key.clone()).unwrap().body).unwrap());
     db.commit_fire(t, log.clone(), &s("hi")).unwrap();
     db.commit_fire(t, log.clone(), &s("yo")).unwrap();
     assert_eq!(recv(&hrx), osis::Body::Held(Some(s("hi"))));
     assert_eq!(recv(&hrx), osis::Body::Held(Some(s("yo"))));
-    db.settle();
+    db.settle().unwrap();
     assert!(hrx.try_recv().is_err(), "once each");
-    assert!(rx.try_recv().is_err(), "on_change sees nothing");
+    assert!(rx.try_recv().is_err(), "a watch sees nothing");
     assert_eq!(db.at(t, log.clone()).get().unwrap(), None);
     let got = db.at(t, log.clone()).fired(&page(osis::CommitFrom::Oldest, 10)).unwrap();
     let bodies: Vec<_> = got.commits.iter().map(|c| c.at(t, log.clone()).unwrap().body).collect();

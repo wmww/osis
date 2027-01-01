@@ -5,7 +5,7 @@
 
 use crate::common::*;
 use osis::internals::costs;
-use osis::{Body, CommitEvent, CommitFrom, CommitId, Osis, Tid, Value};
+use osis::{Body, CommitFrom, CommitId, Osis, Tid, Value};
 use std::sync::mpsc::{Receiver, channel};
 
 fn log() -> osis::Ak {
@@ -56,19 +56,16 @@ fn held(x: &str) -> Body<Value> {
     Body::Held(Some(s(x)))
 }
 
-fn watch(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<CommitEvent>) {
+fn watch(db: &Osis, t: Tid) -> (osis::Hearing, Receiver<osis::Commit>) {
     let (tx, rx) = channel();
-    let sub = db.at(t, key()).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
-    (sub, rx)
+    let h = db.on_fire(t, key(), move |c| tx.send(c.unwrap()).unwrap());
+    (h, rx)
 }
 
-/// The listener's events since the last call: (id, body heard).
-fn heard(db: &Osis, t: Tid, rx: &Receiver<CommitEvent>) -> Vec<(CommitId, Option<Body<Value>>)> {
-    db.settle();
-    rx.try_iter().map(|e| match e {
-        CommitEvent::Commit { id, commit } => (id, commit.map(|c| part(&c, t, &log()).body)),
-        e => panic!("{e:?}"),
-    }).collect()
+/// What was heard since the last call: (id, body heard).
+fn heard(db: &Osis, t: Tid, rx: &Receiver<osis::Commit>) -> Vec<(CommitId, Body<Value>)> {
+    db.settle().unwrap();
+    rx.try_iter().map(|c| (c.stamp.id, part(&c, t, &log()).body)).collect()
 }
 
 // spec/history.md §7 Signals, notes/api.md Signals: an edited fire lists in its place under its own
@@ -104,12 +101,12 @@ fn a_listener_hears_an_edit_once_under_the_fire() {
     let t = thing(&db);
     let (_sub, rx) = watch(&db, t);
     let o = fire(&db, t, "one");
-    assert_eq!(heard(&db, t, &rx), vec![(o, Some(held("one")))]);
+    assert_eq!(heard(&db, t, &rx), vec![(o, held("one"))]);
     replace(&db, t, o, "two").unwrap();
-    assert_eq!(heard(&db, t, &rx), vec![(o, Some(held("two")))]);
+    assert_eq!(heard(&db, t, &rx), vec![(o, held("two"))]);
     let rq = commit_with(&db, |w| w.at(t, key()).purge(osis::Purge::Commit(o))).stamp.id;
     let got = heard(&db, t, &rx);
-    assert!(matches!(got.as_slice(), [(id, Some(Body::Purged { by, .. }))] if *id == o && *by == rq), "{got:?}");
+    assert!(matches!(got.as_slice(), [(id, Body::Purged { by, .. })] if *id == o && *by == rq), "{got:?}");
 }
 
 // notes/api.md Signals (one way to delete): `Purge::Commit` of a fire purges every version of it

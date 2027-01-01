@@ -79,7 +79,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         let mut node = l.node.test_copy(clock.clone()).map_err(crate::handle::sync_err)?;
         let events = node.engine().subscribe();
         let secret = osis_transport::StaticSecret::from_bytes(*l.secret.as_bytes());
-        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, woken: l.woken, secret, port: Default::default(), remote: None, notify_at: l.notify_at }
+        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, woken: l.woken, secret, port: Default::default(), remote: None, notify_at: l.notify_at, statuses: Default::default() }
     };
     let copy = Arc::new(Inner {
         shown: Mutex::new(crate::handle::publish(&mut locked)),
@@ -90,8 +90,10 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         root: inner.root,
         actor: inner.actor,
         limit: inner.limit,
-        idle_commit: inner.idle_commit,
-        text_save: inner.text_save.clone(),
+        _kept: None,
+        statuses: Mutex::default(),
+        readings: Default::default(),
+        tick: Mutex::new(None),
         clock,
         schemas: Mutex::new(crate::watch::lock(&inner.schemas).clone()),
         undo: Mutex::new(()),
@@ -165,10 +167,15 @@ pub fn introduced<R>(from: &Osis, t: crate::ActorId, to: &Osis, f: impl FnOnce()
     r
 }
 
-/// What a `ReadSet` listens to (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)
-/// and how often the last pass read each: a harness finds a read made twice by one node.
-pub fn read_counts(set: &crate::ReadSet) -> Vec<(String, u32)> {
-    set.counts()
+/// What a watch's last reading read (its addresses, e.g. `value {tid} {ak} Path([])`, `aspects {tid}`)
+/// and how often: a harness finds a read made twice by one node.
+pub fn read_counts(w: &crate::Watch) -> Vec<(String, u32)> {
+    w.counts()
+}
+
+/// The readings of `db`'s watches that hold a view of it now.
+pub fn views_held(db: &Osis) -> usize {
+    db.inner.readings.held()
 }
 
 /// What a commit's id holds, as a test asks.
@@ -263,13 +270,13 @@ pub struct Knobs {
     pub clock: Option<std::sync::Arc<dyn osis_base::Clock>>,
     /// Seed for a deterministic rng in place of OS randomness.
     pub seed: Option<u64>,
-    /// Inactivity before a text session commits, in place of the usual one.
-    pub idle_commit: Option<std::time::Duration>,
-    /// Called by a text session's save between taking its snapshot and committing it.
-    pub text_save: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Watches are called by whichever thread calls `settle`, and by no other: what they cost is counted there.
+    pub pump: bool,
     /// Called by the driver task after each step it makes, once it let the node go; the driver
     /// keeps it until it ends.
     pub driver_step: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Kept by the node for its life and no longer.
+    pub kept: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
     /// A test network in place of the transports: the node joins it and nothing else.
     pub net: Option<ManualNet>,
     /// A thin client's scratch node (`thin::scratch`): it dials its node's socket.
@@ -300,7 +307,7 @@ pub trait Internals {
 
 impl Internals for Osis {
     fn engine<R>(&self, f: impl FnOnce(&mut Engine) -> R) -> R {
-        crate::handle::ReadOnly::engine(self, f)
+        crate::handle::Reads::engine(self, f)
     }
     fn watches(&self) -> usize {
         self.inner.dispatch.registrations()
@@ -369,7 +376,7 @@ pub fn port_held(db: &Osis) -> (usize, usize) {
     db.locked(|l| l.port.held())
 }
 
-/// The rows that wait (`wait_synced`, `redeem`) the port holds for clients.
+/// The rows that wait (`redeem`) the port holds for clients.
 pub fn port_waits(db: &Osis) -> usize {
     db.locked(|l| l.port.waits())
 }
@@ -379,7 +386,7 @@ pub use osis_proto as proto;
 pub use osis_crypto::Secret32;
 pub use osis_blob as blob;
 
-/// What the compile-time checks of key kinds and of `ReadOnly` (doc tests) share: a signal
+/// What the compile-time checks of key kinds and of `Reads` (doc tests) share: a signal
 /// `PING` and a value aspect `N`.
 pub mod checks {
     static S: crate::generated::StaticSchema = crate::generated::StaticSchema::new("t.osis", "revision 1;\nsignal t:ping~0: int;\naspect t:n.0: int;\n");

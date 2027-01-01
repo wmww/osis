@@ -50,11 +50,11 @@ Used exactly, in code and notes.
 
 A new family of aspects is one facet file and a registry line. It then shows on tiles, in search, in every arrangement and in the raw view. A designed interface for it is one more content view.
 
-**Reading and writing are split by type.** A render gets `Cx`, whose database handle can only read: a write or a clock read does not compile there. An action gets `Act`, whose reads are untracked. The graph and memos: notes/fast.md, Kit.
+**Reading and writing are split by type.** A render gets `Cx`, whose database handle can only read: a write or a clock read does not compile there. An action gets `Act`, whose reads listen to nothing. The graph and memos: notes/fast.md, Kit.
 
 `Block` and the arrangements are closed: a new one states its general concept first. Facets, actions and per-section state are open, with no central enum.
 
-**Text sessions**: one per editor, following its field. An action commits pending typing first where that must land before it (Send, Undo, Delete).
+**Text sessions** (`text_session.rs`; notes/listeners.md, Text sessions): one per editor, following its field. An action commits pending typing first where that must land before it (Send, Undo, Delete).
 
 **Schemas**: `schema/ui.osis` is kit's data model and `schema/app.osis` the app's own. A design change starts there. What a small app built on kit alone would need is `ui:`.
 

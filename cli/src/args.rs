@@ -338,8 +338,9 @@ pub enum Cmd {
     /// Forks: people who revoked each other or replaced an actor's keys apart, and what counts here
     #[command(subcommand)]
     Forks(ForkCmd),
-    /// Sync connections up, then how each thing's sync stands
+    /// How everything here syncs (or T)
     Status {
+        t: Option<String>,
         #[arg(long)]
         watch: bool,
     },

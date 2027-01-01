@@ -125,7 +125,7 @@ fn forks_listed_told_and_chosen() {
     deliver(&a, &c);
     deliver(&a, &b);
     deliver(&b, &a);
-    c.settle();
+    c.settle().unwrap();
     let holds = |db: &osis::Osis, x: osis::ActorId| db.grants(g).unwrap().contains_key(&x);
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's revoke was here first");
     // what makes it, and who would hold a role by each
@@ -185,7 +185,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
         x.set_role(g, y.author(), None, RoleOpts::default()).unwrap();
     }
     [a, b, d].iter().for_each(|x| deliver(x, c));
-    c.settle();
+    c.settle().unwrap();
     for (name, ask) in &asks {
         assert!(matches!(ask(), Err(osis::Error::Pending { tid }) if tid == g), "{name}: {:?}", ask());
     }
@@ -229,7 +229,7 @@ fn mesh(dbs: &[&osis::Osis]) {
         }
     }
     for d in dbs {
-        d.settle();
+        d.settle().unwrap();
     }
 }
 
@@ -260,16 +260,15 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     assert!(carol.grants(m).unwrap().is_empty() && carol.actors(m).unwrap().is_empty());
     let roles = || carol.at(m, osis::DynamicAspectKey::untyped(osis::Ak::new("roles.0").unwrap())).get().unwrap();
     assert_eq!(roles(), None, "nor M's `roles.0`");
-    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let h = heard.clone();
-    let _sub = carol.at(m, osis::core::GRANTS).on_change(move |_, r| h.lock().unwrap().push(r.value.unwrap().unwrap_or_default())).unwrap();
+    let (_w, rx) = follow(&carol, move |r| r.at(m, osis::core::GRANTS).get().unwrap().unwrap_or_default());
     bob.set_role(m, carol.author(), crate::common::full(Role::Read), Default::default()).unwrap();
     takes_up(&bob, &carol, m);
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), Some(Role::Read));
     assert!(carol.actors(m).unwrap().contains(&as_m), "and M's actor to its reader");
     assert!(roles().is_some(), "M's `roles.0` too");
-    let last = || { carol.settle(); heard.lock().unwrap().last().cloned() };
+    let mut now = Default::default();
+    let mut last = || { carol.settle().unwrap(); now = rx.try_iter().last().unwrap_or(std::mem::take(&mut now)); Some(now.clone()) };
     assert!(last().is_some_and(|g| g.contains_key(&alice.author())), "her watch heard it: {:?}", last());
     bob.set_role(m, carol.author(), None, RoleOpts::default()).unwrap();
     mesh(&all);
@@ -458,7 +457,7 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
         x.set_role(g, y.author(), None, RoleOpts::default()).unwrap();
     }
     [&a, &b, &d].iter().for_each(|x| deliver(x, &c));
-    c.settle();
+    c.settle().unwrap();
     assert!(matches!(c.grants(g), Err(Error::Pending { .. })));
     deliver(&d, &b);
     deliver(&a, &b);
@@ -466,7 +465,7 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
     let of_b = forks.iter().flatten().find(|t| t.took == osis::Took::Role(b.author())).unwrap().clone();
     b.choose_side(of_b.commit, of_b.took).unwrap();
     deliver(&b, &c);
-    c.settle();
+    c.settle().unwrap();
     let who = |db: &osis::Osis| [&a, &b, &d].map(|x| db.grants(g).unwrap().contains_key(&x.author()));
     assert_eq!(c.forks().unwrap().0.len(), 0);
     assert_eq!(who(&c), [false, false, true], "b's revoke of d fell, so d's of a stands");
@@ -577,7 +576,7 @@ fn a_link_not_known_here_is_not_called_ended() {
 fn team_thing_read_by_a_client() -> (osis::Osis, osis::Tid, osis::ActorId, osis::Osis) {
     use osis::internals::Internals as _;
     let mut o = cfg(1, osis::MemStore::new(), &clock());
-    o.app.dispatch = osis::Dispatcher::Pump(std::sync::Arc::new(|| {}));
+    o.app.internals.pump = true;
     let a = osis::internals::create(o).unwrap();
     let (_, team) = thing_and_actor(&a);
     let t = a.commit_with(|w| w.create_held()).unwrap();
@@ -586,23 +585,6 @@ fn team_thing_read_by_a_client() -> (osis::Osis, osis::Tid, osis::ActorId, osis:
     a.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let cl = a.acting_as(client);
     (a, t, team, cl)
-}
-
-// notes/api.md Writes (Who wrote it): a client is told who is behind an author as far as it may see, of several changes told in one call too.
-#[test]
-fn a_client_is_not_told_who_is_behind_an_author_in_one_call_for_two() {
-    let (a, t, team, cl) = team_thing_read_by_a_client();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _sub = cl.at(t, untyped("x:v.0")).on_change(move |_, c| tx.send(c.origin).unwrap()).unwrap();
-    a.settle();
-    assert_eq!(rx.try_recv().unwrap(), osis::Origin::Initial);
-    for n in 0..2 {
-        a.commit_with(|w| w.act_as(team).at(t, untyped("x:v.0")).set(&osis::Value::Int(n))).unwrap();
-    }
-    a.settle();
-    let Ok(osis::Origin::Local(by)) = rx.try_recv() else { panic!("a change") };
-    assert_eq!((by.author, by.behind), (team, vec![]));
-    assert!(rx.try_recv().is_err(), "one call for both");
 }
 
 // notes/client-port.md §3: a client that may write neither of two things is told that, never as whom the node writes each.

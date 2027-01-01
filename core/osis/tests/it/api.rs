@@ -490,90 +490,63 @@ fn a_large_blob_is_read_by_stream() {
 fn close() {
     let db = db(0);
     let (tx, rx) = std::sync::mpsc::channel();
-    let k = ak("t:x.0");
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.commit().unwrap();
-    let sub = db.at(t, osis::DynamicAspectKey::untyped(k)).on_change(move |db, _| {
-        let _ = tx.send(db.clone().close());
-    }).unwrap();
+    let on = std::sync::Mutex::new(Some(db.clone()));
+    let w = db.watch(move |_| {
+        let _ = tx.send(on.lock().unwrap().take().unwrap().close());
+    });
     assert!(matches!(recv(&rx), Err(Error::Invalid(_))));
-    drop(sub);
+    drop(w);
     let weak = db.downgrade();
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     assert!(weak.upgrade().is_none(), "closed when close() returns");
 }
 
-// notes/api.md Handle (close): close() tells the truth about the node. Another handle
-// keeps it open: `Close::StillOpen` at once, no error. A callback still running: close waits for it, then the
-// node is closed; a callback that kept a clone of its handle: StillOpen.
+/// A call of a hearing of `db`'s in progress, until the sender given sends; what ends the hearing.
+fn call_in_progress(db: &Osis) -> (osis::Hearing, std::sync::mpsc::Sender<()>) {
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let (entered, rx) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let h = db.on_fire(t, untyped("t:ring+~0"), move |_| {
+        let _ = entered.send(());
+        let _ = wait.recv();
+    });
+    db.commit_fire(t, untyped("t:ring+~0"), &Value::Int(1)).unwrap();
+    recv(&rx);
+    (h, go)
+}
+
+// notes/api.md Handle (close): close() tells the truth about the node. Another handle, a watch among them,
+// keeps it open: `Close::StillOpen` at once, no error. A call still running: close waits for it, then the
+// node is closed.
 #[test]
-fn close_waits_or_names_actors() {
-    use std::sync::{Arc, Mutex};
+fn close_waits_or_names_handles() {
     let db = db(0);
     let other = db.clone();
     assert_eq!(db.close(), Ok(osis::Close::StillOpen { handles: 1 }));
-    assert_eq!(other.close().unwrap(), osis::Close::Closed);
-    for keep in [false, true] {
-        let db = common::db(0);
-        let k = ak("t:x.0");
-        let mut w = db.write();
-        let t = w.create_held().unwrap();
-        w.commit().unwrap();
-        let (entered, rx) = std::sync::mpsc::channel();
-        let (go, wait) = std::sync::mpsc::channel::<()>();
-        let wait = Mutex::new(wait);
-        let kept: Arc<Mutex<Option<Osis>>> = Arc::default();
-        let kept2 = kept.clone();
-        let _sub = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |db, c| {
-            if c.origin == osis::Origin::Initial {
-                return;
-            }
-            let _ = entered.send(());
-            let _ = wait.lock().unwrap().recv();
-            if keep {
-                // locked before the clone: a close seeing the clone's handle finds it kept
-                let mut k = kept2.lock().unwrap();
-                *k = Some(db.clone());
-            }
-        }).unwrap();
-        db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-        recv(&rx);
-        let weak = db.downgrade();
-        let closing = std::thread::spawn(move || db.close());
-        go.send(()).unwrap();
-        let r = closing.join().unwrap();
-        if keep {
-            assert_eq!(r, Ok(osis::Close::StillOpen { handles: 1 }));
-            assert!(weak.upgrade().is_some());
-            let db = kept.lock().unwrap().take().unwrap();
-            assert_eq!(db.close().unwrap(), osis::Close::Closed);
-        } else {
-            assert_eq!(r, Ok(osis::Close::Closed));
-        }
-        assert!(weak.upgrade().is_none(), "closed when close() returns");
-    }
+    let w = other.watch(|_| ());
+    let again = other.clone();
+    assert_eq!(other.close(), Ok(osis::Close::StillOpen { handles: 2 }));
+    drop(w);
+    assert_eq!(again.close().unwrap(), osis::Close::Closed);
+    let db = common::db(0);
+    let (_h, go) = call_in_progress(&db);
+    let weak = db.downgrade();
+    let closing = std::thread::spawn(move || db.close());
+    go.send(()).unwrap();
+    assert_eq!(closing.join().unwrap(), Ok(osis::Close::Closed));
+    assert!(weak.upgrade().is_none(), "closed when close() returns");
 }
 
 // notes/api.md Errors (`InUse`): a store in memory is one node's until that node is closed, as a
-// store in a directory is: with its last handle dropped and a callback still running, the node
+// store in a directory is: with its last handle dropped and a call still running, the node
 // lives on, and an open of its store meanwhile fails `InUse` (two nodes on one store would each
 // delete rows the other reads).
 #[test]
 fn a_store_in_memory_is_in_use_until_its_node_ends() {
-    use std::sync::Mutex;
     let c = clock();
     let store = MemStore::new();
     let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
-    let t = db.commit_with(|w| w.create_held()).unwrap();
-    let (entered, rx) = std::sync::mpsc::channel();
-    let (go, wait) = std::sync::mpsc::channel::<()>();
-    let wait = Mutex::new(wait);
-    let _sub = db.at(t, untyped("t:x.0")).on_change(move |_, _| {
-        let _ = entered.send(());
-        let _ = wait.lock().unwrap().recv();
-    }).unwrap();
-    recv(&rx);
+    let (_h, go) = call_in_progress(&db);
     drop(db);
     assert_eq!(osis::internals::open(cfg(1, store, &c)).map(drop).unwrap_err(), Error::InUse);
     go.send(()).unwrap();
@@ -695,29 +668,11 @@ fn splice_lists_and_text() {
     assert_eq!(db.at(t, example::BODY).get().unwrap().as_deref(), Some("goodbye world"));
 }
 
-// notes/api.md Text editing sessions. Positions are addressed one way: a session at a path as at the aspect
-#[test]
-fn edit_text_by_position() {
-    let db = db(0);
-    let k = ak("t:m.0");
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p!["a"]).set(&"one".to_string()).unwrap();
-    w.commit().unwrap();
-    let ed = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p!["a"]).edit_text().unwrap();
-    assert_eq!(ed.text(), "one");
-    ed.edit("one", "one!").unwrap();
-    ed.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p!["a"]).get::<String>().unwrap().as_deref(), Some("one!"));
-    assert!(matches!(db.at(t, osis::DynamicAspectKey::untyped(k)).path(osis::p![]).edit_text(), Err(Error::Invalid(_))), "the whole aspect is no string");
-}
-
 // notes/api.md Futures: what waits can go on any runtime's spawn
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
     fn all(db: Osis, login: osis::NodeLogin, link: osis::Link, a: osis::ActorId, t: osis::Tid, o: osis::RoleOpts) {
-        send(db.wait_synced(osis::SyncScope::All));
         send(db.redeem(&link, t));
         send(db.set_role(t, a, None, o));
         send(Osis::connect(&login, osis::AppConfig::default()));

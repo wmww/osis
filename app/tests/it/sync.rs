@@ -169,8 +169,8 @@ fn deleted_tag_is_gone() {
 fn remote_delete_of_the_open_thing() {
     let (a, b) = two();
     let n = a.create_note().unwrap();
-    let s = a.db.at(n, BODY).path(osis::p![]).edit_text().unwrap();
-    s.edit("", "hello").unwrap();
+    let s = osis_kit::text_session::TextSession::open(&a.db, n, a.db.aspect_key(BODY.name().as_str()).unwrap(), osis::p![], |_| ()).unwrap();
+    s.edit("", "hello");
     s.commit().unwrap();
     sync(&a, &b);
     b.delete(n).unwrap();
@@ -218,7 +218,7 @@ fn malformed_aspects_do_not_break_reads() {
     assert!(things.len() > 40);
     for t in things.iter() {
         let w = osis_kit::view::WindowState::default();
-        let cx = osis_kit::view::Cx::new(&a, &w, false);
+        let cx = osis_kit::testing::cx(&a, &w, false);
         cx.summary(*t).unwrap();
         osis_kit::view::source::main_color(&cx, *t).unwrap();
         osis_kit::views::page(&cx, *t).unwrap();
@@ -513,7 +513,7 @@ fn form_save_after_a_delete() {
 #[test]
 fn windows_do_not_interfere() {
     use osis_kit::schema::WEEK;
-    use osis_kit::view::{Act, Cx, WindowState};
+    use osis_kit::view::{Act, WindowState};
     let (a, b) = two();
     sync(&a, &b);
     let n = a.create_note().unwrap();
@@ -524,7 +524,7 @@ fn windows_do_not_interfere() {
     Act::new(&a, &wa).set_state(WEEK, "cal", &3).unwrap();
     Act::new(&b, &wb).set_state(WEEK, "cal", &-1).unwrap();
     sync(&a, &b);
-    let (ca, cb) = (Cx::new(&a, &wa, false), Cx::new(&b, &wb, false));
+    let (ca, cb) = (osis_kit::testing::cx(&a, &wa, false), osis_kit::testing::cx(&b, &wb, false));
     assert_eq!(ca.state(WEEK, "cal").unwrap(), Some(3));
     assert_eq!(cb.state(WEEK, "cal").unwrap(), Some(-1));
     assert_eq!((a.opened().unwrap(), b.opened().unwrap()), (Some(n), Some(m)));

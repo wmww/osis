@@ -1,19 +1,15 @@
-//! Reads and watches (notes/api.md Reads, Watching): synchronous reads of local state, large values materialized up to the bound, typed reads failing
-//! with the path; watches and callbacks over the dispatcher.
+//! Reads (notes/api.md Reads): synchronous reads of local state, large values materialized up to the bound, typed reads failing
+//! with the path. Each can be made inside a watch's reading (`Reads::read_answer`).
 
 use crate::error::{Error, Result};
-use crate::handle::{Osis, ReadOnly};
-use std::borrow::Borrow;
-use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, digest, lock};
+use crate::handle::{Reads, Seen, Statuses};
+use crate::watch::{digest, lock, value_digest};
 use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{ActorId, Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note, View};
 use std::sync::Mutex;
 use osis_schema::{AspectKey, ValueKey};
-use crate::track::thing_key;
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
-use std::collections::BTreeMap;
-use std::sync::Arc;
 
 /// A role of one actor on a thing: what `Osis::set_role` makes, and `core::GRANTS` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +195,8 @@ pub(crate) enum Found {
 /// A node as one writer step left it, at one time: what every read reads (notes/committed-views.md).
 pub(crate) struct Reader<'a> {
     pub(crate) v: View,
+    /// How what is watched syncs, as of the same step.
+    pub(crate) statuses: Statuses,
     found: &'a Mutex<Vec<Found>>,
     pub(crate) limit: usize,
     /// Reads as the acting actor (`Osis::act_as`): a thing it may not read answers exactly as a thing
@@ -214,11 +212,6 @@ fn shows_grants(v: &View, acting: Option<ActorId>, thing: Tid) -> bool {
     }
 }
 
-/// The grants on `thing` as its `roles.0` reads, none of a thing pending on a fork.
-pub(crate) fn grants_shown(v: &View, acting: Option<ActorId>, thing: Tid) -> Option<impl std::fmt::Debug + use<>> {
-    (!v.fork_pending(&thing) && shows_grants(v, acting, thing)).then(|| v.grants(&thing))
-}
-
 /// How a handle reads (its bound and acting actor), carried into callbacks that outlive it.
 #[derive(Clone, Copy)]
 pub(crate) struct ReadAs {
@@ -227,26 +220,23 @@ pub(crate) struct ReadAs {
 }
 
 impl ReadAs {
-    /// The node's own read that materializes nothing (a check, a digest of grants).
-    pub(crate) const NODE: ReadAs = ReadAs { limit: 0, acting: None };
-
     /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting actor may not read.
     pub(crate) fn shows(self, e: &View, t: &Tid) -> bool {
         !e.fork_pending(t) && self.acting.is_none_or(|a| e.readable_by(&a, t))
     }
 
-    /// A reader of view `v` of `inner`'s node.
-    pub(crate) fn at(self, inner: &crate::handle::Inner, v: View) -> Reader<'_> {
-        Reader { v, found: &inner.found, limit: self.limit, acting: self.acting }
+    /// A reader of `inner`'s node as `seen`.
+    pub(crate) fn at(self, inner: &crate::handle::Inner, seen: Seen) -> Reader<'_> {
+        Reader { v: seen.v, statuses: seen.statuses, found: &inner.found, limit: self.limit, acting: self.acting }
     }
 
     /// A reader of the writer's state between two writes of a hold of `inner`'s lock.
     pub(crate) fn on<'a>(self, inner: &'a crate::handle::Inner, e: &Engine) -> Result<Reader<'a>> {
-        Ok(self.at(inner, e.view()?))
+        Ok(self.at(inner, Seen { v: e.view()?, statuses: Statuses::default() }))
     }
 
     /// Reads with `f` what `db`'s node last published, waiting for no writer.
-    pub(crate) fn read<R>(self, db: &ReadOnly, f: impl FnOnce(&mut Reader<'_>) -> Result<R>) -> Result<R> {
+    pub(crate) fn read<R>(self, db: &Reads, f: impl FnOnce(&mut Reader<'_>) -> Result<R>) -> Result<R> {
         let r = f(&mut self.at(&db.inner, db.shown()?));
         db.tell_found();
         r
@@ -409,7 +399,7 @@ impl Reader<'_> {
         Ok(self.v.aspects_within(&tid, Some(self.limit))?)
     }
 
-    /// `ReadOnly::actors`.
+    /// `Reads::actors`.
     pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<ActorId>> {
         self.pending(thing)?;
         Ok(if self.shows_grants(thing) { self.v.actors_of(&thing) } else { Default::default() })
@@ -420,7 +410,7 @@ impl Reader<'_> {
         shows_grants(&self.v, self.acting, thing)
     }
 
-    /// `ReadOnly::role_on`: the acting actor's when there is one.
+    /// `Reads::role_on`: the acting actor's when there is one.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         self.pending(tid)?;
         let role = match self.acting {
@@ -430,18 +420,12 @@ impl Reader<'_> {
         Ok(self.v.usable_role(&tid, role))
     }
 
-    /// Whether the thing is here with content: none of one cleared or only granted.
-    pub(crate) fn knows(&mut self, tid: Tid) -> Result<bool> {
-        self.pending(tid)?;
-        Ok(!self.hidden(tid) && self.v.knows(&tid) && self.v.has_content(&tid)?)
-    }
-
     /// Whether the thing's creation is held: what a write or grant needs.
     pub(crate) fn has_record(&self, tid: Tid) -> bool {
         !self.hidden(tid) && self.v.knows(&tid)
     }
 
-    /// `ReadOnly::created`; `None` too where only a snapshot carrying its `created.0` is here.
+    /// `Reads::created`; `None` too where only a snapshot carrying its `created.0` is here.
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
         self.pending(tid)?;
         if self.hidden(tid) || self.v.destroyed(&tid) {
@@ -452,7 +436,7 @@ impl Reader<'_> {
 
 }
 
-impl ReadOnly {
+impl Reads {
     /// How this handle reads.
     pub(crate) fn read_as(&self) -> ReadAs {
         ReadAs { limit: self.inner.limit, acting: self.acting }
@@ -465,7 +449,7 @@ impl ReadOnly {
     }
 
     /// An aspect, for reads (`None` when absent or the thing is unknown), paths and callbacks.
-    pub fn at<K: AspectKey>(&self, tid: Tid, key: K) -> AspectRef<'_, K, ReadOnly> {
+    pub fn at<K: AspectKey>(&self, tid: Tid, key: K) -> AspectRef<'_, K> {
         AspectRef { db: self, tid, key }
     }
 
@@ -476,31 +460,22 @@ impl ReadOnly {
     }
 
     /// A read of thing `tid` (`what`): through method row `method` on a thin client, else
-    /// `read` here, listened to on a tracking handle.
+    /// `read` here.
     pub(crate) fn thing_read<R: crate::port::codec::Form + std::fmt::Debug + 'static>(&self, tid: Tid, what: &'static str, method: u64, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + Sync + 'static) -> Result<R> {
-        if self.remote(what)? {
+        if !self.has_store() {
             return self.forward(method, (tid,));
         }
-        self.read_answer(|| thing_key(what, tid), crate::track::digest, read)
-    }
-
-    /// Whether a read goes to this thin client's node. A tracked one (`tracking`) is not built:
-    /// `Unsupported`, named `what`.
-    pub(crate) fn remote(&self, what: &str) -> Result<bool> {
-        if !self.has_store() && self.tracking.is_some() {
-            return Err(Error::Unsupported(format!("a tracked {what} through a connection")));
-        }
-        Ok(!self.has_store())
+        self.read_answer(|| thing_key(what, tid), digest, read)
     }
 
     /// The value at `path` of `tid`'s `key` at the node at `at`: read there untyped, projected
     /// here through the key's schema (typing is the client's), as `Reader::get_path` reads it.
     pub(crate) fn remote_path<K: AspectKey>(&self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
         let ak = ak_of(key)?;
-        let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return self.remote_get(tid, &ak, path) };
+        let (Some(s), Some(ty)) = (key.schema(), key.ty()) else { return self.untyped(tid, &ak, path) };
         type_at(s, ty, path)?;
         let (from, field) = remote_path_parts(s, ty, path);
-        let Some(v) = self.remote_get(tid, &ak, &from)? else { return Ok(None) };
+        let Some(v) = self.untyped(tid, &ak, &from)? else { return Ok(None) };
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
@@ -521,91 +496,6 @@ impl ReadOnly {
         self.thing_read(tid, "created", crate::port::method::CREATED, move |r| r.created(tid))
     }
 
-    /// Reads with `read` and runs `also` under the same engine lock (the dispatcher queues the
-    /// events whose effect the read shows).
-    pub(crate) fn read_with<R>(&self, read: impl FnOnce(&mut Reader<'_>) -> Result<R>, also: impl FnOnce()) -> Result<R> {
-        let ra = self.read_as();
-        self.locked(|l| {
-            let v = ra.on(&self.inner, l.engine()).and_then(|mut r| read(&mut r));
-            also();
-            v
-        })
-    }
-}
-
-impl Osis {
-    /// An aspect, as `ReadOnly::at`, with its listeners.
-    pub fn at<K: AspectKey>(&self, tid: Tid, key: K) -> AspectRef<'_, K> {
-        AspectRef { db: self, tid, key }
-    }
-
-    /// Registers a callback built by `make` under the engine lock (so whatever `make` reads is
-    /// atomic with the registration: nothing committed after it is missed or seen twice);
-    /// `initial` queues one `Delivery::Initial` call through the dispatcher.
-    pub(crate) fn subscribe(&self, filter: Filter, initial: bool, make: impl FnOnce(&mut Reader<'_>) -> Callback) -> Result<Subscription> {
-        let ra = self.read_as();
-        self.locked(|l| {
-            let cb = make(&mut ra.on(&self.inner, l.engine())?);
-            Ok(self.subscribe_in(l, filter, initial, cb))
-        })
-    }
-
-    /// Calls `f` with every change of any aspect of `tid`, first
-    /// once per present aspect (`Origin::Initial`, through the dispatcher). Like every
-    /// callback, `f` gets a handle reading as this one, so it need not capture one (a captured clone in
-    /// a detached callback keeps the node open; capture `Osis::downgrade()` instead).
-    /// On a thin client it fails `Network` when the node cannot be reached now. A live watch hears
-    /// a lost connection as an `Err` value, and the aspects again once it is back.
-    pub fn on_thing_change(&self, tid: Tid, mut f: impl FnMut(&Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
-        if self.remote("on_thing_change")? {
-            return self.remote_thing_watch(tid, f);
-        }
-        let mut failed = None;
-        let sub = self.subscribe(Filter::Thing(tid), true, |r| {
-            let mut first: BTreeMap<Ak, Result<Option<Value>>> = BTreeMap::new();
-            match r.aspects(tid) {
-                Ok(aks) => {
-                    for ak in aks {
-                        let v = r.value(tid, &ak);
-                        first.insert(ak, v);
-                    }
-                }
-                Err(e) => failed = Some(e),
-            }
-            let mut last: BTreeMap<Ak, Option<crate::watch::Digest>> = first.iter().map(|(ak, v)| (ak.clone(), digest(v))).collect();
-            let mut first = Some(first);
-            Box::new(move |db, d| match d {
-                Delivery::Initial => {
-                    for (ak, v) in first.take().unwrap_or_default() {
-                        f(db, Change { tid, ak, value: v, origin: Origin::Initial });
-                    }
-                }
-                Delivery::Aspect { tid, ak, origin, value } => tell_changed(&mut last, db, Change { tid, ak, value, origin }, &mut f),
-                _ => {}
-            })
-        });
-        failed.map_or(sub, Err)
-    }
-
-    /// Calls `f` with what `read` reads now (through the dispatcher), then at each event `filter`
-    /// hears that leaves it reading otherwise; an error always. Fails as the first read does.
-    pub(crate) fn watch_whole<R: PartialEq + Clone + Send + 'static>(&self, filter: Filter, read: impl Fn(&mut Reader<'_>) -> Result<R> + Send + 'static, mut f: impl FnMut(&Osis, Result<R>) + Send + 'static) -> Result<Subscription> {
-        let mut failed = None;
-        let sub = self.subscribe(filter, true, |r| {
-            let mut last = read(r).map_err(|e| failed = Some(e)).ok();
-            let mut first = last.clone();
-            Box::new(move |db, d| match d {
-                Delivery::Initial => {
-                    if let Some(x) = first.take() {
-                        f(db, Ok(x));
-                    }
-                }
-                Delivery::Due => crate::watch::tell_new(&mut last, db.read_as().read(db, |r| read(r)), |x| f(db, x)),
-                _ => {}
-            })
-        });
-        failed.map_or(sub, Err)
-    }
 }
 
 /// Where a thin client's typed path read reads: the path, or for a struct field its struct
@@ -628,195 +518,84 @@ fn project(s: &Schema, ty: &Type, from: &Path, field: Option<u64>, tid: Tid, ak:
     }
 }
 
-/// A value read's address in a `ReadSet`.
+/// A read of thing `t` named `what`, in a reading.
+pub(crate) fn thing_key(what: &str, t: Tid) -> String {
+    format!("{what} {t}")
+}
+
+/// A value read's address in a reading.
 pub(crate) fn value_key(tid: Tid, ak: &Ak, path: &Path) -> String {
     format!("value {tid} {ak} {path:?}")
 }
 
-/// An aspect of a thing: a value aspect's reads, path reads and listeners, a signal's fires. Its
-/// listeners are on `Osis`'s only.
-pub struct AspectRef<'d, K, H = Osis> {
-    pub(crate) db: &'d H,
+/// An aspect of a thing: a value aspect's reads and path reads, a signal's fires.
+pub struct AspectRef<'d, K> {
+    pub(crate) db: &'d Reads,
     pub(crate) tid: Tid,
     pub(crate) key: K,
 }
 
-impl<'d, K, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
-    /// The handle this reads through.
-    pub(crate) fn ro(&self) -> &'d ReadOnly {
-        self.db.borrow()
-    }
-}
-
-impl<'d, K: ValueKey, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
+impl<'d, K: ValueKey> AspectRef<'d, K> {
     /// The value now; `None` when it is absent or does not read as the key's type.
     pub fn get(&self) -> Result<Option<K::T>> {
-        if self.ro().remote("get")? {
-            let ak = ak_of(&self.key)?;
-            let v = self.ro().remote_get(self.tid, &ak, &Path::root())?;
-            return Ok(v.and_then(|x| lenient(self.tid, &ak, self.key.decode(&x), |_| {})));
+        let (db, tid, ak) = (self.db, self.tid, ak_of(&self.key)?);
+        if db.has_store() && db.reading.is_none() {
+            return db.read_local(|r| r.get(tid, &self.key));
         }
-        if self.ro().tracking.is_none() {
-            return self.ro().read_local(|r| r.get(self.tid, &self.key));
-        }
-        let (tid, ak) = (self.tid, ak_of(&self.key)?);
-        let ak2 = ak.clone();
-        let v = self.ro().read_answer(|| value_key(tid, &ak, &Path::root()), crate::track::value_digest, move |r| r.value(tid, &ak2))?;
-        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| self.ro().note(d))))
+        let v = db.untyped(tid, &ak, &Path::root())?;
+        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| if db.has_store() { db.note(d) })))
     }
 
     /// A position inside the value.
-    pub fn path(&self, path: Path) -> PathRef<'_, 'd, K, H> {
+    pub fn path(&self, path: Path) -> PathRef<'_, 'd, K> {
         PathRef { a: self, path }
     }
 }
 
-impl<K: ValueKey + Clone + Send + 'static> AspectRef<'_, K> {
-    /// Calls `f` once with the value at registration (`Origin::Initial`, through the
-    /// dispatcher like every later call), then each time the value differs after a change,
-    /// whatever caused it; `f` gets a handle reading as this one. Calls coalesce: one call may show several
-    /// commits' effect and carries the newest one's origin; an unchanged value is not repeated,
-    /// an error always is. `path(p).on_change` hears one position inside the value.
-    ///
-    /// For async code, forward to a channel of any runtime and await that: the first value and
-    /// every later one arrive in order, with no gap between reading and subscribing.
-    pub fn on_change(&self, f: impl FnMut(&Osis, Change<K::T>) + Send + 'static) -> Result<Subscription> {
-        let (tid, ak, key) = (self.tid, ak_of(&self.key)?, self.key.clone());
-        let ak2 = ak.clone();
-        let read = ReadAt::new(move |r| r.value(tid, &ak2));
-        self.db.on_value(tid, ak, &Path::root(), read, Some, move |v| key.decode(v), f)
-    }
-}
-
-impl Osis {
-    /// `on_change` of the value `read` reads of `tid`'s `ak`, decoded by `decode`. On a thin client its
-    /// node reads what is at `at`, untyped, and `projected` makes of it what `read` would; a mismatch
-    /// is reported where the data is held.
-    #[allow(clippy::too_many_arguments)]
-    fn on_value<U>(&self, tid: Tid, ak: Ak, at: &Path, read: ReadAt, projected: impl Fn(Value) -> Option<Value> + Send + 'static, decode: impl Fn(&Value) -> std::result::Result<U, PathError> + Send + 'static, mut f: impl FnMut(&Osis, Change<U>) + Send + 'static) -> Result<Subscription> {
-        if self.remote("watch")? {
-            return self.remote_watch(tid, ak, at, move |db, ch| {
-                let value = ch.value.map(|v| v.and_then(&projected).and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |_| {})));
-                f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-            });
+impl Reads {
+    /// The value at `path` of an aspect as it is stored, whatever its type.
+    pub(crate) fn untyped(&self, tid: Tid, ak: &Ak, path: &Path) -> Result<Option<Value>> {
+        if !self.has_store() {
+            return self.forward(crate::port::method::GET, (tid, ak.clone(), path.clone()));
         }
-        self.watch_value(tid, ak, read, move |db, ch| {
-            let value = ch.value.map(|v| v.and_then(|x| lenient(ch.tid, &ch.ak, decode(&x), |d| db.note(d))));
-            f(db, Change { tid: ch.tid, ak: ch.ak, value, origin: ch.origin })
-        })
-    }
-
-    /// A value watch of `tid`'s `ak`, read by `read`. `f` hears the value once, then each time it reads otherwise.
-    fn watch_value(&self, tid: Tid, ak: Ak, read: ReadAt, mut f: impl FnMut(&Osis, Change<Value>) + Send + 'static) -> Result<Subscription> {
-        self.subscribe(Filter::Aspect(tid, ak.clone(), read.clone()), true, move |r| {
-            let first = read.0(r);
-            let mut last = digest(&first);
-            let mut first = Some(first);
-            Box::new(move |db, d| match d {
-                Delivery::Initial => f(db, Change { tid, ak: ak.clone(), value: first.take().unwrap_or(Ok(None)), origin: Origin::Initial }),
-                Delivery::Aspect { tid, origin, value, .. } if value.is_err() || digest(&value) != last => {
-                    last = digest(&value);
-                    f(db, Change { tid, ak: ak.clone(), value, origin });
-                }
-                _ => {}
-            })
-        })
+        let (key, at) = (crate::DynamicAspectKey::untyped(ak.clone()), path.clone());
+        self.read_answer(|| value_key(tid, ak, path), value_digest, move |r| if at.0.is_empty() { r.value(tid, &key.ak) } else { r.get_path(tid, &key, &at) })
     }
 }
 
 /// A position inside an aspect's value.
-pub struct PathRef<'a, 'd, K, H = Osis> {
-    a: &'a AspectRef<'d, K, H>,
+pub struct PathRef<'a, 'd, K> {
+    a: &'a AspectRef<'d, K>,
     path: Path,
 }
 
 impl<'d, K: ValueKey> PathRef<'_, 'd, K> {
-    pub(crate) fn parts(&self) -> (&'d Osis, Tid, &K, &Path) {
+    /// What this reads: handle, thing, key, path.
+    pub(crate) fn read_parts(&self) -> (&'d Reads, Tid, &K, &Path) {
         (self.a.db, self.a.tid, &self.a.key, &self.path)
     }
 }
 
-impl<'d, K: ValueKey, H: Borrow<ReadOnly>> PathRef<'_, 'd, K, H> {
-    /// What this reads: handle, thing, key, path.
-    pub(crate) fn read_parts(&self) -> (&'d ReadOnly, Tid, &K, &Path) {
-        (self.a.ro(), self.a.tid, &self.a.key, &self.path)
-    }
-}
-
-impl<'d, K: ValueKey + Clone + Send + 'static, H: Borrow<ReadOnly>> PathRef<'_, 'd, K, H> {
+impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
     /// The untyped value at the path (typed projection when the key has a schema).
     fn value(&self) -> Result<Option<Value>> {
-        let (db, tid, ak) = (self.a.ro(), self.a.tid, ak_of(&self.a.key)?);
-        if db.remote("get")? {
+        let (db, tid, ak) = (self.a.db, self.a.tid, ak_of(&self.a.key)?);
+        if !db.has_store() {
             return db.remote_path(tid, &self.a.key, &self.path);
         }
-        if db.tracking.is_none() {
+        if db.reading.is_none() {
             return db.read_local(|r| r.get_path(tid, &self.a.key, &self.path));
         }
-        let (path, k) = (self.path.clone(), std::sync::Mutex::new(self.a.key.clone()));
-        db.read_answer(|| value_key(tid, &ak, &self.path), crate::track::value_digest, move |r| r.get_path(tid, &*crate::watch::lock(&k), &path))
+        let (path, k) = (self.path.clone(), Mutex::new(self.a.key.clone()));
+        db.read_answer(|| value_key(tid, &ak, &self.path), value_digest, move |r| r.get_path(tid, &*lock(&k), &path))
     }
 
     /// The value at the path as `U`; one bad element of a large collection reads as absent
     /// alone (a `mismatch` notification).
     pub fn get<U: Codec>(&self) -> Result<Option<U>> {
         let Some(v) = self.value()? else { return Ok(None) };
-        let db = self.a.ro();
+        let db = self.a.db;
         let ak = ak_of(&self.a.key)?;
         Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.note(d)))
-    }
-}
-
-impl<K: ValueKey + Clone + Send + 'static> PathRef<'_, '_, K> {
-    /// `on_change` of the value at the path as `U`, as `get` reads it: called once with it, then
-    /// each time it reads otherwise after a change, whatever caused it (a write elsewhere in the
-    /// aspect calls nothing). A path the schema does not have fails `Type`.
-    pub fn on_change<U: Codec>(&self, f: impl FnMut(&Osis, Change<U>) + Send + 'static) -> Result<Subscription> {
-        let (db, tid, key) = (self.a.db, self.a.tid, self.a.key.clone());
-        let ak = ak_of(&key)?;
-        // at a node it is read untyped, projected here as `remote_path` projects it
-        let typed = key.schema().zip(key.ty()).map(|(s, ty)| (Arc::new(s.clone()), ty.clone()));
-        let (from, field) = match &typed {
-            Some((s, ty)) => {
-                type_at(s, ty, &self.path)?;
-                remote_path_parts(s, ty, &self.path)
-            }
-            None => (self.path.clone(), None),
-        };
-        let (at, ak2) = (from.clone(), ak.clone());
-        let projected = move |v: Value| match &typed {
-            Some((s, ty)) => project(s, ty, &from, field, tid, &ak2, &v),
-            None => Some(v),
-        };
-        let (path, k) = (self.path.clone(), std::sync::Mutex::new(key));
-        let read = ReadAt::new(move |r| r.get_path(tid, &*crate::watch::lock(&k), &path));
-        db.on_value(tid, ak, &at, read, projected, |v| U::from_value(v), f)
-    }
-}
-
-impl crate::handle::ReadOnly {
-    /// `subscribe` under the lock a caller holds (with what it read for it).
-    pub(crate) fn subscribe_in(&self, l: &mut crate::handle::Locked, filter: Filter, initial: bool, cb: Callback) -> Subscription {
-        let d = &self.inner.dispatch;
-        match &filter {
-            Filter::Commits(_) => l.engine().listen_commits(d.commit_listened()),
-            Filter::Backlinks(..) => l.engine().watch_references(),
-            _ => {}
-        }
-        let sub = d.register(l.seq + 1, filter, self.acting, cb);
-        if initial && let Some(id) = sub.id() {
-            l.seq += 1;
-            d.send(l.seq, Msg::Initial(id));
-        }
-        sub
-    }
-}
-
-/// `on_thing_change`'s `f` hears `c` when it differs from the last value it heard there, absent
-/// where it heard none (an error always).
-pub(crate) fn tell_changed(last: &mut BTreeMap<Ak, Option<crate::watch::Digest>>, db: &Osis, c: Change<Value>, f: &mut impl FnMut(&Osis, Change<Value>)) {
-    if c.value.is_err() || last.get(&c.ak).copied().unwrap_or(digest(&Ok(None))) != digest(&c.value) {
-        last.insert(c.ak.clone(), digest(&c.value));
-        f(db, c);
     }
 }

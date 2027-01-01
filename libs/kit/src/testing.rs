@@ -71,6 +71,12 @@ impl Surface for Screen {
     }
 }
 
+/// The root context of `w` once it heard of everything written (`Cx::new`).
+pub fn cx(d: &Data, w: &WindowState, dark: bool) -> Cx {
+    let _ = d.db.settle();
+    Cx::new(d, w, dark)
+}
+
 /// Every view of `d`'s registry that `pick` takes, shown from its `sample`, with a search typed
 /// and without. Returns each failure; nothing means every view passed. Their growth:
 /// `check_view_scale`.
@@ -131,8 +137,7 @@ fn scale_run(d: &Data, v: &ViewType, grow: fn(&Data, Tid, usize), n: usize) -> (
     w.graph.take_costs();
     w.graph.record();
     grow(d, t, 1);
-    d.db.settle();
-    Cx::new(d, &w, false);
+    cx(d, &w, false);
     tree.update(&w, &mut screen).unwrap();
     let ran: BTreeSet<String> = w.graph.recorded().into_iter().collect();
     let c = w.graph.take_costs();
@@ -181,9 +186,9 @@ fn tids_in(address: &str) -> Vec<Tid> {
 /// `spec` shown at `path` in `w` and brought up to date: what ran in setting it up is not a change.
 fn shown(d: &Data, w: &WindowState, path: &str, spec: &ViewSpec) -> osis::Result<(Tree, Screen)> {
     let (mut tree, mut screen) = (Tree::default(), Screen::default());
-    Cx::new(d, w, false);
+    cx(d, w, false);
     tree.show(w, &mut screen, path, spec)?;
-    Cx::new(d, w, false);
+    cx(d, w, false);
     tree.update(w, &mut screen)?;
     Ok((tree, screen))
 }
@@ -194,7 +199,7 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
     let spec = ViewSpec::new(v.id, t);
     let name = format!("{}{}", v.id, if query.is_empty() { "" } else { "?" });
     let update = |tree: &mut Tree, screen: &mut Screen| {
-        Cx::new(d, &w, false);
+        cx(d, &w, false);
         tree.update(&w, screen)
     };
     let (mut tree, mut screen) = match shown(d, &w, "sample", &spec) {
@@ -215,7 +220,6 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
         w.graph.take_costs();
         w.graph.record();
         write();
-        d.db.settle();
         let r = update(tree, screen);
         if let Err(e) = r {
             return (vec![format!("update failed: {e}")], w.graph.take_costs());
@@ -265,7 +269,7 @@ fn check_view(d: &Data, v: &ViewType, t: Tid, (other, spare): (Tid, Tid), query:
     };
     let addresses: BTreeSet<String> = snap.iter().flat_map(|n| n.reads.iter().map(|(a, _)| a.clone())).collect();
     // a write moves what reads the thing whole (`changed`, its commits) and the aspect's address
-    let whole = |x: &str, tid: Tid| (x.starts_with("changed ") || x.starts_with("Writes")) && x.contains(&tid.to_string());
+    let whole = |x: &str, tid: Tid| (x.starts_with("changed ") || x.starts_with("target ") || x.starts_with("Writes")) && x.contains(&tid.to_string());
     let mut tids: BTreeSet<Tid> = addresses.iter().flat_map(|a| tids_in(a)).collect();
     tids.insert(t);
     let mut moved = false;

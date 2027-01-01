@@ -318,17 +318,17 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
 #### Client port
 Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md §5 One key, §6 Local and client sessions).
 - **Auth**: `session_id` is 16 bytes; `secret` is exactly 32 bytes. It is answered Reply `[0, []]` or Error (spec/sync-transport.md §6 Auth).
-- **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
+- **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free).
 - **`max_reply`**:
   - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.
-  - A delivery whose Notify would exceed its Sub's is sent as `[2, source]`, and a Notify still exceeding it as `[1]`.
+  - A delivery whose Notify would exceed its Sub's, or for which the connection has no room, is sent as `[1]`.
 - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
-- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the actor its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a read result, path, write op, origin and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, [behind*], ts, received]`: behind the author, who wrote as it a step in at a time (spec/actors.md §6), as far as the session may see.
+- **Methods**: one line per row, `[arg*] -> value`; a method not listed is `[1, 11, text]`. Every row answers as the actor its session runs as (spec/sync-transport.md §6 A client's roles). The forms of a path, write op and commit: notes/client-port.md §2 until stable. `Opt(x)` is `[]` or `[x]`; a stamp is `[commit id, author, [behind*], ts, received]`: behind the author, who wrote as it a step in at a time (spec/actors.md §6), as far as the session may see.
 
   | method | row | args -> value |
   |---|---|---|
   | 0 | whoami | `[] -> [author, actor, root, Opt(settings)]`: the actor the session acts as, the node's actor, its node root, and the thing holding its node's settings (spec/sync-set.md §1) |
-  | 1 | get | `[tid, ak, path] -> read result` |
+  | 1 | get | `[tid, ak, path] -> Opt(value)`, untyped |
   | 2 | aspects | `[tid] -> [ak*]` |
   | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's actor may read |
   | 7 | role on | `[tid] -> Opt(role)`, the session's actor's |
@@ -343,8 +343,10 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 17 | listed commit | `[address, commit id] -> Opt(commit)` |
   | 18 | make link | `[tid, role, kept_on, Opt(until), single_use] -> link text`, the link kept on the thing `kept_on` (spec/links.md §1); main only |
   | 19 | settle | `[] -> []`, after every Notify for changes before it |
-  | 21 | status | `[] -> [connected, [[tid, state, not_taking, [actor*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's actor only the things it may read, `connected` the connections with one of them open |
-    | 23 | locator | `[tid] -> link text`; main only |
+  | 21 | status | `[tid] -> [connected, state, full, [actor*]]`, of a thing, or with the node root of everything; state 0 synced, 1 syncing, 2 not connected, 3 stranded, the list who stranded a stranded node (spec/sync-status.md §3); for a client's actor only what it may read counts |
+  | 23 | locator | `[tid] -> link text`; main only |
+  | 24 | watch read | `[sub, key, method, [arg*]] -> [outcome, [[key, outcome]*]]`: the watch `sub` (filter 0) reads this row too from now on, named `key` by the client; its outcome, and each other of the watch's that differs from the one last told, all of one moment |
+  | 25 | watch forget | `[sub, [key*]] -> []`: the watch reads these no more |
   | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's actor those it reads |
   | 28 | drop retained copy | `[tid] -> []`; main only |
   | 31 | set role | `[target, actor, Opt(grant), opts] -> []`, grant `[role, may_grant, history]`, opts `[Opt(keep_copy), leave_adminless]`; a client's session only to take its own actor's role (another's: code 20; to give one: code 11) |
@@ -358,22 +360,18 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 44 | clients | `[] -> [[actor, Opt(until)]*]`; main only |
   | 45 | remove client | `[actor] -> bool`; main only |
   | 46 | rotate client secret | `[actor] -> secret`; main only |
-  | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
   | 29 | redeem | `[link text, held_from] -> tid`; waits; main only |
-  | 33 | wait known | `[actor] -> []`, once the actor can be granted a role (spec/permissions.md §2.4); waits; main only |
+  | 33 | knows | `[actor] -> bool`, whether the actor can be granted a role (spec/permissions.md §2.4); main only |
 
   A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).
 
   | filter | Reply | Notify `[0, value]` |
   |---|---|---|
-  | `[0, tid, ak, path]` | read result | `[read result, origin]`; `[2, max_reply]` above it |
-  | `[1, tid]` | `[[ak, read result]*]`, the aspects present | `[ak, read result, origin]`; `[2, [ak, max_reply]]` above it |
-  | `[3]` | as row 21 | as row 21 |
+  | `[0]` a watch | `[]` | `[[key, outcome]*]`: what of the rows it reads (row 24) differs from what was last told, all of one moment |
   | `[5, method, [arg*]]` | `[]` | `[0, value]` or `[1, code, detail*]`: the row's outcome, once, whatever the room; an Unsub or the connection's end cancels it; main only |
-  | `[6, address]` | `[]` | `[0, commit id, Opt(commit)]` a commit reading otherwise at the address (as row 17 reads it then), `[1]` read the address again, `[2, code, detail*]` ended |
-  | `[7, tid, query]` | as row 5 | as row 5 |
+  | `[6, tid, ak]` the fires of a signal | `[]` | the outcome of a commit, each that reads otherwise (as row 17 reads it then) |
 
-  Filters 0, 1, 3 and 7 are value filters (spec/sync-transport.md §6 Notifies). A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
+  A watch reads rows that are reads alone: 1, 2, 5, 7, 8, 14-17, 21, 22, 33, 37 and 41. A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
 - **Outcome error codes**:
 
   | code | meaning | detail |
@@ -383,7 +381,6 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
   | 4 | type | `[path, text]` |
   | 5 | too large | `[limit]` |
   | 6 | not undoable | `[commit, reason]` |
-  | 7 | stranded | `[[tid*]]` |
   | 8 | invalid | `[text]` |
   | 9 | storage | `[text]` |
   | 10 | network | `[text]` |

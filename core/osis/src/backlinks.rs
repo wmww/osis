@@ -1,14 +1,10 @@
 //! Backlinks (notes/api.md Backlinks): the things whose current values reference a thing, read
 //! from the engine's reference index (notes/engine-refs.md) a page at a time, as the acting actor
-//! may read them, and live through the dispatcher as any value listener is. The port's rows:
-//! notes/client-port.md.
+//! may read them.
 
 use crate::error::Result;
-use crate::handle::{Osis, ReadOnly};
-use crate::read::Reader;
-use crate::track::thing_key;
-use crate::port::codec::Form;
-use crate::watch::{Filter, Subscription};
+use crate::handle::Reads;
+use crate::read::{Reader, thing_key};
 use osis_base::{Ak, RefKind, Tid};
 
 /// Backlinks a page holds when the query names no limit, and at most. Resource bound: 0 returns
@@ -29,8 +25,7 @@ pub struct Backlink {
 /// Which backlinks a page holds: in `Backlink` order (by aspect, then thing, then kind).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BacklinkQuery {
-    /// Only those on this aspect (`None`: on every aspect). A page and its listener then read
-    /// and wake for this aspect's references alone.
+    /// Only those on this aspect (`None`: on every aspect). A page then reads, and is told, this aspect's alone.
     pub aspect: Option<Ak>,
     /// Start past this one (`None`: at the first).
     pub after: Option<Backlink>,
@@ -78,29 +73,15 @@ impl Reader<'_> {
     }
 }
 
-impl ReadOnly {
+impl Reads {
     /// The things whose current values reference `tid` (a strong or a weak, at any
     /// depth), each with the aspect and the kind, a page at a time. Only what this node holds and the handle may read counts, never
     /// history. `tid` itself need not be known here.
     pub fn backlinks(&self, tid: Tid, q: &BacklinkQuery) -> Result<BacklinkPage> {
-        if self.remote("backlinks")? {
+        if !self.has_store() {
             return self.forward(crate::port::method::BACKLINKS, (tid, q.clone()));
         }
         let q2 = q.clone();
-        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), crate::track::digest, move |r| r.backlinks(tid, &q2))
-    }
-}
-
-impl Osis {
-    /// Calls `f` with `backlinks(tid, q)` now (through the dispatcher), then each time it reads
-    /// otherwise after a change, whatever caused it; an error always. On a thin client it
-    /// fails `Network` when the node cannot be reached now; a live watch hears a lost connection as
-    /// an `Err`, and the page again once it is back.
-    pub fn on_backlinks_change(&self, tid: Tid, q: &BacklinkQuery, f: impl FnMut(&Osis, Result<BacklinkPage>) + Send + 'static) -> Result<Subscription> {
-        if self.remote("on_backlinks_change")? {
-            return self.remote_watch_whole((crate::port::filter::BACKLINKS, tid, q.clone()).to_wire(), f);
-        }
-        let q = q.clone();
-        self.watch_whole(Filter::Backlinks(tid, q.aspect.clone()), move |r| r.backlinks(tid, &q), f)
+        self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), crate::watch::digest, move |r| r.backlinks(tid, &q2))
     }
 }

@@ -22,9 +22,9 @@
 use osis_base as base;
 use osis_crypto as crypto;
 use osis::core::{BODY, CAPS, DIAL, HOLDS, NAME, RETENTION, RetentionSetting, SETTINGS};
-use osis::{ActorId, Aspect, Error, Grant, Link, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, RoleOpts, Store, Tid, Value, Weak};
+use osis::{ActorId, Aspect, Error, Grant, Link, LinkInfo, LinkOpts, Osis, Reads, Result, Role, RoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
+use std::task::{Poll, Waker};
 
 /// Typed keys of schema/realm.osis.
 #[allow(dead_code, clippy::all)]
@@ -52,7 +52,7 @@ pub struct Realm {
 
 impl Realm {
     /// The realm `thing` is; `None` where it is none, or not all of it is here yet.
-    pub fn of(db: &ReadOnly, thing: Tid) -> Result<Option<Realm>> {
+    pub fn of(db: &Reads, thing: Tid) -> Result<Option<Realm>> {
         let Some(Weak(home)) = db.at(thing, HOME).get()? else { return Ok(None) };
         // its admins may each have made it an actor, apart: the one its home is minted with is the realm's
         let on = db.at(home, osis::core::GRANTS).get()?.unwrap_or_default();
@@ -97,7 +97,7 @@ impl Realm {
 
     /// The realm's profile: what its contacts read about it, so its admins write what they may
     /// know of the realm there (`name.0`, `contact:*`). `None` where it has none.
-    pub fn profile(&self, db: &ReadOnly) -> Result<Option<Tid>> {
+    pub fn profile(&self, db: &Reads) -> Result<Option<Tid>> {
         Ok(db.at(self.home, PROFILE).get()?.map(|w| w.0))
     }
 
@@ -124,27 +124,20 @@ impl Realm {
         let p = db.redeem(link, self.home).await?;
         // the profile's content comes with its sync, once joined. Being synced alone says nothing: another node of
         // this account reads the profile too by then, and may be the one source connected, holding nothing of it
-        let mut synced = std::pin::pin!(db.wait_synced(osis::SyncScope::Thing(p)));
-        let who = until(
-            |wake| db.on_thing_change(p, move |_, _| wake()),
-            |cx| {
-                if let Some(of) = db.at(p, OF).get()? {
-                    return Ok(Some(of));
-                }
-                if db.aspects(p)?.iter().any(|a| !a.core() || [NAME.name(), BODY.name(), HOLDS.name()].contains(a))
-                    && let Poll::Ready(r) = synced.as_mut().poll(cx)
-                {
-                    r?;
-                    return Err(Error::Invalid("contact link: its profile names no realm".into()));
-                }
-                Ok(None)
-            },
-        )
+        let who = until(db, move |r| {
+            if let Some(of) = r.at(p, OF).get()? {
+                return Ok(Some(of));
+            }
+            if r.aspects(p)?.iter().any(|a| !a.core() || [NAME.name(), BODY.name(), HOLDS.name()].contains(a)) && r.status(p)?.state == osis::SyncState::Synced {
+                return Err(Error::Invalid("contact link: its profile names no realm".into()));
+            }
+            Ok(None)
+        })
         .await?;
         if db.at(p, osis::core::GRANTS).get()?.unwrap_or_default().get(&who).is_none_or(|g| g.role != Role::Admin) {
             return Err(Error::Invalid("contact link: its profile names one that is no admin of it".into()));
         }
-        db.wait_known(who).await?;
+        until(db, move |r| Ok(r.knows(who)?.then_some(()))).await?;
         let mut w = db.write();
         w.at(self.home, CONTACTS).path(osis::p![who]).set(&Weak(p))?;
         w.commit()?;
@@ -152,7 +145,7 @@ impl Realm {
     }
 
     /// The profile of `actor`, a contact of this realm, if it is one.
-    pub fn profile_of(&self, db: &ReadOnly, actor: ActorId) -> Result<Option<Tid>> {
+    pub fn profile_of(&self, db: &Reads, actor: ActorId) -> Result<Option<Tid>> {
         Ok(db.at(self.home, CONTACTS).get()?.and_then(|m| m.get(&actor).map(|w| w.0)))
     }
 
@@ -262,7 +255,7 @@ impl Account {
     /// The account `db`'s node acts for, if any: the thing it keeps its settings on, which the
     /// node has write or admin on (as `nodes` counts it). None once it learns its
     /// revoke (`revoke_node`) or a lowering below write; `make` then makes it another.
-    pub fn of(db: &ReadOnly) -> Result<Option<Account>> {
+    pub fn of(db: &Reads) -> Result<Option<Account>> {
         let Some(thing) = db.settings_thing()? else { return Ok(None) };
         Ok(Realm::of(db, thing)?.map(|realm| Account { realm }))
     }
@@ -289,7 +282,7 @@ impl Account {
     }
 
     /// The account's nodes: the nodes' actors granted write or admin on it.
-    pub fn nodes(&self, db: &ReadOnly) -> Result<Vec<AccountNode>> {
+    pub fn nodes(&self, db: &Reads) -> Result<Vec<AccountNode>> {
         Ok(db.at(self.thing(), osis::core::GRANTS).get()?.unwrap_or_default().into_iter().filter(|(_, g)| g.role >= Role::Write).map(|(node, g)| AccountNode { node, role: g.role }).collect())
     }
 
@@ -467,18 +460,20 @@ impl std::fmt::Debug for Offering {
     }
 }
 
-/// Waits until `check` answers, asking it now and at each wake of the listener `listen` starts.
-async fn until<T>(listen: impl FnOnce(Box<dyn Fn() + Send>) -> Result<osis::Subscription>, mut check: impl FnMut(&mut Context<'_>) -> Result<Option<T>>) -> Result<T> {
-    let waker = Arc::new(Mutex::new(None::<Waker>));
-    let w = waker.clone();
-    let _sub = listen(Box::new(move || {
+/// Waits until `check` of what `db` reads answers.
+async fn until<T>(db: &Osis, check: impl Fn(&Reads) -> Result<Option<T>> + Send + Sync + 'static) -> Result<T> {
+    let (check, waker) = (Arc::new(check), Arc::new(Mutex::new(None::<Waker>)));
+    let (c, w) = (check.clone(), waker.clone());
+    let _watch = db.watch(move |on| {
+        // read for what it listens to; whoever waits reads it again
+        let _ = on.read(|r| c(r).is_ok());
         if let Some(w) = w.lock().unwrap_or_else(|e| e.into_inner()).take() {
             w.wake();
         }
-    }))?;
+    });
     std::future::poll_fn(|cx| {
         *waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
-        check(cx).transpose().map_or(Poll::Pending, Poll::Ready)
+        check(db).transpose().map_or(Poll::Pending, Poll::Ready)
     })
     .await
 }
@@ -512,8 +507,7 @@ impl Offering {
         // the grant waits for the node's join of the link: only who has the offer writes
         // one, and the request, which only another who has it could forge, names the node
         let k = self.spot;
-        until(|wake| db.at(k, osis::core::GRANTS).on_change(move |_, _| wake()), |_| Ok(db.at(k, osis::core::GRANTS).get()?.unwrap_or_default().contains_key(&node).then_some(()))).await?;
-        db.wait_known(node).await?;
+        until(db, move |r| Ok((r.at(k, osis::core::GRANTS).get()?.unwrap_or_default().contains_key(&node) && r.knows(node)?).then_some(()))).await?;
         db.set_role(a, node, Some(Grant { role: Role::Admin, may_grant: false, history: true }), Default::default())?;
         Ok(node)
     }
@@ -573,9 +567,11 @@ impl Joining {
         w.commit()?;
         // the account's home names itself on it, and is read as its actor, whose keys come with the grant
         let (db, a) = (&self.db, self.account);
-        let home = until(|wake| db.on_thing_change(a, move |_, _| wake()), |_| Ok(db.at(a, HOME).get()?.map(|w| w.0))).await?;
-        let realm = until(|wake| db.at(home, osis::core::GRANTS).on_change(move |_, _| wake()), |_| Realm::of(db, a)).await?;
-        until(|wake| db.on_thing_change(home, move |_, _| wake()), |_| realm.profile(db)).await?;
+        let realm = until(db, move |r| {
+            let Some(realm) = r.at(a, HOME).get()?.map(|_| Realm::of(r, a)).transpose()?.flatten() else { return Ok(None) };
+            Ok(realm.profile(r)?.map(|_| realm))
+        })
+        .await?;
         realm.publish_dial(db)?;
         Ok((self.db, Account { realm }))
     }

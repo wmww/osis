@@ -2948,6 +2948,7 @@ dependencies = [
  "masonry_winit",
  "osis",
  "osis-account",
+ "osis-crdt",
  "osis-schema",
  "regex-syntax",
  "tokio",

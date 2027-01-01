@@ -6,7 +6,7 @@ use osis_kit::view::{Act, Action, Block, Chip, Composer, ComposerField, Cx, Do, 
 use osis_kit::store::Reader;
 use crate::schema::{DRAFT, REPLY_TO};
 use osis::core::NAME;
-use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Osis, ReadOnly, Result, Tid, Time};
+use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Osis, Reads, Result, Tid, Time};
 use osis_chat::schema::{MSG, SETTINGS};
 
 pub struct LogFacet;
@@ -53,7 +53,7 @@ pub fn sample(d: &osis_kit::store::Data) -> Tid {
 }
 
 /// The log's name: its settings' name, `"Chat"` when unnamed.
-pub fn name(db: &osis::ReadOnly, c: Tid) -> Result<String> {
+pub fn name(db: &osis::Reads, c: Tid) -> Result<String> {
     let n = db.at(c, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
     Ok(if n.trim().is_empty() { "Chat".into() } else { n })
 }
@@ -103,7 +103,7 @@ fn who(k: &Commit, b: &Body<osis_chat::schema::Message>) -> String {
 
 /// Message `id` as a reply names it, its sender and first line: `None` when it is not listed here.
 /// One commit read, however far back it is.
-fn quote(db: &ReadOnly, c: Tid, id: CommitId) -> Result<Option<String>> {
+fn quote(db: &Reads, c: Tid, id: CommitId) -> Result<Option<String>> {
     let Some(k) = db.at(c, MSG).commit(id)? else { return Ok(None) };
     Ok(k.at(c, MSG).map(|p| format!("{}: {}", who(&k, &p.body), text_of(&p.body).lines().next().unwrap_or(""))))
 }
@@ -115,7 +115,7 @@ fn quote_memo(r: &Reader, c: Tid, id: CommitId) -> Result<std::rc::Rc<Option<Str
 
 /// Up to `n` messages from `from`, newest first, `me` the reader's own actor; `quote` names an answered message. One page
 /// read: its cost is the page's, however long the chat.
-fn lines(db: &ReadOnly, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
+fn lines(db: &Reads, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, mut quote: impl FnMut(CommitId) -> Result<Option<String>>) -> Result<Vec<Line>> {
     let page = db.at(c, MSG).fired(&CommitQuery { from, limit: Some(n), kinds: vec![CommitKind::Content], ..Default::default() })?;
     let mut out = Vec::with_capacity(page.commits.len());
     for k in &page.commits {
@@ -135,7 +135,7 @@ fn lines(db: &ReadOnly, me: osis::ActorId, c: Tid, from: CommitFrom, n: usize, m
 }
 
 /// The newest `n` messages, oldest first, read outside a view.
-pub fn recent(db: &osis::ReadOnly, c: Tid, n: usize) -> Result<Vec<Line>> {
+pub fn recent(db: &osis::Reads, c: Tid, n: usize) -> Result<Vec<Line>> {
     let me = osis_account::Account::of(db)?.map_or(db.author(), |a| a.actor());
     let mut out = lines(db, me, c, CommitFrom::Newest, n, |r| quote(db, c, r))?;
     out.reverse();

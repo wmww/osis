@@ -74,7 +74,7 @@ A node announces nothing that is stable across networks, or that means anything 
   - A write it may not make is code 3; a `link` value in a write is code 8.
   - A revert needs its roles on every write it makes and everything the reverted commit touched, and names nothing it may not read (code 3).
   - Methods reaching beyond the things it may read are for main sessions only: code 11.
-- **Notifies**: a Notify of a value filter (spec/wire.md §11.2: filters 0-3 and 7) goes only when its value reads otherwise than the last one sent; an error read always goes. Each is read as the session's thing when it is sent.
+- **Notifies**: a watch's Notify (spec/wire.md §11.2: filter 0) goes only where something it reads reads otherwise than last told. All of it is read at one moment, as the session's actor. What a watch is told, by Notifies and by the replies to its reads, is sent in the order it was read.
 - **Write nonces**: a write carries a nonce below 2^62, from 1 per (identity, session id). A client whose connection ended dials again with its session id, sends Auth, and resends each unanswered write with bit 62 set. The node answers a nonce it remembers with its first result.
   - A node holding no outcomes for the session, as after a restart, answers a marked write it does not remember with code 12 and does not run it, until the session's next unmarked one.
 - **Client connection**: a client that dials to use the client port sends no Seek, so it is shown no actor, keeps no record and is served no units.

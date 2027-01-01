@@ -4,7 +4,7 @@
 //! futures).
 
 use crate::error::{Error, Result};
-use crate::handle::{Osis, ReadOnly};
+use crate::handle::{Osis, Reads};
 use crate::read::Grant;
 use osis_base::{ActorId, Role, Tid, Time};
 use osis_engine::flows;
@@ -203,12 +203,37 @@ fn known_actor(e: &osis_engine::Engine, actor: ActorId) -> Result<()> {
     if e.grantable(&actor) { Ok(()) } else { Err(Error::UnknownActor { actor }) }
 }
 
-impl ReadOnly {
+impl Reads {
     /// The actors of `thing`: as whom those with a role on it act. Mostly none or one (`Osis::make_actor`), more where
     /// admins each made one apart, and any of them will do. Whoever has write on `thing` writes as them, on what they are
     /// granted. Empty where this handle may not read `thing`.
     pub fn actors(&self, thing: Tid) -> Result<BTreeSet<ActorId>> {
         self.thing_read(thing, "actors", crate::port::method::ACTORS, move |r| r.actors(thing))
+    }
+
+    /// The links that still work kept on a thing this node reads (`make_link`), whichever
+    /// node made them. Filter by
+    /// `LinkInfo::target`. `Unsupported` on a client with an actor of its own, which is also why a node
+    /// connected with a client secret adds none.
+    pub fn links(&self) -> Result<Vec<LinkInfo>> {
+        if !self.has_store() {
+            return self.forward(crate::port::method::LINKS, ());
+        }
+        self.read_answer(|| "links".into(), crate::watch::digest, |r| {
+            let all = r.v.links()?;
+            Ok(all.into_iter().filter(|(_, k)| !k.until.is_some_and(|t| r.v.reached(t))).filter_map(|(actor, k)| {
+                Some(LinkInfo { actor, target: k.target.0, role: r.v.grants(&k.target.0).get(&actor)?.role, until: k.until, single_use: k.single_use })
+            }).collect())
+        })
+    }
+
+    /// Whether `actor` is known here, so that `Osis::set_role` can give it a role (which says what makes it known). Watch
+    /// this to wait for one. `Unsupported` on a client with an actor of its own.
+    pub fn knows(&self, actor: ActorId) -> Result<bool> {
+        if !self.has_store() {
+            return self.forward(crate::port::method::KNOWS, (actor,));
+        }
+        self.read_answer(|| format!("knows {actor}"), crate::watch::digest, move |r| Ok(r.v.grantable(&actor)))
     }
 }
 
@@ -222,13 +247,13 @@ impl Osis {
     /// Needs admin on `thing`, or, to add an actor, `may_grant` with a role of at
     /// least the one given, and write behind the actor that has it; else `Permission`. Whoever is admin behind `actor` may
     /// revoke its role too: so one leaves a thing. To be given a role an actor has to be known here, else
-    /// `UnknownActor`: one with a role on something this node reads, as one is that joined by a link (`wait_known`).
+    /// `UnknownActor`: one with a role on something this node reads, as one is that joined by a link (`knows`).
     ///
     /// Lowering or revoking a role writes at once and waits for nothing. Of the actor's work by it,
     /// what this node or any other writer had received by then stays. What had reached none of them
     /// (written offline, or received by readers and blind stores alone) is undone, and a new grant
-    /// brings none of it back. To keep more, call `wait_synced(SyncScope::Thing(thing))` first,
-    /// under your runtime's timeout, and revoke anyway when it times out or fails. One that revokes its own role leaves the
+    /// brings none of it back. To keep more, wait first until the thing is synced (`status`), for
+    /// as long as you care to, and revoke anyway. One that revokes its own role leaves the
     /// keys as they are until the thing's next writer writes.
     ///
     /// It changes `actor`'s own grant and no other: who acts as another actor with a role on `thing` too keeps that one.
@@ -385,23 +410,6 @@ impl Osis {
         Ok(self.engine(|e| e.make_actor(&thing))?.0)
     }
 
-    /// Waits until `actor` is known here, so that `set_role` can give it a role (which says what makes it
-    /// known). It may never be: wrap this in a timeout. `Network` with no network (`Runtime::None`).
-    pub async fn wait_known(&self, actor: ActorId) -> Result<()> {
-        if !self.has_store() {
-            return self.remote_wait(crate::port::method::WAIT_KNOWN, (actor,))?.await;
-        }
-        self.knowing(actor).await
-    }
-
-    /// `wait_known` here, as a future holding nothing of the node.
-    pub(crate) fn knowing(&self, actor: ActorId) -> impl std::future::Future<Output = Result<()>> + Send + 'static {
-        self.waiting(move |db| match db.engine(|e| known_actor(e, actor)) {
-            Err(Error::UnknownActor { .. }) => None,
-            r => Some(r),
-        })
-    }
-
     /// Redeems a link for `held_from`: reaches what it names and joins it, returning the thing.
     /// `held_from` is a thing this node writes (`node_root()` among them): it holds what the link names by a strong from its
     /// `holds.0`, and whichever actor this node writes `held_from` as is given the role. Returns once the join is written here; it waits for the
@@ -445,25 +453,6 @@ impl Osis {
             }
             redeem_started(db, &link, held_from, &mut started).or_else(|| redeem_over(db, &link))
         }))
-    }
-
-    /// The links that still work kept on a thing this node reads (`make_link`), whichever
-    /// node made them. Filter by
-    /// `LinkInfo::target`. `Unsupported` on a client with an actor of its own, which is also why a node
-    /// connected with a client secret adds none.
-    pub fn links(&self) -> Result<Vec<LinkInfo>> {
-        if !self.has_store() {
-            return self.forward(crate::port::method::LINKS, ());
-        }
-        self.engine(|e| {
-            let held = e.held_links()?.to_vec();
-            Ok(held.into_iter().filter_map(|h| {
-                if h.until.is_some_and(|t| e.reached(t)) {
-                    return None;
-                }
-                Some(LinkInfo { actor: h.l, target: h.target, role: e.grants(&h.target).get(&h.l)?.role, until: h.until, single_use: h.single_use })
-            }).collect())
-        })
     }
 }
 

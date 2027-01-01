@@ -9,7 +9,7 @@
 - **Typed path builders** from generated code, and a serde layer.
 - **A browser build**: the synchronous API over a store in a worker.
 - **Streaming a huge value in**: it is read into memory before the commit.
-- **A count in status of what is not held elsewhere yet**. Meanwhile: `wait_synced`.
+- **A count in status of what is not held elsewhere yet**. Meanwhile: whether all of it is (`status`).
 - **Pairing without carrying texts by hand.**
 - **Who revoked this node**: the lost-access notification names only the thing.
 - **What a revoke undid**: nothing says which of the revoked party's grants and revokes fell with it (notes/vouches.md), so nobody knows to redo them. Vision asks for nothing here.

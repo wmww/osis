@@ -26,6 +26,8 @@ accessibility = ["masonry_winit/accessibility"]
 [dependencies]
 osis.workspace = true
 osis-account.workspace = true
+# the char diff of a text session's merges (text_session.rs)
+osis-crdt.workspace = true
 jiff.workspace = true
 tokio.workspace = true
 masonry.workspace = true

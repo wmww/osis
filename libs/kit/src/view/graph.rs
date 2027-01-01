@@ -1,17 +1,16 @@
-//! The window's dependency graph (notes/fast.md): one node type, a key, a value, a `ReadSet`
+//! The window's dependency graph (notes/fast.md): one node type, a key, a value, a `Watch`
 //! and a dirty flag. A view render is a node, `cx.memo(key, f)` is a node, and a local cell (`Local`)
 //! is a node set from outside. A node runs when asked for while dirty; a node whose new value equals
 //! its old stops propagation. `Cx`/`Reader` hold a node's scope, so what runs inside `f` is what it
 //! depends on. Views on screen are marked (`view`): a mark on one queues it for the tree (`view/tree`).
 //!
-//! Dirty marks: a node's `ReadSet` queues its id when a read answer changes (any thread, the
-//! dispatcher). `drain` turns the queue into marks (`Dirty` on the node, `Check` on what depends on
+//! Dirty marks: a node's `Watch` queues its id when something it read reads otherwise, on osis's thread. `drain` turns the queue into marks (`Dirty` on the node, `Check` on what depends on
 //! it). Asking for a `Check` node validates its dependencies in the order read: the first whose value
 //! moved since this node ran makes it `Dirty`; none, and it is `Clean` without running.
 
 use crate::store::Reader;
 use crate::view::{WindowInner, WindowState};
-use osis::{ReadSet, Result};
+use osis::{Result, Watch};
 use std::any::{Any, TypeId};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -111,7 +110,8 @@ struct Node {
     /// `None`: a local cell, set from outside.
     compute: Option<Compute>,
     eq: fn(&dyn Any, &dyn Any) -> bool,
-    set: Rc<ReadSet>,
+    /// What listens to its reads, from its first run on.
+    watch: Option<Rc<Watch>>,
     /// Dependencies in the order read, each with the seq it had.
     deps: Vec<(NodeId, u64)>,
     dependents: HashSet<NodeId>,
@@ -136,7 +136,7 @@ struct Inner {
     orphans: Vec<NodeId>,
 }
 
-/// Where reads fired by the dispatcher (any thread) land.
+/// Where osis's thread marks what reads otherwise.
 struct Shared {
     queue: Mutex<Vec<NodeId>>,
     notify: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -180,8 +180,7 @@ impl<T: 'static> Local<T> {
 }
 
 impl Graph {
-    /// What a read through the graph's `Reader`s is told to call when a node goes dirty (a read
-    /// changed, on the dispatcher, or a local cell set).
+    /// What is called when a node goes dirty (something it read changed, on osis's thread, or a local cell was set).
     pub fn set_notify(&self, f: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.shared.notify) = Some(f);
     }
@@ -241,7 +240,7 @@ impl Graph {
             .map(|(_, n)| NodeReads {
                 key: format!("{:?}", n.key),
                 view: n.view,
-                reads: osis::internals::read_counts(&n.set),
+                reads: n.watch.as_deref().map(osis::internals::read_counts).unwrap_or_default(),
                 dependents: n.dependents.iter().filter_map(|d| i.nodes.get(d)).map(|d| format!("{:?}", d.key)).collect(),
             })
             .collect()
@@ -261,25 +260,26 @@ impl Graph {
         let _ = self.base.get_or_init(|| base.clone());
     }
 
-    /// The node every root context reads through; what it read before no longer holds.
-    pub(crate) fn begin(this: &Rc<Graph>, base: &Reader) -> Option<(Scope, Rc<ReadSet>)> {
+    /// The node every root context depends by on what it asks for; what it depended on before no longer holds. Nothing runs
+    /// it again, so it listens to no read of its own.
+    pub(crate) fn begin(this: &Rc<Graph>, base: &Reader) -> Scope {
         this.attach(base);
         Graph::drain(this);
         let mut i = this.inner.borrow_mut();
         let root = match i.root {
             Some(r) => r,
             None => {
-                let r = new_node(&mut i, &this.shared, "root".to_string(), None, eq_of::<()>);
+                let r = new_node(&mut i, "root".to_string(), None, eq_of::<()>);
                 i.root = Some(r);
                 r
             }
         };
         clear_deps(&mut i, root);
-        let set = i.nodes.get(&root)?.set.clone();
-        Some((Scope { graph: this.clone(), node: root }, set))
+        drop(i);
+        Scope { graph: this.clone(), node: root }
     }
 
-    /// Moves what the dispatcher queued into dirty marks.
+    /// Moves what was queued into dirty marks.
     pub fn drain(this: &Rc<Graph>) {
         let q = std::mem::take(&mut *lock(&this.shared.queue));
         mark_dirty(&mut this.inner.borrow_mut(), &q);
@@ -361,7 +361,7 @@ impl Graph {
             Some(&id) => id,
             None => {
                 let compute: Compute = Rc::new(move |r: &Reader| Ok(Rc::new(f(r)?) as Rc<dyn Any>));
-                insert_node(&mut i, &this.shared, k, Some(compute), eq_of::<V>)
+                insert_node(&mut i, k, Some(compute), eq_of::<V>)
             }
         }
     }
@@ -426,9 +426,9 @@ impl Graph {
 
     /// Runs a node's computation under its scope; an equal value keeps the seq (dependents stay).
     fn run(this: &Rc<Graph>, id: NodeId) -> Result<()> {
-        let (compute, set, eq) = {
+        let base = this.base.get().cloned().ok_or_else(gone)?;
+        let (compute, watch, eq) = {
             let mut i = this.inner.borrow_mut();
-            clear_deps(&mut i, id);
             let n = i.nodes.get_mut(&id).ok_or_else(gone)?;
             n.running = true;
             let Some(c) = n.compute.clone() else {
@@ -442,18 +442,19 @@ impl Graph {
             if let Some(l) = this.log.borrow_mut().as_mut() {
                 l.push(format!("{:?}", n.key));
             }
-            (c, n.set.clone(), n.eq)
+            (c, n.watch.get_or_insert_with(|| Rc::new(watch(&this.shared, base.osis(), id))).clone(), n.eq)
         };
-        let base = this.base.get().cloned().ok_or_else(gone)?;
         let scope = Scope { graph: this.clone(), node: id };
-        let r = base.scoped(&set, scope);
-        let out = compute(&r);
+        let out = watch.read(|r| {
+            // (it may run again)
+            clear_deps(&mut this.inner.borrow_mut(), id);
+            compute(&base.scoped(r, scope.clone()))
+        });
         let mut i = this.inner.borrow_mut();
         i.next_seq += 1;
         let seq = i.next_seq;
         let n = i.nodes.get_mut(&id).ok_or_else(gone)?;
         n.running = false;
-        n.set.sweep();
         let v = match out {
             Ok(v) => v,
             Err(e) => {
@@ -475,7 +476,7 @@ impl Graph {
     pub(crate) fn local<T: Clone + PartialEq + 'static>(this: &Rc<Graph>, parent: &Scope, cell: Local<T>, at: &str) -> Result<T> {
         let id = {
             let mut i = this.inner.borrow_mut();
-            local_node::<T>(&mut i, &this.shared, cell.name, at, cell.default)
+            local_node::<T>(&mut i, cell.name, at, cell.default)
         };
         let mut i = this.inner.borrow_mut();
         let (v, seq) = {
@@ -494,7 +495,7 @@ impl Graph {
     /// The `at` cell of a many-celled local, read outside any node.
     pub fn peek_at<T: Clone + PartialEq + 'static>(&self, cell: Local<T>, at: &str) -> T {
         let mut i = self.inner.borrow_mut();
-        let id = local_node::<T>(&mut i, &self.shared, cell.name, at, cell.default);
+        let id = local_node::<T>(&mut i, cell.name, at, cell.default);
         i.nodes.get(&id).and_then(|n| n.value.as_deref()).and_then(|v| v.downcast_ref::<T>()).cloned().unwrap_or_else(|| (cell.default)())
     }
 
@@ -506,7 +507,7 @@ impl Graph {
     /// Sets the `at` cell of a many-celled local.
     pub fn set_local_at<T: Clone + PartialEq + 'static>(&self, cell: Local<T>, at: &str, v: T) {
         let mut i = self.inner.borrow_mut();
-        let id = local_node::<T>(&mut i, &self.shared, cell.name, at, cell.default);
+        let id = local_node::<T>(&mut i, cell.name, at, cell.default);
         i.next_seq += 1;
         let seq = i.next_seq;
         let Some(n) = i.nodes.get_mut(&id) else { return };
@@ -529,31 +530,44 @@ fn gone() -> osis::Error {
     osis::Error::Invalid("a graph node swept while in use".into())
 }
 
-fn insert_node(i: &mut Inner, shared: &Arc<Shared>, key: Rc<Key>, compute: Option<Compute>, eq: fn(&dyn Any, &dyn Any) -> bool) -> NodeId {
-    i.next_id += 1;
-    let id = i.next_id;
-    let s = shared.clone();
-    let set = Rc::new(ReadSet::new(move |_| {
-        lock(&s.queue).push(id);
-        if let Some(f) = lock(&s.notify).clone() {
+/// A watch for node `id`: it marks the node once what its run read reads otherwise.
+fn watch(shared: &Arc<Shared>, db: &osis::Osis, id: NodeId) -> Watch {
+    let (s, mut first) = (shared.clone(), true);
+    db.watch(move |_| {
+        // (the call each watch begins with: the node is being run)
+        if std::mem::take(&mut first) {
+            return;
+        }
+        // one wake for all that is queued
+        let asked = {
+            let mut q = lock(&s.queue);
+            q.push(id);
+            q.len() > 1
+        };
+        if let Some(f) = lock(&s.notify).clone().filter(|_| !asked) {
             f();
         }
-    }));
+    })
+}
+
+fn insert_node(i: &mut Inner, key: Rc<Key>, compute: Option<Compute>, eq: fn(&dyn Any, &dyn Any) -> bool) -> NodeId {
+    i.next_id += 1;
+    let id = i.next_id;
     i.by_key.insert(key.clone(), id);
-    i.nodes.insert(id, Node { key, value: None, seq: 0, state: State::Dirty, running: false, compute, eq, set, deps: Vec::new(), dependents: HashSet::new(), view: false });
+    i.nodes.insert(id, Node { key, value: None, seq: 0, state: State::Dirty, running: false, compute, eq, watch: None, deps: Vec::new(), dependents: HashSet::new(), view: false });
     id
 }
 
-fn new_node(i: &mut Inner, shared: &Arc<Shared>, name: String, compute: Option<Compute>, eq: fn(&dyn Any, &dyn Any) -> bool) -> NodeId {
-    insert_node(i, shared, Rc::new(Key(Box::new(("node", name)))), compute, eq)
+fn new_node(i: &mut Inner, name: String, compute: Option<Compute>, eq: fn(&dyn Any, &dyn Any) -> bool) -> NodeId {
+    insert_node(i, Rc::new(Key(Box::new(("node", name)))), compute, eq)
 }
 
-fn local_node<T: Clone + PartialEq + 'static>(i: &mut Inner, shared: &Arc<Shared>, name: &'static str, at: &str, default: fn() -> T) -> NodeId {
+fn local_node<T: Clone + PartialEq + 'static>(i: &mut Inner, name: &'static str, at: &str, default: fn() -> T) -> NodeId {
     let k = Rc::new(Key(Box::new(("local", name, at.to_string()))));
     if let Some(&id) = i.by_key.get(&*k) {
         return id;
     }
-    let id = insert_node(i, shared, k, None, eq_of::<T>);
+    let id = insert_node(i, k, None, eq_of::<T>);
     if let Some(n) = i.nodes.get_mut(&id) {
         n.value = Some(Rc::new(default()));
         n.state = State::Clean;

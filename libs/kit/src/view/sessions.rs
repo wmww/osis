@@ -4,7 +4,8 @@
 //! Typing goes here, one commit per pause; dropping a session commits what is pending.
 
 use crate::store::Data;
-use osis::{Result, Splice, Subscription, TextSession, Tid};
+use crate::text_session::{Splice, TextSession, Told};
+use osis::{Result, Tid};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,19 +14,24 @@ use std::sync::{Arc, Mutex};
 /// An editor: its node, its thing, its aspect, the map entry within it (`None`: the whole aspect).
 pub type Key = (super::NodePath, Tid, String, Option<String>);
 
-/// How the shell hears that an editor's session merged a write its widget does not show yet.
-pub type NotifyMerge = Arc<dyn Fn(Key) + Send + Sync>;
+/// What the shell hears of an editor's session, on any thread.
+pub enum Heard {
+    /// It merged a write its widget does not show yet.
+    Merged(Key),
+    /// Its typing could not be saved, and why.
+    Unsaved(String),
+}
+
+pub type Notify = Arc<dyn Fn(Heard) + Send + Sync>;
 
 struct Editor {
-    /// Kept for its life: `merged` fills through it.
-    _merge: Subscription,
     session: TextSession,
     /// The field it edits, read to tell pending typing.
     field: (osis::DynamicAspectKey, osis::Path),
     /// What the widget shows. A merge reaches the session before the widget does, so the
     /// widget's typing is a change of this, not of the session's text.
     shown: String,
-    /// The edits of merges since `shown` (filled on the dispatcher).
+    /// The edits of merges since `shown` (filled on osis's thread).
     merged: Arc<Mutex<Vec<Splice>>>,
 }
 
@@ -33,7 +39,7 @@ struct Editor {
 #[derive(Default)]
 pub struct Sessions {
     editors: RefCell<HashMap<Key, Editor>>,
-    notify: RefCell<Option<NotifyMerge>>,
+    notify: RefCell<Option<Notify>>,
     /// Told of every keystroke: pending typing shows on the page (the Undo chip).
     typed: RefCell<Option<Rc<crate::view::Graph>>>,
 }
@@ -43,7 +49,7 @@ impl Sessions {
         *self.typed.borrow_mut() = Some(g);
     }
 
-    pub fn set_notify(&self, n: NotifyMerge) {
+    pub fn set_notify(&self, n: Notify) {
         *self.notify.borrow_mut() = Some(n);
     }
 
@@ -57,17 +63,22 @@ impl Sessions {
         }
         let ak = d.db.aspect_key(&key.2)?;
         let path = key.3.as_ref().map_or_else(osis::Path::root, |k| osis::Path::root().push(k.as_str()));
-        let session = d.db.at(key.1, ak.clone()).path(path.clone()).edit_text()?;
         let merged: Arc<Mutex<Vec<Splice>>> = Arc::default();
         let (m, k, notify) = (merged.clone(), key.clone(), self.notify.borrow().clone());
-        let sub = session.on_merge(move |_, _, edits| {
-            m.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(edits);
+        let session = TextSession::open(&d.db, key.1, ak.clone(), path.clone(), move |t| {
+            let heard = match t {
+                Told::Merged(_, edits) => {
+                    m.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(edits);
+                    Heard::Merged(k.clone())
+                }
+                Told::Failed(e) => Heard::Unsaved(e.to_string()),
+            };
             if let Some(n) = &notify {
-                n(k.clone());
+                n(heard);
             }
         })?;
         let shown = session.text();
-        editors.insert(key.clone(), Editor { _merge: sub, session, field: (ak, path), shown: shown.clone(), merged });
+        editors.insert(key.clone(), Editor { session, field: (ak, path), shown: shown.clone(), merged });
         Ok(shown)
     }
 
@@ -76,11 +87,11 @@ impl Sessions {
         let mut editors = self.editors.borrow_mut();
         let Some(e) = editors.get_mut(key) else { return Ok(()) };
         let shown = std::mem::replace(&mut e.shown, text.to_string());
-        let r = e.session.edit(&shown, text);
+        e.session.edit(&shown, text);
         if let Some(g) = self.typed.borrow().as_ref() {
             g.set_local(crate::view::TYPED, g.peek(crate::view::TYPED) + 1);
         }
-        r
+        Ok(())
     }
 
     /// Whether an editor of `t` holds typing not committed yet: its session's text is not the

@@ -59,7 +59,6 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::TooLarge { .. } => (5, "TooLarge"),
         Error::Type { .. } => (5, "Type"),
         Error::Network(_) => (6, "Network"),
-        Error::Stranded { .. } => (6, "Stranded"),
         Error::OutcomeUnknown => (6, "OutcomeUnknown"),
         Error::Invalid(_) => (7, "Invalid"),
         Error::LeavesNoAdmin { .. } => (7, "LeavesNoAdmin"),

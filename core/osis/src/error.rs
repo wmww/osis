@@ -14,7 +14,7 @@ pub enum Error {
     /// A write or call names a thing not known here.
     UnknownThing { tid: Tid },
     /// A role was to go to an actor whose keys are not here: it is known once it joined a link of this node's or has a role on
-    /// something this node reads (`Osis::wait_known`).
+    /// something this node reads (`Reads::knows`).
     UnknownActor { actor: ActorId },
     /// This handle may not act as `actor`, or not so far as the call takes: that needs a role on the thing whose actor it is.
     NotActing { actor: ActorId },
@@ -30,9 +30,6 @@ pub enum Error {
     /// The newest commit in an undo or redo scope cannot be undone (its body was dropped, or a
     /// register it wrote is no longer its winner). Nothing older is undone instead.
     NotUndoable { commit: CommitId, reason: NotUndoableReason },
-    /// These things are stranded here: they cannot catch up, and waiting would not help
-    /// (`wait_synced`).
-    Stranded { things: Vec<Tid> },
     /// The write would leave `tid` with no admin, so that nobody could change its grants again;
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
@@ -78,7 +75,6 @@ osis_base::impl_error!(Error {
     Type { path, reason } => ("type error at {path}: {reason}"),
     TooLarge { limit } => ("value larger than the read limit ({limit} bytes)"),
     NotUndoable { commit, reason } => ("cannot revert {commit:?}: {reason:?}"),
-    Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
     Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),

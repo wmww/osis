@@ -73,12 +73,18 @@ impl Screen {
         Screen::with_platform(d, width, height, Box::new(crate::input::Recorder::default()))
     }
 
+    /// Wakes the UI once it heard of everything written.
+    fn wake(&mut self) {
+        self.d.db.settle().unwrap();
+        self.ui.wake(&mut self.rr);
+    }
+
     fn with_platform(d: Data, width: u32, height: u32, platform: Box<dyn Platform>) -> Screen {
         let ui = Started::from(Ui::new(d.clone(), Waker::new(|| {})).unwrap());
         let (rr, signals) = crate::render_root(tree(ui.look()), (width, height), 1.0);
         let mut s = Screen { ui, rr, d, signals };
         s.ui.start(&mut s.rr, platform, 1.0, false);
-        s.ui.wake(&mut s.rr);
+        s.wake();
         s
     }
 
@@ -159,7 +165,7 @@ impl Screen {
         let state = PointerState { position: PhysicalPosition::new(at.x, at.y), ..PointerState::default() };
         self.rr.handle_pointer_event(PointerEvent::Move(osis_kit::masonry::core::PointerUpdate { pointer, current: state.clone(), coalesced: vec![], predicted: vec![] }));
         self.rr.handle_pointer_event(PointerEvent::Scroll(PointerScrollEvent { pointer, delta: ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -dy)), state }));
-        self.ui.wake(&mut self.rr);
+        self.wake();
         self.rr.redraw();
     }
 
@@ -176,7 +182,7 @@ impl Screen {
             self.ui.pointer(&mut self.rr, PointerEvent::Move(osis_kit::masonry::core::PointerUpdate { pointer, current: state(p, t), coalesced: vec![], predicted: vec![] }));
         }
         self.ui.pointer(&mut self.rr, PointerEvent::Up(osis_kit::masonry::core::PointerButtonEvent { button: None, pointer, state: state(at + (0.0, dy), t) }));
-        self.ui.wake(&mut self.rr);
+        self.wake();
         self.rr.redraw();
         t
     }
@@ -293,7 +299,7 @@ fn rail_needs_follow_the_look() {
     assert_eq!(s.rail_and_back(), (false, true));
     // the theme changing under an open window moves the rail too
     s.d.set_theme("project").unwrap();
-    s.ui.wake(&mut s.rr);
+    s.wake();
     assert_eq!(s.rail_and_back(), (true, false));
 }
 
@@ -453,7 +459,7 @@ fn a_new_things_title_asks_for_the_keyboard_once() {
     let platform = crate::input::Recorder::default();
     let keys = platform.keyboard.clone();
     let mut s = Screen::with_platform(d, 1200, 700, Box::new(platform));
-    s.ui.wake(&mut s.rr);
+    s.wake();
     let mut seen = Vec::new();
     press(&mut s.ui, &mut s.rr, &s.signals, &mut seen, "New");
     press(&mut s.ui, &mut s.rr, &s.signals, &mut seen, "Note");
@@ -463,10 +469,10 @@ fn a_new_things_title_asks_for_the_keyboard_once() {
     let typing = s.rr.focused_ime_text().map(|(id, _)| id).unwrap();
     // another node names it: the merge rebuilds what shows the name
     name(&s.d, t, "named elsewhere");
-    s.ui.wake(&mut s.rr);
+    s.wake();
     // the screen rebuilt: the rail goes
     s.resize(300);
-    s.ui.wake(&mut s.rr);
+    s.wake();
     assert_ne!(s.rr.focused_ime_text().map(|(id, _)| id), Some(typing), "rebuilt");
     assert_eq!(*keys.borrow(), vec![true]);
 }
@@ -903,7 +909,7 @@ fn an_open_page_loses_its_foot() {
     let mut s = Screen::show(d, 1100, 700);
     for (n, has) in [("with a foot", true), ("", false), ("again", true)] {
         name(&s.d, t, n);
-        s.ui.wake(&mut s.rr);
+        s.wake();
         let mut shown = Vec::new();
         lines(s.rr.get_layer_root(0), &mut shown);
         assert!(shown.iter().any(|l| l == "the content"), "{n:?}: {shown:?}");

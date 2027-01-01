@@ -117,7 +117,7 @@ fn a_dial_address_is_dialed() {
     let a = dialing(7, addr.clone());
     net.run();
     assert_eq!((net.ups(0), net.ups(1)), (1, 1), "up at both ends");
-    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (false, false), "closed sharing nothing");
+    assert_eq!((a.status(a.node_root()).unwrap().connected, b.status(b.node_root()).unwrap().connected), (false, false), "closed sharing nothing");
     let bare: osis::Address = addr.to_string().rsplit_once('.').unwrap().0.parse().unwrap();
     let a = dialing(8, bare);
     net.run();
@@ -126,7 +126,7 @@ fn a_dial_address_is_dialed() {
     let link = b.make_link(t, Role::Write, b.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, a.redeem(&link, a.node_root())).unwrap(), t);
     net.run();
-    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (true, true));
+    assert_eq!((a.status(a.node_root()).unwrap().connected, b.status(b.node_root()).unwrap().connected), (true, true));
 }
 
 // spec/sync-set.md §2 (Not held): a write of a strong to a thing nothing here carries is no
@@ -153,21 +153,21 @@ fn a_strong_nothing_carries_is_reported() {
     assert_eq!(told, vec![(x, never)]);
 }
 
-// spec/sync-status.md §3: a wait on a thing that never arrives runs on, and status lists
-// nothing for it meanwhile.
+// spec/sync-status.md §3: a wait on a thing that never arrives runs on, and status knows
+// nothing of it meanwhile.
 #[test]
 fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 6, &c);
     let never = osis::Tid::from_bytes([7; 24]);
-    let mut f = std::pin::pin!(a.wait_synced(osis::SyncScope::Thing(never)));
+    let mut f = std::pin::pin!(crate::common::synced(&a, never));
     for _ in 0..3 {
         assert!(f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
         net.run();
         c.advance(60_000);
     }
-    assert!(!a.status().unwrap().things.contains_key(&never));
+    assert_eq!(a.status(never), Err(Error::UnknownThing { tid: never }));
 }
 
 // spec/sync-opens.md §1 (where to dial), notes/api-design.md (explicit where a wrong default is
@@ -241,7 +241,7 @@ fn a_main_session_authenticates_without_a_secret() {
     let (db, t, _, _) = port_node();
     let r = osis::internals::port_answers(&db, 1, true, vec![auth(None), get(t, "x:v.0")]);
     assert!(ok_reply(&r[0]), "{r:?}");
-    assert!(matches!(&r[1], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::uint(0), Value::List(vec![Value::Int(5)])]), "{r:?}");
+    assert!(matches!(&r[1], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::Int(5)]), "{r:?}");
 }
 
 // spec/sync-transport.md §6 (Auth): any other Auth is Error 1: no secret on a keyed transport, a secret
@@ -271,7 +271,7 @@ fn a_clients_thing_reads_only_what_it_may() {
     assert!(matches!(&r[3], Msg::Reply { outcome: Outcome::Err { code, .. }, .. } if *code == ApiCode::UNSUPPORTED), "{r:?}");
     db.set_role(t, client, crate::common::full(Role::Read), Default::default()).unwrap();
     let r = osis::internals::port_answers(&db, 1, false, vec![get(t, "x:v.0")]);
-    assert!(matches!(&r[0], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::uint(0), Value::List(vec![Value::Int(5)])]), "granted: {r:?}");
+    assert!(matches!(&r[0], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::Int(5)]), "granted: {r:?}");
 }
 
 // spec/sync-transport.md §6 (Auth): past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client,
@@ -456,8 +456,8 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
 }
 
 // spec/permissions.md §2.4, spec/links.md §2 Redeem: an actor is known where a thing it has a role on is
-// read. A stranger is no grantee (`UnknownActor`); B redeeming A's link gets a role on its target, which `wait_known` waits
-// for, and A grants it another.
+// read. A stranger is no grantee (`UnknownActor`); B redeeming A's link gets a role on its target, which `knows` tells
+// of, and A grants it another.
 #[test]
 fn a_grant_needs_an_actor_known_here() {
     let c = clock();
@@ -468,14 +468,11 @@ fn a_grant_needs_an_actor_known_here() {
     let (p, t) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     let bn = b.node_actor();
     assert!(matches!(a.set_role(t, bn, crate::common::full(Role::Read), Default::default()), Err(Error::UnknownActor { actor }) if actor == bn), "a stranger");
-    let known = std::cell::Cell::new(false);
-    let mut wait = std::pin::pin!(async { known.set(a.wait_known(bn).await.is_ok()) });
-    let poll = |w: std::pin::Pin<&mut _>| std::future::Future::poll(w, &mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
-    assert!(!poll(wait.as_mut()), "unknown yet");
+    assert_eq!(a.knows(bn), Ok(false));
     let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
     net.run();
-    assert!(poll(wait.as_mut()) && known.get());
+    assert_eq!(a.knows(bn), Ok(true));
     a.set_role(t, bn, crate::common::full(Role::Read), Default::default()).unwrap();
 }
 
@@ -518,6 +515,6 @@ fn a_single_use_joiner_is_known_to_the_sharer() {
     let bn = b.node_actor();
     let link = a.make_link(p, Role::Read, a.node_root(), LinkOpts { until: None, single_use: true }).unwrap();
     assert_eq!(drive(&net, b.redeem(&link, b.node_root())).unwrap(), p);
-    drive(&net, a.wait_known(bn)).unwrap();
+    drive(&net, crate::common::when(&a, |r| r.knows(bn).unwrap()));
     a.set_role(t, bn, crate::common::full(Role::Read), Default::default()).unwrap();
 }

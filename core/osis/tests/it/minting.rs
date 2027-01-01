@@ -4,13 +4,12 @@
 
 use crate::common::*;
 use osis::internals::costs;
-use osis::{Dispatcher, MemStore, Osis};
+use osis::{MemStore, Osis};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 fn pumped() -> Osis {
     let mut c = cfg(0, MemStore::new(), &clock());
-    c.app.dispatch = Dispatcher::Pump(Arc::new(|| {}));
+    c.app.internals.pump = true;
     osis::internals::create(c).unwrap()
 }
 
@@ -19,7 +18,7 @@ fn mint(db: &Osis) {
     let mut w = db.write();
     w.create_held().unwrap();
     w.commit().unwrap();
-    db.settle();
+    db.settle().unwrap();
 }
 
 /// Per counted kind, the work of minting one more thing once `db` holds `n` (`made` so far): the least of three

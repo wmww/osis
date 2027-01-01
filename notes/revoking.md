@@ -35,7 +35,7 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 
 ## Bodies
 - **Invalid bodies go at once** (spec/history.md §10 Invalid), but role commits, which judging reads, and the node's own, which its user may write again. A late vouch makes them missing, fetched from whoever still holds one; with none, they are gone at every node alike (notes/engine-retention.md, Invalid bodies).
-- **What stays lost**: what nobody still in had received by the revoke's `ts`. `wait_synced` first (notes/api.md, Lowering and vouching) helps only on a thing the revoker syncs.
+- **What stays lost**: what nobody still in had received by the revoke's `ts`. Waiting until the thing is synced first (notes/api.md, Lowering and vouching) helps only on a thing the revoker syncs.
 
 ## How a revoke gets there
 **Rule: what a reader needs to judge a held commit is a function of what it holds now; nothing is logged for its own sake, and nothing is kept for a write that left.** Placed once at logging, copies outlive what needed them, and a revoke that no write needed yet never arrives.

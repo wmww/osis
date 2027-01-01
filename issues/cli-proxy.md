@@ -4,7 +4,7 @@
 > Tags: api, cli, proto, transport, security
 
 - **A build without a store** (Tess: a default `store` feature on `osis`): the crates up to transport and the port client. `Inner` holds an engine, so the socket client's scratch store goes first, and each method's local arm moves behind the feature.
-- **Sharing calls** (`set_role`, `make_link`, `wait_synced`) are the node's only: they act with its authority (issues/act-as-several.md).
+- **Sharing calls** (`set_role` but for leaving, `make_link`) are the node's only: they act with its authority (issues/act-as-several.md).
 - **Schemas**: only the node registers them, so a client's write reaches it untyped. Needs schemas per session.
 - **A revoked client's thing stays**, with its secrets.
 - **Stalls**: one worker serves every connection, and a big write holds the engine lock throughout.

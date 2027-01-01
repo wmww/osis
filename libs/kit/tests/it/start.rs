@@ -9,7 +9,6 @@ use osis_kit::store::{Data, Registry};
 use osis_kit::widgets::Chip;
 use osis_kit::window::Waker;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 struct Window {
@@ -168,7 +167,7 @@ fn start_fresh_takes_a_free_name_and_needs_something_to_move() {
 fn a_healthy_store_is_never_offered_start_fresh() {
     let base = scratch("healthy");
     let dir = base.join("store");
-    let held = osis_kit::store::open(&dir, Vec::new(), Arc::new(|| {})).unwrap();
+    let held = osis_kit::store::open(&dir, Vec::new()).unwrap();
     let w = Window::open(&dir);
     assert!(w.ui.error().is_some_and(|e| e.contains("in use") && e.contains(dir.to_str().unwrap())), "{:?}", w.ui.error());
     assert_eq!(w.button(), None, "in use: no start fresh");

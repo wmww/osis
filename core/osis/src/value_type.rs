@@ -11,7 +11,7 @@ use std::sync::Arc;
 pub enum ValueType {
     /// A string, replaced whole (`Value::Str`).
     String,
-    /// Text that merges by character (`Value::Str`): what `edit_text` edits.
+    /// Text that merges by character (`Value::Str`).
     Text,
     /// `Value::Bytes`.
     Bytes,

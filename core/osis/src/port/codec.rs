@@ -4,15 +4,14 @@
 //! `Form` per type, used by both sides.
 
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
-use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
+use crate::commits::{Address, Body, Commit, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
 use crate::read::{Grant, Stamp};
 use crate::share::{Link, LinkInfo, RoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
 use crate::forks::{Taking, Took};
-use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
-use crate::watch::{DerivedFrom, Origin};
+use crate::syncing::{Status, SyncState};
 use crate::write::WriteOp;
 use osis_base::{ActorId, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
@@ -21,7 +20,7 @@ use osis_schema::{Path, PurgeBy, Step};
 use std::time::Duration;
 
 /// A method row's argument list or result as it travels (`port::serve::row`,
-/// `ReadOnly::forward`), and every value inside one: one encoder and one decoder per type, used
+/// `Reads::forward`), and every value inside one: one encoder and one decoder per type, used
 /// by both sides, so a row is its API call with nothing hand-written per side.
 pub(crate) trait Form: Sized {
     fn to_wire(&self) -> Value;
@@ -59,11 +58,6 @@ fn tagged(v: Value, what: &str) -> Result<(u64, Vec<Value>)> {
 
 pub(crate) fn uint(v: &Value, what: &str) -> Result<u64> {
     v.as_uint().ok_or_else(|| bad(what))
-}
-
-/// A size limit (a too-large outcome's, a too-large push's); one past `usize` as the largest.
-pub(crate) fn limit_of(v: &Value) -> usize {
-    v.as_uint().map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX))
 }
 
 impl Form for Value {
@@ -351,7 +345,6 @@ macro_rules! form_place {
         }
     };
 }
-form_place!(DerivedFrom, "origin", [DerivedFrom::ValidityChanged, DerivedFrom::Expired, DerivedFrom::Purged, DerivedFrom::Arrived, DerivedFrom::LostAccess, DerivedFrom::Released]);
 form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
@@ -409,14 +402,11 @@ form_enum!(WriteOp, "write op", {
     7 => Ends { tid, key, at },
     8 => PurgeOnReplace { tid, key, on },
 });
-form_enum!(Origin, "origin", { 0 => Initial, 1 => Local(s), 2 => Remote(s), 3 => Derived(d) });
 form_enum!(Body<Value>, "body", { 0 => Held(v), 1 => TooLarge { limit }, 2 => Purged { by, author }, 3 => NotFetched });
 form_enum!(Took, "taking", { 0 => Role(actor), 1 => Keys });
 form_enum!(Scope, "scope", { 0 => Thing(t), 1 => Aspects(v) });
 form_enum!(Address, "address", { 0 => Writes(s), 1 => Fired(t, ak), 2 => Versions(t, ak, c) });
 form_enum!(CommitFrom, "from", { 0 => Newest, 1 => Oldest, 2 => Before(p), 3 => After(p) });
-form_enum!(SyncScope, "sync scope", { 0 => All, 1 => Thing(t) });
-
 impl Form for Path {
     fn to_wire(&self) -> Value {
         self.0.to_wire()
@@ -451,23 +441,6 @@ pub(crate) fn outcome(r: Result<Value>) -> Outcome {
     match r {
         Ok(value) => Outcome::Ok { value },
         Err(e) => outcome_of(&e),
-    }
-}
-
-/// A read's result: `[0, Opt(value)]` or an error's outcome.
-impl Form for Result<Option<Value>> {
-    fn to_wire(&self) -> Value {
-        match self {
-            Ok(v) => Outcome::Ok { value: v.to_wire() },
-            Err(e) => outcome_of(e),
-        }
-        .to_value()
-    }
-    fn from_wire(v: Value) -> Result<Result<Option<Value>>> {
-        match result_of(outcome_value(v)?) {
-            Ok(v) => Form::from_wire(v).map(Ok),
-            Err(e) => Ok(Err(e)),
-        }
     }
 }
 
@@ -508,49 +481,14 @@ impl Form for Stamp {
     }
 }
 
-/// `status`: `[connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1
-/// syncing, 2 not connected, 3 stranded, by whom.
+/// `[connected, state, full, [stranded_by*]]`.
 impl Form for Status {
     fn to_wire(&self) -> Value {
-        let things: Vec<_> = self.things.iter().map(|(t, g)| (*t, g.state, g.not_taking, g.stranded_by.iter().copied().collect::<Vec<_>>())).collect();
-        (self.connected, things).to_wire()
+        (self.connected, self.state, self.full, self.stranded_by.clone()).to_wire()
     }
     fn from_wire(v: Value) -> Result<Status> {
-        let (connected, things): (_, Vec<(_, _, _, Vec<_>)>) = Form::from_wire(v)?;
-        Ok(Status { connected, things: things.into_iter().map(|(t, state, not_taking, by)| (t, ThingSync { state, not_taking, stranded_by: by.into_iter().collect() })).collect() })
-    }
-}
-
-/// A commit listener's event: `[0, commit id, Opt(commit)]`, `[1]` read again, `[2, code,
-/// detail*]` ended.
-impl Form for CommitEvent {
-    fn to_wire(&self) -> Value {
-        match self {
-            CommitEvent::Commit { id, commit } => Value::List(vec![Value::uint(0), id.to_wire(), commit.to_wire()]),
-            CommitEvent::Reread => Value::List(vec![Value::uint(1)]),
-            CommitEvent::Ended(e) => {
-                let Outcome::Err { code, detail } = outcome_of(e) else { return Value::List(vec![Value::uint(1)]) };
-                let mut v = vec![Value::uint(2), Value::uint(code)];
-                v.extend(detail);
-                Value::List(v)
-            }
-        }
-    }
-    fn from_wire(v: Value) -> Result<CommitEvent> {
-        let (case, a) = tagged(v, "commit event")?;
-        let w = "commit event";
-        match case {
-            0 => {
-                let [id, commit] = args(a, w)?;
-                Ok(CommitEvent::Commit { id: Form::from_wire(id)?, commit: Form::from_wire(commit)? })
-            }
-            1 => args(a, w).map(|[]| CommitEvent::Reread),
-            2 => {
-                let (code, detail) = a.split_first().ok_or_else(|| bad(w))?;
-                Ok(CommitEvent::Ended(error_of(uint(code, w)?, detail.to_vec())))
-            }
-            _ => Err(bad(w)),
-        }
+        let (connected, state, full, stranded_by) = Form::from_wire(v)?;
+        Ok(Status { connected, state, full, stranded_by })
     }
 }
 
@@ -582,7 +520,6 @@ error_codes! {
     TYPE => Type { path, reason },
     TOO_LARGE => TooLarge { limit },
     NOT_UNDOABLE => NotUndoable { commit, reason },
-    STRANDED => Stranded { things },
     INVALID => Invalid(m),
     STORAGE => Storage(m),
     NETWORK => Network(m),

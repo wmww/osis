@@ -3,11 +3,10 @@
 use osis::internals::Internals as _;
 use osis::internals::WriteDb as _;
 use osis::internals::schema::core_types as ct;
-use osis::{ActorId, Ak, LinkInfo, SignalKey, ValueKey, MemStore, Osis, Result, Store, Subscription, Tid, Time, Write};
+use osis::{ActorId, Ak, LinkInfo, SignalKey, ValueKey, MemStore, Osis, Reads, Result, Store, Tid, Time, Watch, Write};
 use osis::internals::{ManualClock};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const T0: u64 = 1_700_000_000_000;
@@ -129,7 +128,7 @@ pub fn part(c: &osis::Commit, t: Tid, k: &Ak) -> osis::Part<osis::Value> {
 }
 
 /// The key of `k` as `db` types it (`typed_any`).
-pub fn kept(db: &osis::ReadOnly, k: &Ak) -> osis::DynamicAspectKey {
+pub fn kept(db: &osis::Reads, k: &Ak) -> osis::DynamicAspectKey {
     db.aspect_key(k.as_str()).unwrap()
 }
 
@@ -169,78 +168,23 @@ impl TestWrites for Osis {
     }
 }
 
-/// The latest value of an aspect, from `on_change`: the value at registration before this returns,
-/// no later change missed. Unsubscribes when dropped.
-pub struct Watched<T> {
-    state: Arc<(Mutex<Latest<T>>, Condvar)>,
-    seen: AtomicU64,
-    _sub: Subscription,
+/// A watch of `db` giving what `read` reads, each time it is called.
+pub fn follow<T: Send + 'static>(db: &Osis, read: impl Fn(&Reads) -> T + Send + 'static) -> (Watch, Receiver<T>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = db.watch(move |w| {
+        let _ = tx.send(w.read(&read));
+    });
+    (w, rx)
 }
 
-struct Latest<T> {
-    value: Option<Result<Option<T>>>,
-    /// Changes after the first value.
-    version: u64,
+/// Ready once `done` of `db`, asked at each poll: on a test network, whose `drive` polls after each step.
+pub fn when(db: &Osis, done: impl Fn(&Reads) -> bool) -> impl std::future::Future<Output = ()> {
+    std::future::poll_fn(move |_| if done(db) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending })
 }
 
-pub fn watched<K>(db: &Osis, t: Tid, key: K) -> Result<Watched<K::T>>
-where
-    K: ValueKey + Clone + Send + 'static,
-    K::T: PartialEq + Clone + Send + 'static,
-{
-    let state = Arc::new((Mutex::new(Latest { value: None, version: 0 }), Condvar::new()));
-    let st = state.clone();
-    let sub = db.at(t, key).on_change(move |_, c| {
-        let mut l = st.0.lock().unwrap();
-        // what a repeated value (a reconnect's first value) leaves unchanged counts for nothing
-        if c.value.is_err() || l.value.as_ref() != Some(&c.value) {
-            if l.value.is_some() {
-                l.version += 1;
-            }
-            l.value = Some(c.value);
-            st.1.notify_all();
-        }
-    })?;
-    db.settle();
-    let w = Watched { state, seen: AtomicU64::new(0), _sub: sub };
-    let (mut l, cv) = (w.state.0.lock().unwrap(), &w.state.1);
-    while l.value.is_none() {
-        let (g, out) = cv.wait_timeout(l, Duration::from_secs(20)).unwrap();
-        l = g;
-        assert!(!out.timed_out(), "no first value");
-    }
-    drop(l);
-    Ok(w)
-}
-
-impl<T: Clone> Watched<T> {
-    /// The latest value (`None`: absent).
-    pub fn current(&self) -> Result<Option<T>> {
-        self.state.0.lock().unwrap().value.clone().unwrap_or(Ok(None))
-    }
-
-    /// Whether the value changed since the last `changed*` call returned; marks it seen.
-    pub fn try_changed(&self) -> bool {
-        let v = self.state.0.lock().unwrap().version;
-        self.seen.swap(v, Ordering::AcqRel) < v
-    }
-
-    /// Blocks until the value changes or `d` passes; `true` if it changed.
-    pub fn changed_timeout(&self, d: Duration) -> bool {
-        let end = std::time::Instant::now() + d;
-        let mut l = self.state.0.lock().unwrap();
-        loop {
-            if l.version > self.seen.load(Ordering::Acquire) {
-                self.seen.store(l.version, Ordering::Release);
-                return true;
-            }
-            let left = end.saturating_duration_since(std::time::Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            l = self.state.1.wait_timeout(l, left).unwrap().0;
-        }
-    }
+/// `when` thing `t` is synced, or with the node root everything.
+pub fn synced(db: &Osis, t: Tid) -> impl std::future::Future<Output = ()> {
+    when(db, move |r| r.status(t).is_ok_and(|s| s.state == osis::SyncState::Synced))
 }
 
 /// Waits for the next message; a missing callback fails the test instead of hanging.
@@ -385,7 +329,7 @@ pub trait TestReads {
     fn grants(&self, t: Tid) -> Result<std::collections::BTreeMap<ActorId, osis::Grant>>;
 }
 
-impl TestReads for osis::ReadOnly {
+impl TestReads for osis::Reads {
     fn grants(&self, t: Tid) -> Result<std::collections::BTreeMap<ActorId, osis::Grant>> {
         Ok(self.at(t, osis::core::GRANTS).get()?.unwrap_or_default())
     }

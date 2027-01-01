@@ -1,138 +1,730 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Watches, subscriptions, the dispatcher, notifications, two nodes (notes/api.md Watching,
-//! Notifications, Footguns closed).
+//! Watches (notes/listeners.md Principle, notes/committed-views.md): what one reads is what it listens to, whatever moves it; cost
+//! counted, never timed, on nodes whose watches this thread calls (`Knobs::pump`).
 
-use crate::common::TestReads as _;
+use crate::common::*;
+use crate::schemas::example;
 use osis::internals::Internals as _;
-use crate::common;
-use common::*;
-use osis::{DerivedFrom, MemStore, Origin, Osis, Role, Value};
+use osis::internals::costs;
+use osis::{CommitFrom, Error, MemStore, Osis, Reads, Role, Scope, Tid, Value, Watch, p};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::schemas::example;
+fn pumped_at(seed: u64, clock: &Arc<osis::internals::ManualClock>) -> Osis {
+    let mut c = cfg(seed, MemStore::new(), clock);
+    c.app.internals.pump = true;
+    osis::internals::create(c).unwrap()
+}
 
-fn thing(db: &Osis) -> osis::Tid {
+fn pumped(seed: u64) -> Osis {
+    pumped_at(seed, &clock())
+}
+
+/// A thing minted with the account's home as admin, in its unit: many of them add no units.
+fn thing(db: &Osis) -> Tid {
+    things(db, 1)[0]
+}
+
+/// `n` such things (`thing`), made in one commit.
+fn things(db: &Osis, n: usize) -> Vec<Tid> {
     let mut w = db.write();
-    let t = w.create_held().unwrap();
+    let ts = (0..n).map(|_| w.create_held().unwrap()).collect();
     w.commit().unwrap();
-    t
+    let _ = db.settle();
+    ts
 }
 
-// notes/api.md Watching: on_change calls once with the value at registration through the
-// dispatcher, then on every committed change (local changes included, after durability).
-#[test]
-fn on_change_initial_then_local() {
-    let db = db(0);
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    let (tx, rx) = channel();
-    let _s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    // a write racing the initial call: initial still shows the value at registration
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(2)).unwrap();
-    let c = recv(&rx);
-    assert_eq!((c.origin, c.value), (Origin::Initial, Ok(Some(Value::Int(1)))));
-    let c = recv(&rx);
-    assert!(matches!(c.origin, Origin::Local(ref i) if i.author == db.author()));
-    assert_eq!(c.value, Ok(Some(Value::Int(2))));
-    // the initial call runs on the dispatcher thread like every later one
-    let (tx, rx) = channel();
-    let _s2 = db.at(t, osis::DynamicAspectKey::untyped(k)).on_change(move |_, _| tx.send(std::thread::current().name().map(String::from)).unwrap()).unwrap();
-    assert_eq!(recv(&rx).as_deref(), Some("osis-dispatch"));
-}
+/// A watch that reads when the test says, and its calls since the last look (the first one not counted).
+struct Told(Watch, Arc<AtomicUsize>);
 
-// notes/api.md Watching: `on_change` is taken atomically with the current value and wakes on the
-// next change; forwarded to an async channel it runs on a plain executor (no runtime).
-#[test]
-fn watch_current_and_changed() {
-    let db = db(0);
-    let t = thing(&db);
-    let w = watched(&db, t, example::TITLE).unwrap();
-    assert_eq!(w.current().unwrap(), None);
-    assert!(!w.try_changed());
-    db.commit_set(t, example::TITLE, &"a".to_string()).unwrap();
-    assert!(w.changed_timeout(Duration::from_secs(20)));
-    assert_eq!(w.current().unwrap().as_deref(), Some("a"));
-    // from async code: on_change forwarded to an async channel
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let _a = db.at(t, example::TITLE).on_change(move |_, c| tx.send(c.value.unwrap()).unwrap()).unwrap();
-    assert_eq!(block_on(rx.recv()), Some(Some("a".to_string())), "the current value first");
-    let db2 = db.clone();
-    let h = std::thread::spawn(move || {
-        db2.commit_set(t, example::TITLE, &"b".to_string()).unwrap();
+fn told(db: &Osis) -> Told {
+    let n = Arc::new(AtomicUsize::new(0));
+    let m = n.clone();
+    let w = db.watch(move |_| {
+        m.fetch_add(1, Ordering::SeqCst);
     });
-    assert_eq!(block_on(rx.recv()), Some(Some("b".to_string())));
-    h.join().unwrap();
-    assert!(w.changed_timeout(Duration::from_secs(20)));
-    db.settle();
-    assert_eq!(w.current().unwrap().as_deref(), Some("b"));
-    // writing the same value changes nothing: no wake
-    db.commit_set(t, example::TITLE, &"b".to_string()).unwrap();
-    db.settle();
-    assert!(!w.try_changed());
+    db.settle().unwrap();
+    n.store(0, Ordering::SeqCst);
+    Told(w, n)
 }
 
-// notes/api.md Watching: dropping a Subscription unsubscribes; detach keeps it.
-#[test]
-fn a_subscription_ends_with_its_drop() {
-    let db = db(0);
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    let (tx, rx) = channel();
-    let tx2 = tx.clone();
-    let s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(("dropped", c.value)).unwrap()).unwrap();
-    let _kept = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx2.send(("kept", c.value)).unwrap()).unwrap();
-    db.settle();
-    let first: Vec<_> = rx.try_iter().map(|x| x.0).collect();
-    assert_eq!(first.len(), 2, "{first:?}");
-    drop(s);
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    db.settle();
-    let after: Vec<_> = rx.try_iter().collect();
-    assert_eq!(after, vec![("kept", Ok(Some(Value::Int(1))))]);
+impl Told {
+    fn read<R>(&self, f: impl Fn(&Reads) -> R) -> R {
+        self.0.read(f)
+    }
+    fn calls(&self, db: &Osis) -> usize {
+        db.settle().unwrap();
+        self.1.swap(0, Ordering::SeqCst)
+    }
 }
 
-// notes/api.md Watching, Footguns closed: any API call works inside a callback (no callback
-// under a lock); settle inside a callback returns at once.
+fn count(cs: &[(&str, Duration, u64)], name: &str) -> u64 {
+    cs.iter().find(|x| x.0 == name).map_or(0, |x| x.2)
+}
+
+fn set(db: &Osis, t: Tid, k: &str, v: i64) {
+    db.commit_set(t, untyped(k), &Value::Int(v)).unwrap();
+}
+
+fn get(r: &Reads, t: Tid, k: &str) -> Option<Value> {
+    r.at(t, untyped(k)).get().unwrap()
+}
+
+// notes/listeners.md Principle: a watch is called soon, on osis's thread and never inside `watch`, then when what it read reads
+// otherwise, whoever wrote: here another node. An equal write, and a write elsewhere, calls nothing.
 #[test]
-fn api_usable_from_callback() {
-    let db = db(0);
-    let (a, b) = (ak("t:a.0"), ak("t:b.0"));
+fn a_watch_is_called_soon_and_then_as_its_answer_changes() {
+    let (a, b) = (db(1), db(2));
+    let t = thing(&a);
+    deliver(&b, &a);
+    a.set_role(t, b.author(), full(Role::Read), Default::default()).unwrap();
+    b.commit_with(|w| w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t))).unwrap();
+    crate::common::told(&a, &b, t);
+    deliver(&a, &b);
+    let (_w, rx) = follow(&b, move |r| (std::thread::current().name().map(String::from), r.at(t, example::TITLE).get()));
+    assert_eq!(recv(&rx), (Some("osis-dispatch".into()), Ok(None)));
+    a.commit_set(t, example::TITLE, &"x".to_string()).unwrap();
+    deliver(&a, &b);
+    assert_eq!(recv(&rx).1, Ok(Some("x".to_string())));
+    a.commit_set(t, example::TITLE, &"x".to_string()).unwrap();
+    a.commit_set(t, untyped("t:b.0"), &Value::Int(1)).unwrap();
+    deliver(&a, &b);
+    b.settle().unwrap();
+    assert!(rx.try_recv().is_err());
+}
+
+// notes/listeners.md Principle: one call for a reading, whatever of it moved and however often, until the next `read`; what the last
+// `read` did not read is not listened to.
+#[test]
+fn a_watch_is_called_once_until_it_reads_again() {
+    let db = pumped(0);
     let t = thing(&db);
-    let (tx, rx) = channel();
-    let b2 = b.clone();
-    let _s = db
-        .at(t, osis::DynamicAspectKey::untyped(a.clone()))
-        .on_change(move |db2, c| {
-            if let Ok(Some(Value::Int(n))) = c.value {
-                db2.commit_set(t, osis::DynamicAspectKey::untyped(b2.clone()), &Value::Int(n * 10)).unwrap();
-                db2.settle();
-                tx.send(db2.at(t, osis::DynamicAspectKey::untyped(b2.clone())).get().unwrap()).unwrap();
-            }
+    let w = told(&db);
+    w.read(|r| (get(r, t, "t:a.0"), get(r, t, "t:b.0")));
+    set(&db, t, "t:c.0", 1);
+    assert_eq!(w.calls(&db), 0, "elsewhere");
+    set(&db, t, "t:a.0", 1);
+    set(&db, t, "t:b.0", 1);
+    set(&db, t, "t:a.0", 2);
+    assert_eq!(w.calls(&db), 1);
+    set(&db, t, "t:a.0", 3);
+    assert_eq!(w.calls(&db), 0, "called already");
+    w.read(|r| get(r, t, "t:b.0"));
+    set(&db, t, "t:a.0", 4);
+    assert_eq!(w.calls(&db), 0, "not read last");
+    set(&db, t, "t:b.0", 2);
+    assert_eq!(w.calls(&db), 1);
+    // a value that came back to what was read: the answer is the same
+    w.read(|r| get(r, t, "t:b.0"));
+    set(&db, t, "t:b.0", 3);
+    set(&db, t, "t:b.0", 2);
+    assert_eq!(w.calls(&db), 0);
+}
+
+// notes/listeners.md Principle: all that one `read` reads is of one moment, and what was written meanwhile calls the watch. A `read`
+// inside a `read` is part of it.
+#[test]
+fn one_reading_is_of_one_moment() {
+    let db = pumped(0);
+    let t = thing(&db);
+    for k in ["t:a.0", "t:b.0"] {
+        set(&db, t, k, 1);
+    }
+    let w = told(&db);
+    let seen = w.read(|r| {
+        let a = get(r, t, "t:a.0");
+        db.commit_with(|x| {
+            x.at(t, untyped("t:a.0")).set(&Value::Int(2))?;
+            x.at(t, untyped("t:b.0")).set(&Value::Int(2))
         })
         .unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(a.clone()), &Value::Int(4)).unwrap();
-    assert_eq!(recv(&rx), Some(Value::Int(40)));
+        (a, get(r, t, "t:b.0"), w.read(|r| get(r, t, "t:a.0")), get(&db, t, "t:b.0"))
+    });
+    let one = || Some(Value::Int(1));
+    assert_eq!(seen, (one(), one(), one(), Some(Value::Int(2))), "the last is no read of the watch's");
+    assert_eq!(w.calls(&db), 1);
+    // written since the view, before it was read
+    w.read(|r| {
+        set(&db, t, "t:b.0", 3);
+        get(r, t, "t:b.0")
+    });
+    assert_eq!(w.calls(&db), 1);
+    // what the last `read` inside it read is not all that is listened to
+    w.read(|r| (get(r, t, "t:a.0"), w.read(|r| get(r, t, "t:b.0"))));
+    set(&db, t, "t:a.0", 3);
+    assert_eq!(w.calls(&db), 1);
 }
 
-// notes/api.md Watching: watch_thing reports every aspect, first once per present aspect.
+// notes/listeners.md Principle: a call may write what it reads, inside `read` too, and settle and read as it likes: it is called
+// again until what it read stands, and no more.
 #[test]
-fn watch_thing_all_aspects() {
+fn a_call_that_writes_what_it_reads_ends() {
+    for inside in [false, true] {
+        let db = db(0);
+        let t = thing(&db);
+        let (tx, rx) = channel();
+        let on = db.clone();
+        let _w = db.watch(move |w| {
+            let next = |v: Option<Value>| match v {
+                Some(Value::Int(n)) if n >= 3 => None,
+                Some(Value::Int(n)) => Some(n + 1),
+                _ => Some(0),
+            };
+            let n = w.read(|r| {
+                let n = next(get(r, t, "t:a.0"));
+                if let Some(n) = n.filter(|_| inside) {
+                    set(&on, t, "t:a.0", n);
+                }
+                n
+            });
+            if let Some(n) = n.filter(|_| !inside) {
+                set(&on, t, "t:a.0", n);
+            }
+            on.settle().unwrap();
+            tx.send(n).unwrap();
+        });
+        assert_eq!((0..5).map(|_| recv(&rx)).collect::<Vec<_>>(), [Some(0), Some(1), Some(2), Some(3), None], "inside {inside}");
+        db.settle().unwrap();
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+// notes/listeners.md Principle: a reading has ten seconds. After them its reads fail, as what it holds of the node is let go, and the
+// watch is called again. What it was given reads nothing once it ended.
+#[test]
+fn a_reading_past_its_time_fails_and_is_called_for_again() {
+    let c = clock();
+    let db = pumped_at(0, &c);
+    let t = thing(&db);
+    set(&db, t, "t:a.0", 1);
+    let w = told(&db);
+    let (first, late) = w.read(|r| {
+        let first = r.at(t, untyped("t:a.0")).get();
+        c.advance(11_000);
+        (first, r.at(t, untyped("t:a.0")).get())
+    });
+    assert_eq!(first, Ok(Some(Value::Int(1))));
+    assert!(matches!(late, Err(Error::Invalid(_))), "{late:?}");
+    assert_eq!(w.calls(&db), 1);
+    let kept = w.read(|r| r.clone());
+    assert!(matches!(kept.at(t, untyped("t:a.0")).get(), Err(Error::Invalid(_))));
+    assert_eq!(w.calls(&db), 0);
+    // a busy node lets go of it with no read of its own
+    w.read(|_| {
+        let held = osis::internals::views_held(&db);
+        c.advance(11_000);
+        set(&db, t, "t:a.0", 2);
+        assert_eq!((held, osis::internals::views_held(&db)), (1, 0));
+    });
+}
+
+// notes/listeners.md Principle: dropping a watch ends it: off osis's thread a call in flight ends first, and in its own call it is
+// the last.
+#[test]
+fn a_dropped_watch_is_called_no_more() {
     let db = db(0);
     let t = thing(&db);
-    db.commit_set(t, untyped("t:a.0"), &Value::Int(1)).unwrap();
-    let (tx, rx) = channel();
-    let _s = db.on_thing_change(t, move |_, c| tx.send((c.ak.as_str().to_string(), c.origin == Origin::Initial, c.value)).unwrap()).unwrap();
-    db.commit_set(t, untyped("t:b.0"), &Value::Int(2)).unwrap();
-    db.settle();
-    let all: Vec<_> = rx.try_iter().collect();
-    let initial: std::collections::BTreeSet<&str> = all.iter().filter(|r| r.1).map(|r| r.0.as_str()).collect();
-    let present = db.aspects(t).unwrap();
-    assert_eq!(initial, present.iter().map(|a| a.as_str()).filter(|a| *a != "t:b.0").collect());
-    assert!(initial.contains(&"t:a.0"));
-    assert_eq!(all.iter().filter(|r| !r.1).cloned().collect::<Vec<_>>(), vec![("t:b.0".to_string(), false, Ok(Some(Value::Int(2))))]);
+    let (entered, rx) = channel();
+    let (go, wait) = channel::<()>();
+    let done = Arc::new(AtomicUsize::new(0));
+    let d = done.clone();
+    let w = db.watch(move |w| {
+        w.read(|r| get(r, t, "t:a.0"));
+        entered.send(()).unwrap();
+        let _ = wait.recv();
+        d.fetch_add(1, Ordering::SeqCst);
+    });
+    recv(&rx);
+    let h = std::thread::spawn(move || go.send(()).unwrap());
+    drop(w);
+    assert_eq!(done.load(Ordering::SeqCst), 1);
+    h.join().unwrap();
+    set(&db, t, "t:a.0", 2);
+    db.settle().unwrap();
+    assert_eq!(done.load(Ordering::SeqCst), 1);
+    // a hearing as well
+    let (entered, rx) = channel();
+    let (go, wait) = channel::<()>();
+    let d = done.clone();
+    let h = db.on_fire(t, untyped("t:ring+~0"), move |_| {
+        entered.send(()).unwrap();
+        let _ = wait.recv();
+        d.fetch_add(1, Ordering::SeqCst);
+    });
+    db.commit_fire(t, untyped("t:ring+~0"), &Value::Int(1)).unwrap();
+    recv(&rx);
+    let on = std::thread::spawn(move || go.send(()).unwrap());
+    drop(h);
+    assert_eq!(done.load(Ordering::SeqCst), 2);
+    on.join().unwrap();
+    let slot: Arc<Mutex<Option<Watch>>> = Arc::default();
+    let (n, mine) = (Arc::new(AtomicUsize::new(0)), slot.clone());
+    let m = n.clone();
+    let mut held = slot.lock().unwrap();
+    *held = Some(db.watch(move |w| {
+        w.read(|r| get(r, t, "t:a.0"));
+        m.fetch_add(1, Ordering::SeqCst);
+        drop(mine.lock().unwrap().take());
+    }));
+    drop(held);
+    db.settle().unwrap();
+    set(&db, t, "t:a.0", 3);
+    db.settle().unwrap();
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+}
+
+// notes/listeners.md Principle: a panicking call becomes a notification, and every watch lives on.
+#[test]
+fn a_panicking_call_is_a_notification() {
+    let db = db(0);
+    let t = thing(&db);
+    let _p = db.watch(move |w| assert_eq!(w.read(|r| get(r, t, "t:a.0")), None));
+    let (_w, rx) = follow(&db, move |r| get(r, t, "t:a.0"));
+    db.settle().unwrap();
+    set(&db, t, "t:a.0", 1);
+    db.settle().unwrap();
+    assert_eq!(rx.try_iter().last(), Some(Some(Value::Int(1))));
+    assert_eq!(notified(&db), vec![(osis::core::NotificationKind::Callback, 1)]);
+}
+
+// notes/committed-views.md, Time: with no network and no call made, a node acts on an end as it comes, and tells it.
+#[test]
+fn a_node_with_no_network_tells_an_end() {
+    let mut o = osis::internals::Opening::memory();
+    o.app.internals.seed = Some(5);
+    let db = osis::internals::create(o).unwrap();
+    let t = thing(&db);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    db.commit_with(|w| w.at(t, untyped("t:a.0")).ends(Some(osis::Time(now + 300))).set(&Value::Int(1))).unwrap();
+    let (_w, rx) = follow(&db, move |r| get(r, t, "t:a.0"));
+    assert_eq!(recv(&rx), Some(Value::Int(1)));
+    assert_eq!(recv(&rx), None);
+    // one that the node itself does nothing at
+    db.make_link(t, Role::Read, db.node_root(), osis::LinkOpts { until: Some(osis::Time(now + 900)), single_use: false }).unwrap();
+    let (tx, called) = channel();
+    let w = db.watch(move |_| tx.send(()).unwrap());
+    recv(&called);
+    db.settle().unwrap();
+    // read here, so that osis's thread sleeps already
+    assert_eq!(w.read(|r| r.links().unwrap().len()), 1);
+    recv(&called);
+    assert_eq!(w.read(|r| r.links().unwrap().len()), 0);
+}
+
+// notes/api.md Typed reads: a stored value of another type reads absent to a watch as to `get`, and again once it is one.
+#[test]
+fn a_mistyped_value_reads_absent() {
+    let db = pumped(0);
+    let t = thing(&db);
+    let (_w, rx) = follow(&db, move |r| r.at(t, example::TITLE).get());
+    let now = || {
+        db.settle().unwrap();
+        rx.try_iter().last()
+    };
+    db.commit_set(t, example::TITLE, &"a".to_string()).unwrap();
+    assert_eq!(now(), Some(Ok(Some("a".to_string()))));
+    set(&db, t, "note:title.0", 3);
+    assert_eq!(now(), Some(Ok(None)));
+    assert!(notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))));
+    db.commit_set(t, example::TITLE, &"b".to_string()).unwrap();
+    assert_eq!(now(), Some(Ok(Some("b".to_string()))));
+}
+
+// notes/committed-views.md, What listens: of a commit beside any number of watches, work is in proportion to the reads that
+// something in it moved.
+#[test]
+fn a_commit_costs_the_reads_it_moves_at_n_and_10n() {
+    let cost = |others: usize| {
+        let db = pumped(0);
+        let t = thing(&db);
+        let ws: Vec<Told> = things(&db, others).into_iter().enumerate().map(|(i, o)| {
+            let w = told(&db);
+            w.read(|r| match i % 4 {
+                0 => drop(get(r, o, "t:a.0")),
+                1 => drop(r.aspects(o).unwrap()),
+                2 => drop(r.writes(&Scope::Thing(o), &page(CommitFrom::Newest, 8)).unwrap()),
+                _ => drop(r.at(o, osis::core::GRANTS).get().unwrap()),
+            });
+            w
+        }).collect();
+        let mine = told(&db);
+        mine.read(|r| get(r, t, "t:a.0"));
+        costs::take();
+        set(&db, t, "t:a.0", 1);
+        assert_eq!(mine.calls(&db), 1);
+        let cs = costs::take();
+        assert!(ws.iter().all(|w| w.calls(&db) == 0));
+        (count(&cs, "watch: value read"), count(&cs, "watch: dispatched"))
+    };
+    let few = cost(40);
+    assert_eq!((few, few.1), (cost(400), 1));
+}
+
+// notes/committed-views.md, What listens: a read at a position listens there alone, and loads its pages only, however large
+// the value.
+#[test]
+fn a_position_reads_and_hears_itself() {
+    let db = pumped(0);
+    let pad = "x".repeat(100);
+    let loads = |n: usize| {
+        let t = thing(&db);
+        let big = Value::Map((0..n).map(|i| (Value::Str(format!("k{i}")), Value::Str(format!("{i}{pad}")))).collect());
+        db.commit_set(t, untyped("t:m.0"), &big).unwrap();
+        let put = |k: &str, v: i64| db.commit_with(|w| w.at(t, untyped("t:m.0")).path(p![k]).set(&Value::Int(v))).unwrap();
+        // a second body first: the compaction trigger weighs the aspect then (reading its whole
+        // state, spec/sync-compaction.md §1 trigger), not in the measured step
+        put("k2", 0);
+        let load = |whole: bool, v: i64| {
+            let w = told(&db);
+            w.read(|r| if whole { drop(get(r, t, "t:m.0")) } else { drop(r.at(t, untyped("t:m.0")).path(p!["k1"]).get::<Value>().unwrap()) });
+            if !whole {
+                put("k3", v);
+                assert_eq!(w.calls(&db), 0, "the entry beside it");
+            }
+            put("k1", v);
+            costs::take();
+            assert_eq!(w.calls(&db), 1);
+            count(&costs::take(), "state page load")
+        };
+        (load(false, 0), load(true, 1))
+    };
+    let ((small, whole_small), (large, whole_large)) = (loads(500), loads(5000));
+    // 500 entries fit unpaged; 5000 take about 76 pages
+    assert!(whole_large > 10 * whole_small.max(1), "the counter sees a whole read: {whole_small} -> {whole_large}");
+    assert!(large <= small + 1, "a path read loads its pages only: {small} -> {large}");
+}
+
+// spec/history.md §8, §9: an expiry and a purge change a value with no new write to it: each calls the watch of the position
+// it changed, and not the one beside it.
+#[test]
+fn an_expiry_and_a_purge_are_told_where_they_change_something() {
+    let c = clock();
+    let db = pumped_at(0, &c);
+    let t = thing(&db);
+    let m = || untyped("t:m.0");
+    db.commit_with(|w| w.at(t, m()).path(p!["b"]).set(&Value::Int(1))).unwrap();
+    db.commit_with(|w| w.at(t, m()).ends(Some(osis::Time(T0 + 5_000))).path(p!["a"]).set(&Value::Int(1))).unwrap();
+    let cid = commit_with(&db, |w| w.at(t, m()).path(p!["c"]).set(&Value::Int(1))).stamp.id;
+    let ws: Vec<Told> = ["a", "b", "c"].into_iter().map(|k| {
+        let w = told(&db);
+        assert_eq!(w.read(|r| r.at(t, m()).path(p![k]).get::<i64>().unwrap()), Some(1));
+        w
+    }).collect();
+    let calls = || ws.iter().map(|w| w.calls(&db)).collect::<Vec<_>>();
+    c.advance(6_000);
+    db.engine(|e| e.tick()).unwrap();
+    assert_eq!(calls(), [1, 0, 0]);
+    db.commit_with(|w| w.at(t, m()).purge(osis::Purge::Commit(cid))).unwrap();
+    assert_eq!(calls(), [0, 0, 1]);
+}
+
+// notes/listeners.md Principle, spec/sync-status.md §3: how a thing syncs, or everything, is read and listened to as anything else:
+// told as it changes, in a reading of one moment with the rest. A thing not here is an error until it comes.
+#[test]
+fn how_things_sync_is_watched() {
+    use osis::SyncState::*;
+    let c = clock();
+    let net = osis::internals::ManualNet::new(c.clone());
+    let on = |seed: u64| {
+        let mut o = cfg(seed, MemStore::new(), &c);
+        o.app.internals.net = Some(net.clone());
+        o.app.internals.pump = true;
+        osis::internals::create(o).unwrap()
+    };
+    let (a, b) = (on(1), on(2));
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let t = thing(&a);
+    let (wa, wb) = (told(&a), told(&b));
+    let all = a.node_root();
+    let at_a = || wa.read(|r| (r.status(t).unwrap().state, r.status(all).unwrap().state, get(r, t, "t:a.0")));
+    assert_eq!(at_a(), (Synced, Synced, None), "nobody else may hold it");
+    assert_eq!(wb.read(|r| r.status(t)), Err(Error::UnknownThing { tid: t }));
+    let link = a.make_link(t, Role::Read, a.node_root(), Default::default()).unwrap();
+    assert_eq!(net.drive(b.redeem(&link, b.node_root())).0.unwrap(), t);
+    net.run();
+    assert_eq!(wb.calls(&b), 1);
+    assert_eq!(wb.read(|r| r.status(t).unwrap().state), Synced);
+    assert_eq!((wa.calls(&a), at_a()), (1, (Synced, Synced, None)));
+    net.set_online(1, false);
+    net.run();
+    assert_eq!((wa.calls(&a), at_a()), (1, (NotConnected, NotConnected, None)));
+    // what nothing reads of it any more is kept up no more
+    wa.read(|r| get(r, t, "t:a.0"));
+    net.set_online(1, true);
+    net.run();
+    assert_eq!(wa.calls(&a), 0);
+}
+
+// spec/links.md §1: the links listed, and whether an actor is known, are read and listened to as anything else; a link's end
+// comes with no commit.
+#[test]
+fn links_and_who_is_known_are_watched() {
+    let c = clock();
+    let db = pumped_at(0, &c);
+    let other = crate::common::db(9);
+    let t = thing(&db);
+    let (links, known) = (told(&db), told(&db));
+    let listed = || links.read(|r| r.links().unwrap().len());
+    assert_eq!(listed(), 0);
+    assert!(!known.read(|r| r.knows(other.node_actor()).unwrap()));
+    db.make_link(t, Role::Read, db.node_root(), osis::LinkOpts { until: Some(osis::Time(T0 + 5_000)), single_use: false }).unwrap();
+    assert_eq!((links.calls(&db), known.calls(&db), listed()), (1, 0, 1));
+    osis::internals::meet(&db, &other, other.node_actor()).unwrap();
+    assert_eq!((known.calls(&db), known.read(|r| r.knows(other.node_actor()).unwrap())), (1, true));
+    links.calls(&db);
+    listed();
+    c.advance(6_000);
+    db.engine(|e| e.tick()).unwrap();
+    assert_eq!((links.calls(&db), listed()), (1, 0), "it ended");
+}
+
+// notes/listeners.md Principle, spec/sync-transport.md §6 (A client's roles): a watch on a handle acting as a thing's client tells
+// what that one reads and nothing else: of a thing it may not read, nothing.
+#[test]
+fn a_watch_reads_as_its_handle() {
+    let db = pumped(0);
+    let (seen, hid) = (thing(&db), thing(&db));
+    let (client, _) = db.add_client(db.node_root(), None).unwrap();
+    let (other, _) = db.add_client(db.node_root(), None).unwrap();
+    db.set_role(seen, client, full(Role::Read), Default::default()).unwrap();
+    for t in [seen, hid] {
+        keep_day(&db, t, &["t:x.0"]);
+    }
+    let a = db.acting_as(client);
+    type What = fn(&Reads, Tid) -> String;
+    let all: [What; 5] = [
+        |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).get()),
+        |r, t| format!("{:?}", r.at(t, untyped("t:x.0")).path(osis::Path::root()).get::<Value>()),
+        |r, t| format!("{:?}", r.aspects(t)),
+        |r, t| format!("{:?}", r.at(t, osis::core::GRANTS).get()),
+        |r, t| format!("{:?}", r.writes(&Scope::Thing(t), &page(CommitFrom::Newest, 9)).map(|p| p.commits)),
+    ];
+    let ws: Vec<(Tid, What, Told)> = [seen, hid].into_iter().flat_map(|t| all.map(|f| (t, f))).map(|(t, f)| {
+        let w = told(&a);
+        w.read(|r| f(r, t));
+        (t, f, w)
+    }).collect();
+    for t in [seen, hid] {
+        set(&db, t, "t:x.0", 7);
+        db.set_role(t, other, full(Role::Read), Default::default()).unwrap();
+    }
+    for (i, (t, f, w)) in ws.iter().enumerate() {
+        assert_eq!(w.calls(&db), usize::from(*t == seen), "{i}");
+        assert_eq!(w.read(|r| f(r, *t)), f(&a, *t));
+        assert!(*t == seen || f(&a, *t) != f(&db, *t), "the node reads it otherwise: the case is reached");
+    }
+}
+
+// `role_on` has no address of its own: it hears every change of grants and keys, and tells on a
+// changed answer only.
+#[test]
+fn role_on_hears_roles_and_compares() {
+    let (a, b, _) = shared();
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let w = told(&b);
+    assert_eq!(w.read(|r| r.role_on(t).unwrap()), None);
+    a.commit_set(t, untyped("t:a.0"), &Value::Int(1)).unwrap();
+    deliver(&a, &b);
+    assert_eq!(w.calls(&b), 1, "the thing's roles arrived");
+    assert!(w.read(|r| r.role_on(t).unwrap()).is_some());
+    let other = a.commit_with(|w| w.create_held()).unwrap();
+    deliver(&a, &b);
+    b.settle().unwrap();
+    let _ = other;
+    assert_eq!(w.calls(&b), 0, "another thing's grants: the answer here is unchanged");
+}
+
+// spec/actors.md §9, notes/listeners.md Principle: an actor that expires ends the roles held through it with no
+// commit; a watch of `role_on` or `actors` hears it then (the node wakes at that time), with nothing before it.
+#[test]
+fn an_actor_expiring_ends_the_roles_read_through_it() {
+    let c = clock();
+    let net = osis::internals::ManualNet::new(c.clone());
+    // the hold is written before bob holds g's record: told not held at once (spec/sync-set.md
+    // §2 Not held); the role gone: the node lost access
+    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
+    let mut o = cfg(2, MemStore::new(), &c);
+    o.app.internals.pump = true;
+    o.app.internals.net = Some(net.clone());
+    let bob = osis::internals::create(o).unwrap();
+    let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
+    deliver(&bob, &alice);
+    let g = thing(&alice);
+    let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
+    alice.set_role(brief, bob.author(), crate::common::full(Role::Read), Default::default()).unwrap();
+    alice.set_role(g, actor, crate::common::full(Role::Read), Default::default()).unwrap();
+    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(g)).unwrap(); w.commit().unwrap(); }
+    deliver(&alice, &bob);
+    crate::common::told(&alice, &bob, g);
+    { let mut w = bob.write(); w.at(bob.node_root(), osis::core::HOLDS).add(&osis::Strong(brief)).unwrap(); w.commit().unwrap(); }
+    crate::common::told(&alice, &bob, brief);
+    deliver(&alice, &bob);
+    let (roles, actors) = (told(&bob), told(&bob));
+    assert_eq!(roles.read(|r| r.role_on(g).unwrap()), Some(Role::Read));
+    assert!(actors.read(|r| r.actors(brief).unwrap()).contains(&actor));
+    net.advance(30_000);
+    assert_eq!((roles.calls(&bob), actors.calls(&bob)), (0, 0), "nothing ended yet");
+    net.advance(60_000);
+    assert_eq!((roles.calls(&bob), actors.calls(&bob)), (1, 1), "it expired");
+    assert_eq!(roles.read(|r| r.role_on(g).unwrap()), None);
+    assert!(actors.read(|r| r.actors(brief).unwrap()).is_empty());
+}
+
+// notes/api.md Backlinks: a page of backlinks hears a reference to its thing appear, and
+// nothing of a reference to another.
+#[test]
+fn backlinks_hear_their_thing() {
+    let db = pumped(14);
+    let (a, x, y) = (thing(&db), thing(&db), thing(&db));
+    let w = told(&db);
+    assert!(w.read(|r| r.backlinks(x, &Default::default()).unwrap()).backlinks.iter().all(|b| b.tid == crate::common::home(&db)), "the account's strong alone");
+    db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(y))).unwrap();
+    assert_eq!(w.calls(&db), 0);
+    db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
+    assert_eq!(w.calls(&db), 1);
+}
+
+// notes/api.md Backlinks: a page of one aspect's backlinks reads that aspect's alone and
+// hears nothing of a reference to its thing on another aspect.
+#[test]
+fn backlinks_of_an_aspect_hear_that_aspect() {
+    let db = pumped(15);
+    let (a, x) = (thing(&db), thing(&db));
+    let q = osis::BacklinkQuery { aspect: Some(ak("t:b.0")), ..Default::default() };
+    let w = told(&db);
+    assert!(w.read(|r| r.backlinks(x, &q).unwrap()).backlinks.is_empty());
+    db.commit_with(|w| w.at(a, untyped("t:a.0")).set(&Value::Weak(x))).unwrap();
+    assert_eq!(w.calls(&db), 0, "another aspect's reference");
+    assert!(db.backlinks(x, &q).unwrap().backlinks.is_empty());
+    db.commit_with(|w| w.at(a, untyped("t:b.0")).set(&Value::Weak(x))).unwrap();
+    assert_eq!(w.calls(&db), 1);
+    let page = db.backlinks(x, &q).unwrap();
+    assert_eq!(page.backlinks.iter().map(|b| (b.tid, b.ak.as_str())).collect::<Vec<_>>(), vec![(a, "t:b.0")]);
+    assert_eq!(db.backlinks(x, &Default::default()).unwrap().backlinks.iter().filter(|b| b.tid == a).count(), 2, "every aspect's");
+}
+
+// notes/committed-views.md: a watch's read waits for no writer, and what a writer did meanwhile, which the read does not
+// show, is told
+#[test]
+fn a_read_beside_a_writer_misses_nothing() {
+    let db = pumped(0);
+    let t = thing(&db);
+    set(&db, t, "t:a.0", 1);
+    let w = told(&db);
+    db.engine(|e| {
+        let mut m = osis_engine::Mutation::new();
+        m.set(t, &untyped("t:a.0"), &Value::Int(2)).unwrap();
+        e.write(m).unwrap();
+        let got = std::thread::scope(|s| s.spawn(|| w.read(|r| get(r, t, "t:a.0"))).join().unwrap());
+        assert_eq!(got, Some(Value::Int(1)), "as the writer last left it");
+    });
+    assert_eq!(w.calls(&db), 1);
+    assert_eq!(w.read(|r| get(r, t, "t:a.0")), Some(Value::Int(2)));
+    assert_eq!(w.calls(&db), 0);
+}
+
+// notes/committed-views.md, Time: a read past an end the writer has not acted on waits until it has
+#[test]
+fn a_read_past_an_end_waits_for_a_busy_writer() {
+    let c = clock();
+    let db = pumped_at(0, &c);
+    let t = thing(&db);
+    db.commit_with(|w| w.at(t, untyped("t:a.0")).ends(Some(osis::Time(T0 + 1000))).set(&Value::Int(1))).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        let read = db.engine(|_| {
+            c.advance(2000);
+            let read = s.spawn(|| {
+                tx.send(()).unwrap();
+                db.at(t, untyped("t:a.0")).get().unwrap()
+            });
+            rx.recv().unwrap();
+            // time for a read that does not wait to answer
+            std::thread::sleep(Duration::from_millis(50));
+            read
+        });
+        assert_eq!(read.join().unwrap(), None);
+    });
+}
+
+// spec/history.md §13 listing: a page hears a commit it lists (and none elsewhere).
+#[test]
+fn a_page_of_commits_hears_the_address() {
+    let db = pumped(0);
+    let (a, b) = (thing(&db), thing(&db));
+    keep_day(&db, a, &["t:a.0"]);
+    db.settle().unwrap();
+    let w = told(&db);
+    w.read(|r| r.writes(&Scope::Thing(a), &page(CommitFrom::Newest, 8)).unwrap());
+    set(&db, b, "t:a.0", 1);
+    assert_eq!(w.calls(&db), 0);
+    set(&db, a, "t:a.0", 1);
+    assert_eq!(w.calls(&db), 1);
+}
+
+// `commit(id)` hears that commit alone: another write at its
+// address leaves it be, a purge of it is heard (a quote moves with its message only).
+#[test]
+fn a_commit_read_hears_its_commit_alone() {
+    let db = pumped(0);
+    let t = thing(&db);
+    typed_any(&db, &["t:k.0"]);
+    keep_day(&db, t, &["t:k.0"]);
+    let k = kept(&db, &ak("t:k.0"));
+    let c = commit_with(&db, |w| w.at(t, k.clone()).set(&Value::Int(1))).stamp.id;
+    db.settle().unwrap();
+    let w = told(&db);
+    assert!(w.read(|r| r.at(t, k.clone()).commit(c).unwrap().is_some()));
+    db.commit_set(t, k.clone(), &Value::Int(2)).unwrap();
+    assert_eq!(w.calls(&db), 0, "another commit there");
+    db.commit_with(|w| w.at(t, k.clone()).purge(osis::Purge::Commit(c))).unwrap();
+    assert_eq!(w.calls(&db), 1, "it, purged");
+}
+
+// A reading that reads one address twice is what a harness finds through `read_counts`; each is one read.
+#[test]
+fn read_counts_say_what_a_reading_read_twice() {
+    let db = pumped(0);
+    let t = thing(&db);
+    let w = told(&db);
+    costs::take();
+    w.read(|r| (get(r, t, "t:a.0"), get(r, t, "t:a.0"), get(r, t, "t:b.0")));
+    assert_eq!(count(&costs::take(), "read: engine"), 3);
+    let by = |k: &str| osis::internals::read_counts(&w.0).into_iter().find(|(a, _)| a.contains(k)).map(|x| x.1);
+    assert_eq!((by("t:a.0"), by("t:b.0")), (Some(2), Some(1)));
+    w.read(|r| get(r, t, "t:a.0"));
+    assert_eq!((by("t:a.0"), by("t:b.0")), (Some(1), None));
+}
+
+// a watch of `role_on` or `actors` reads again only when what it read
+// moved. At n and 10n things read, a grant on another thing reads none of them
+// again.
+#[test]
+fn role_reads_follow_their_thing_at_n_and_10n() {
+    let other = db(9);
+    let cost = |n: usize| {
+        let a = pumped(0);
+        // the delivery's pass ends as it returns: what it brought that nothing needs (the other's
+        // profile) goes before the measure
+        deliver(&other, &a);
+        let ts: Vec<Tid> = (0..n).map(|_| thing(&a)).collect();
+        let x = thing(&a);
+        let w = told(&a);
+        w.read(|r| for t in &ts {
+            assert_eq!(r.role_on(*t).unwrap(), Some(Role::Admin));
+            assert!(r.actors(*t).unwrap().is_empty());
+        });
+        a.settle().unwrap();
+        costs::take();
+        a.set_role(x, other.author(), crate::common::full(Role::Read), Default::default()).unwrap();
+        a.settle().unwrap();
+        let cs = costs::take();
+        assert_eq!(w.calls(&a), 0, "their answers stand");
+        (count(&cs, "watch: dispatched"), count(&cs, "watch: follows"))
+    };
+    assert_eq!(cost(10), cost(100));
 }
 
 // notes/notifications.md, Who reads them: malformed data from a peer is a `refused`
@@ -143,235 +735,12 @@ fn a_malformed_commit_is_a_refused_notification() {
     let db = db(0);
     let (tx, rx) = channel();
     let node = db.node_root();
-    let _s = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
+    let _s = db.on_fire(node, osis::core::NOTIFICATION, move |c| tx.send(c).unwrap());
     let _ = db.engine(|e| e.ingest(&[0xff, 0x00, 0x01], Vec::new()));
-    let osis::CommitEvent::Commit { commit: Some(c), .. } = recv(&rx) else { panic!("a fire") };
+    let c = recv(&rx).unwrap();
     let osis::Body::Held(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
     assert!(matches!(&n.kind, Some(osis::core::NotificationKind::Refused(x)) if x.reason == osis::core::Refusal::Malformed), "{n:?}");
     assert_eq!((n.count, c.stamp.author), (1, db.node_actor()), "fired by the node");
-}
-
-// notes/api.md Watching, Fixed directions: watches fire on remote writes: a commit made on
-// node A and delivered to node B (engine-level delivery, as LocalPeer does) fires B's watch
-// with Origin::Remote naming A.
-#[test]
-fn two_nodes_remote_watch() {
-    let a = db(1);
-    let b = db(2);
-    let k = ak("t:x.0");
-    let t = thing(&a);
-    // b reads t
-    deliver(&b, &a);
-    a.set_role(t, b.author(), crate::common::full(Role::Read), Default::default()).unwrap();
-    { let mut w = b.write(); w.at(b.node_root(), osis::core::HOLDS).add(&osis::Strong(t)).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&a, &b, t);
-    deliver(&a, &b);
-    let (tx, rx) = channel();
-    let _s = b.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    let w = watched(&b, t, osis::DynamicAspectKey::untyped(k.clone())).unwrap();
-    assert_eq!(recv(&rx).origin, Origin::Initial);
-    let done = commit_with(&a, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(9)));
-    deliver(&a, &b);
-    let c = recv(&rx);
-    assert!(matches!(c.origin, Origin::Remote(ref i) if i.author == a.author() && i.id == done.stamp.id));
-    assert_eq!(c.value, Ok(Some(Value::Int(9))));
-    assert!(w.changed_timeout(Duration::from_secs(20)));
-    assert_eq!(w.current().unwrap(), Some(Value::Int(9)));
-}
-
-/// Blocks the dispatcher inside a call on `t`'s `k` until the returned sender fires; the count
-/// is of the calls that returned.
-fn block_dispatcher(db: &Osis, t: osis::Tid, k: &osis::Ak) -> (osis::Subscription, std::sync::mpsc::Sender<()>, Arc<Mutex<usize>>) {
-    let (go_tx, go_rx) = channel::<()>();
-    let (in_tx, in_rx) = channel();
-    let go_rx = Mutex::new(go_rx);
-    let done = Arc::new(Mutex::new(0));
-    let d2 = done.clone();
-    let s = db
-        .at(t, osis::DynamicAspectKey::untyped(k.clone()))
-        .on_change(move |_, c| {
-            if c.origin != Origin::Initial {
-                in_tx.send(()).unwrap();
-                go_rx.lock().unwrap().recv().unwrap();
-                *d2.lock().unwrap() += 1;
-            }
-        })
-        .unwrap();
-    db.settle();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    recv(&in_rx);
-    (s, go_tx, done)
-}
-
-// notes/api.md Watching: a call that folds several queued commits in carries the newest
-// one's source, and the later events are not delivered again.
-#[test]
-fn coalesced_call_carries_newest_source() {
-    let db = db(0);
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    let (tx, rx) = channel();
-    let _s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    db.settle();
-    assert_eq!(recv(&rx).origin, Origin::Initial);
-    let (_gate, go, _) = block_dispatcher(&db, thing(&db), &ak("t:gate.0"));
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    let last = commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(2)));
-    go.send(()).unwrap();
-    db.settle();
-    let calls: Vec<_> = rx.try_iter().collect();
-    assert_eq!(calls.len(), 1);
-    assert!(matches!(calls[0].origin, Origin::Local(ref i) if i.id == last.stamp.id));
-    assert_eq!(calls[0].value, Ok(Some(Value::Int(2))));
-}
-
-// notes/api.md Watching: an error (TooLarge) is delivered for every change, never coalesced
-// away as "unchanged".
-#[test]
-fn errors_not_coalesced() {
-    let c = clock();
-    let mut cf = cfg(0, MemStore::new(), &c);
-    cf.app.read_limit = 1000;
-    let db = osis::internals::create(cf).unwrap();
-    let k = ak("t:big.0");
-    let t = thing(&db);
-    let (tx, rx) = channel();
-    let _s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c.value).unwrap()).unwrap();
-    let w = watched(&db, t, osis::DynamicAspectKey::untyped(k.clone())).unwrap();
-    for i in 0..2u8 {
-        db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Bytes(vec![i; 2000])).unwrap();
-        db.settle();
-    }
-    let errs: Vec<_> = rx.try_iter().filter(|v| matches!(v, Err(osis::Error::TooLarge { limit: 1000 }))).collect();
-    assert_eq!(errs.len(), 2);
-    assert!(w.try_changed());
-    assert!(matches!(w.current(), Err(osis::Error::TooLarge { limit: 1000 })));
-}
-
-// notes/api.md Watching: a panicking callback becomes a notification; the dispatcher lives on.
-#[test]
-fn panicking_callback_is_a_notification() {
-    let db = db(0);
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    let _p = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(|_, c| assert_eq!(c.origin, Origin::Initial)).unwrap();
-    let (tx, rx) = channel();
-    let _s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c.value).unwrap()).unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    db.settle();
-    assert_eq!(rx.try_iter().last(), Some(Ok(Some(Value::Int(1)))));
-    assert_eq!(notified(&db), vec![(osis::core::NotificationKind::Callback, 1)]);
-}
-
-// notes/api.md Watching: dropping a Subscription off the dispatcher waits for a call in
-// flight; no call runs after drop returns.
-#[test]
-fn drop_waits_for_call_in_flight() {
-    let db = db(0);
-    let (k, t) = (ak("t:x.0"), thing(&db));
-    let (s, go_tx, done) = block_dispatcher(&db, t, &k);
-    let h = std::thread::spawn(move || go_tx.send(()).unwrap());
-    drop(s);
-    assert_eq!(*done.lock().unwrap(), 1);
-    h.join().unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(2)).unwrap();
-    db.settle();
-    assert_eq!(*done.lock().unwrap(), 1);
-}
-
-// notes/api.md Typed reads: a watch and an `on_change` of a typed key read a stored value of
-// another type as absent (the untyped value stays readable).
-#[test]
-fn mistyped_value_watches_absent() {
-    let db = db(0);
-    let t = thing(&db);
-    db.commit_set(t, example::TITLE, &"a".to_string()).unwrap();
-    let w = watched(&db, t, example::TITLE).unwrap();
-    let (tx, rx) = channel();
-    let _s = db.at(t, example::TITLE).on_change(move |_, c| tx.send(c.value).unwrap()).unwrap();
-    assert_eq!(recv(&rx), Ok(Some("a".to_string())));
-    db.commit_set(t, untyped("note:title.0"), &Value::Int(3)).unwrap();
-    assert_eq!(recv(&rx), Ok(None));
-    db.settle();
-    assert!(w.try_changed());
-    assert_eq!(w.current(), Ok(None));
-    db.commit_set(t, example::TITLE, &"b".to_string()).unwrap();
-    assert_eq!(recv(&rx), Ok(Some("b".to_string())));
-}
-
-// notes/api.md Watching: with `Dispatcher::Pump` callbacks run only inside `settle`, on the
-// calling thread, in order; the wake callback fires once per commit of due callbacks, outside the
-// node lock; inside a callback `settle` returns at once, `close` fails, a write's callback
-// runs in the same pump, and a subscription dropped there stops.
-#[test]
-fn pump_dispatcher_runs_callbacks_in_settle() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let wakes = Arc::new(AtomicUsize::new(0));
-    let mut c = cfg(0, MemStore::new(), &clock());
-    let w2 = wakes.clone();
-    // the wake runs after the node lock is released: calling the node there is safe
-    let weak: Arc<std::sync::OnceLock<osis::WeakOsis>> = Arc::default();
-    let weak2 = weak.clone();
-    c.app.dispatch = osis::Dispatcher::Pump(Arc::new(move || {
-        w2.fetch_add(1, Ordering::SeqCst);
-        if let Some(db) = weak2.get().and_then(|w| w.upgrade()) {
-            let _ = db.aspects(db.node_root());
-        }
-    }));
-    let db = osis::internals::create(c).unwrap();
-    weak.set(db.downgrade()).unwrap();
-    db.settle();
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    db.settle();
-    let base = wakes.load(Ordering::SeqCst);
-    let calls = Arc::new(Mutex::new(Vec::new()));
-    let me = std::thread::current().id();
-    let c2 = calls.clone();
-    let k2 = k.clone();
-    let _s = db
-        .at(t, osis::DynamicAspectKey::untyped(k.clone()))
-        .on_change(move |db, c| {
-            db.settle();
-            assert!(db.clone().close().is_err());
-            if c.value == Ok(Some(Value::Int(1))) {
-                db.commit_set(t, osis::DynamicAspectKey::untyped(k2.clone()), &Value::Int(2)).unwrap();
-            }
-            c2.lock().unwrap().push((std::thread::current().id(), c.value.unwrap()));
-        })
-        .unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    assert!(calls.lock().unwrap().is_empty(), "nothing runs before settle");
-    assert_eq!(wakes.load(Ordering::SeqCst), base + 1, "one wake for the batch");
-    db.settle();
-    assert_eq!(*calls.lock().unwrap(), vec![(me, None), (me, Some(Value::Int(1))), (me, Some(Value::Int(2)))], "on this thread, in order");
-    db.settle();
-    assert_eq!(calls.lock().unwrap().len(), 3);
-    // a subscription dropped inside a callback stops
-    let n = Arc::new(Mutex::new(0));
-    let slot: Arc<Mutex<Option<osis::Subscription>>> = Arc::new(Mutex::new(None));
-    let (n2, slot2) = (n.clone(), slot.clone());
-    let s = db
-        .at(t, osis::DynamicAspectKey::untyped(k.clone()))
-        .on_change(move |_, _| {
-            *n2.lock().unwrap() += 1;
-            drop(slot2.lock().unwrap().take());
-        })
-        .unwrap();
-    *slot.lock().unwrap() = Some(s);
-    db.settle();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(3)).unwrap();
-    db.settle();
-    assert_eq!(*n.lock().unwrap(), 1);
-    // another thread's settle pumps too
-    let db2 = db.clone();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(4)).unwrap();
-    let other = std::thread::spawn(move || {
-        db2.settle();
-        std::thread::current().id()
-    });
-    let id = other.join().unwrap();
-    assert_eq!(calls.lock().unwrap().last(), Some(&(id, Some(Value::Int(4)))));
 }
 
 // promise: nothing-discarded
@@ -406,238 +775,7 @@ fn a_parked_commit_is_told_once() {
     assert_eq!(parked, vec![(Some(id), 1)], "told once");
 }
 
-// Path listeners (notes/listeners.md, step 5): a path listener is called exactly when the
-// value at its path differs after a transaction, from any cause.
-
-fn map(kv: &[(&str, i64)]) -> Value {
-    Value::Map(kv.iter().map(|(k, v)| (Value::Str((*k).into()), Value::Int(*v))).collect())
-}
-
-/// What a path listener heard: each value with its origin.
-type Heard = std::sync::mpsc::Receiver<(osis::Result<Option<Value>>, Origin)>;
-
-/// A listener at `path` of `t`'s `k`, and what it heard.
-fn at_path(db: &Osis, t: osis::Tid, k: &str, path: osis::Path) -> (osis::Subscription, Heard) {
-    let (tx, rx) = channel();
-    let s = db.at(t, untyped(k)).path(path).on_change::<Value>(move |_, c| tx.send((c.value, c.origin)).unwrap()).unwrap();
-    (s, rx)
-}
-
-/// The values heard since the last call.
-fn heard(db: &Osis, rx: &Heard) -> Vec<osis::Result<Option<Value>>> {
-    db.settle();
-    rx.try_iter().map(|x| x.0).collect()
-}
-
-// notes/listeners.md (step 5), notes/api.md Typed reads: a value that does not read as the
-// listener's type reads `None` (a `mismatch` notification), as `get` reads it; a path the schema
-// does not have fails `Type` at registration.
-#[test]
-fn path_listener_mismatch_reads_none() {
-    let db = db(0);
-    let t = thing(&db);
-    db.commit_set(t, untyped("t:m.0"), &map(&[("a", 1)])).unwrap();
-    let (tx, rx) = channel();
-    let _s = db.at(t, untyped("t:m.0")).path(osis::p!["a"]).on_change::<i64>(move |_, c| tx.send(c.value).unwrap()).unwrap();
-    assert_eq!(recv(&rx), Ok(Some(1)));
-    db.commit_with(|w| w.at(t, untyped("t:m.0")).path(osis::p!["a"]).set(&Value::Str("x".into()))).unwrap();
-    assert_eq!(recv(&rx), Ok(None));
-    assert_eq!(db.at(t, untyped("t:m.0")).path(osis::p!["a"]).get::<i64>().unwrap(), None, "as get reads it");
-    db.settle();
-    assert!(notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))));
-    // `note:title.0` is a string: no position inside it
-    assert!(matches!(db.at(t, example::TITLE).path(osis::Path(vec![osis::Step::Index(0)])).on_change::<Value>(|_, _| {}), Err(osis::Error::Type { .. })));
-}
-
-// notes/listeners.md (step 5): N listeners on N entries and one write: one call, one read
-// per listener (`watch: value read`) and none for listeners elsewhere, each reading only its entry: the pages a listener's
-// read loads stay flat as the map grows tenfold, where a whole-aspect watch's grow with it.
-#[test]
-fn path_listeners_one_write_one_call_n_reads() {
-    use osis::internals::costs;
-    let mut c = cfg(0, MemStore::new(), &clock());
-    c.app.dispatch = osis::Dispatcher::Pump(Arc::new(|| {}));
-    let db = osis::internals::create(c).unwrap();
-    let t = thing(&db);
-    let pad = "x".repeat(100);
-    let big = |n: usize| Value::Map((0..n).map(|i| (Value::Str(format!("k{i}")), Value::Str(format!("{i}{pad}")))).collect());
-    db.commit_set(t, untyped("t:m.0"), &big(20)).unwrap();
-    let calls = Arc::new(Mutex::new(0usize));
-    let subs: Vec<_> = (0..20)
-        .map(|i| {
-            let calls = calls.clone();
-            db.at(t, untyped("t:m.0")).path(osis::p![format!("k{i}").as_str()]).on_change::<Value>(move |_, _| *calls.lock().unwrap() += 1).unwrap()
-        })
-        .collect();
-    // listeners on another aspect of the thing and on the same aspect of another thing: no read
-    let t2 = thing(&db);
-    db.commit_set(t2, untyped("t:m.0"), &big(20)).unwrap();
-    db.commit_set(t, untyped("t:o.0"), &big(20)).unwrap();
-    let others: Vec<_> = [(t, "t:o.0"), (t2, "t:m.0")].into_iter().map(|(x, k)| db.at(x, untyped(k)).path(osis::p!["k3"]).on_change::<Value>(|_, _| {}).unwrap()).collect();
-    db.settle();
-    *calls.lock().unwrap() = 0;
-    db.commit_with(|w| w.at(t, untyped("t:m.0")).path(osis::p!["k3"]).set(&Value::Int(0))).unwrap();
-    costs::take();
-    db.settle();
-    let n = |cs: &[(&str, Duration, u64)], name: &str| cs.iter().find(|x| x.0 == name).map_or(0, |x| x.2);
-    let cs = costs::take();
-    assert_eq!(*calls.lock().unwrap(), 1, "one call");
-    assert_eq!(n(&cs, "watch: value read"), 20, "one read per listener: {cs:?}");
-    drop((subs, others));
-    // the pages a read loads, at n and 10n entries: one path listener, then one whole-aspect
-    // watch, on one map
-    let loads = |n_entries: usize| {
-        let t = thing(&db);
-        db.commit_set(t, untyped("t:m.0"), &big(n_entries)).unwrap();
-        // a second body first: the compaction trigger weighs the aspect then (reading its whole
-        // state, spec/sync-compaction.md §1 trigger), not in the measured step
-        db.commit_with(|w| w.at(t, untyped("t:m.0")).path(osis::p!["k2"]).set(&Value::Int(0))).unwrap();
-        let load = |whole: bool, v: i64| {
-            let _s = if whole {
-                db.at(t, untyped("t:m.0")).on_change(|_, _| {}).unwrap()
-            } else {
-                db.at(t, untyped("t:m.0")).path(osis::p!["k1"]).on_change::<Value>(|_, _| {}).unwrap()
-            };
-            db.settle();
-            db.commit_with(|w| w.at(t, untyped("t:m.0")).path(osis::p!["k1"]).set(&Value::Int(v))).unwrap();
-            costs::take();
-            db.settle();
-            let cs = costs::take();
-            assert_eq!(n(&cs, "watch: value read"), 1);
-            n(&cs, "state page load")
-        };
-        (load(false, 0), load(true, 1))
-    };
-    let ((small, whole_small), (large, whole_large)) = (loads(500), loads(5000));
-    // 500 entries fit unpaged; 5000 take about 76 pages
-    assert!(whole_large > 10 * whole_small.max(1), "the counter sees a whole read: {whole_small} -> {whole_large}");
-    assert!(large <= small + 1, "a path read loads its pages only: {small} -> {large}");
-}
-
-// notes/listeners.md (step 5), spec/history.md §8, spec/history.md §9: an expiry and a purge change a value
-// with no new write to it: each calls the listener at the path it changed, and not the one beside
-// it.
-#[test]
-fn path_listener_hears_an_expiry_and_a_purge() {
-    let c = clock();
-    let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    let t = thing(&db);
-    let m = || untyped("t:m.0");
-    db.commit_with(|w| w.at(t, m()).path(osis::p!["b"]).set(&Value::Int(1))).unwrap();
-    let mut w = db.write();
-    w.at(t, m()).ends(Some(osis::Time(T0 + 5_000))).path(osis::p!["a"]).set(&Value::Int(1)).unwrap();
-    w.commit().unwrap();
-    let mut w = db.write();
-    w.at(t, m()).path(osis::p!["c"]).set(&Value::Int(1)).unwrap();
-    let cid = w.commit().unwrap().unwrap().stamp.id;
-    let (_a, a) = at_path(&db, t, "t:m.0", osis::p!["a"]);
-    let (_b, b) = at_path(&db, t, "t:m.0", osis::p!["b"]);
-    let (_c, cc) = at_path(&db, t, "t:m.0", osis::p!["c"]);
-    db.settle();
-    for rx in [&a, &b, &cc] {
-        assert_eq!(rx.try_iter().map(|x| x.0).collect::<Vec<_>>(), vec![Ok(Some(Value::Int(1)))]);
-    }
-    c.advance(6_000);
-    db.engine(|e| e.tick()).unwrap();
-    db.settle();
-    assert_eq!(a.try_iter().collect::<Vec<_>>(), vec![(Ok(None), Origin::Derived(DerivedFrom::Expired))]);
-    assert!(heard(&db, &b).is_empty() && heard(&db, &cc).is_empty(), "the entries beside it");
-    db.commit_with(|w| w.at(t, m()).purge(osis::Purge::Commit(cid))).unwrap();
-    assert_eq!(heard(&db, &cc), vec![Ok(None)], "the purged write's entry");
-    assert!(heard(&db, &a).is_empty() && heard(&db, &b).is_empty(), "the entries beside it");
-}
-
-// notes/api.md Watching (a callback reads as its subscriber), spec/sync-transport.md §6 (A client's
-// roles): every local watch taken on a handle acting as a thing tells what that thing
-// reads and nothing else. Invariant: after the node writes a thing the client may not read and
-// changes its grants, no watch on it tells anything past its first call (absent, no grants).
-// Differential: each watch's last word equals the acting handle's own read, which on the hidden
-// thing differs from the node's. Inputs: the node writes and grants; the client's roles come
-// from the node's grants only.
-#[test]
-fn a_watch_reads_as_its_acting_subscriber() {
-    let db = db(0);
-    let k = untyped("t:x.0");
-    let (seen, hid) = (thing(&db), thing(&db));
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
-    let (other, _) = db.add_client(db.node_root(), None).unwrap();
-    db.set_role(seen, client, crate::common::full(Role::Read), Default::default()).unwrap();
-    let a = db.acting_as(client);
-    type Told = Arc<Mutex<Vec<String>>>;
-    let log = |t: &Told, s: String| t.lock().unwrap().push(s);
-    let mut subs = Vec::new();
-    let mut watches: Vec<(osis::Tid, &str, Told)> = Vec::new();
-    let set_fired = Arc::new(Mutex::new(0usize));
-    let f2 = set_fired.clone();
-    let set = osis::ReadSet::new(move |_| *f2.lock().unwrap() += 1);
-    for t in [seen, hid] {
-        let (v, p, th, g, c): (Told, Told, Told, Told, Told) = Default::default();
-        let x = v.clone();
-        subs.push(a.at(t, k.clone()).on_change(move |_, ch| log(&x, format!("{:?}", ch.value))).unwrap());
-        let x = p.clone();
-        subs.push(a.at(t, k.clone()).path(osis::Path::root()).on_change::<Value>(move |_, ch| log(&x, format!("{:?}", ch.value))).unwrap());
-        let x = th.clone();
-        subs.push(a.on_thing_change(t, move |_, ch| log(&x, format!("{} {:?}", ch.ak, ch.value))).unwrap());
-        let x = g.clone();
-        subs.push(a.at(t, osis::core::GRANTS).on_change(move |_, gs| log(&x, format!("{:?}", gs.value))).unwrap());
-        let x = c.clone();
-        subs.push(a.on_write(&osis::Scope::Thing(t), move |_, e| log(&x, format!("{e:?}"))).unwrap());
-        watches.extend([(t, "value", v), (t, "path", p), (t, "thing", th), (t, "grants", g), (t, "writes", c)]);
-        // tracked reads: a value and a thing's grants
-        a.tracking(&set).at(t, k.clone()).get().unwrap();
-        a.tracking(&set).at(t, osis::core::GRANTS).get().unwrap();
-    }
-    db.settle();
-    *set_fired.lock().unwrap() = 0;
-    let before: Vec<usize> = watches.iter().map(|(_, _, t)| t.lock().unwrap().len()).collect();
-    for t in [seen, hid] {
-        db.commit_set(t, k.clone(), &Value::Int(7)).unwrap();
-        db.set_role(t, other, crate::common::full(Role::Read), Default::default()).unwrap();
-    }
-    db.settle();
-    // the node reads the hidden thing otherwise than the client: the case is reached
-    assert_ne!(db.at(hid, k.clone()).get().unwrap(), a.at(hid, k.clone()).get().unwrap());
-    assert_ne!(db.grants(hid).unwrap(), a.grants(hid).unwrap());
-    let mut bad = Vec::new();
-    for ((t, what, told), n) in watches.iter().zip(before) {
-        let told = told.lock().unwrap();
-        if *t == hid {
-            if told.len() != n {
-                bad.push(format!("{what} on a thing the client may not read told {:?}", &told[n..]));
-            }
-            continue;
-        }
-        assert!(told.len() > n, "{what} on a thing it reads told nothing");
-        let name = format!("{} ", ak("t:x.0"));
-        let last = if *what == "thing" { told.iter().rev().find(|l| l.starts_with(&name)).unwrap() } else { told.last().unwrap() };
-        let direct = match *what {
-            "value" | "path" => format!("{:?}", Ok::<_, osis::Error>(a.at(*t, k.clone()).get().unwrap())),
-            "thing" => format!("{name}{:?}", Ok::<_, osis::Error>(a.at(*t, k.clone()).get().unwrap())),
-            "grants" => format!("{:?}", a.at(*t, osis::core::GRANTS).get()),
-            _ => continue,
-        };
-        if *last != direct {
-            bad.push(format!("{what}: told {last}, the acting handle reads {direct}"));
-        }
-    }
-    // the readable thing moved the set; with only the hidden thing moving it stays still
-    assert!(*set_fired.lock().unwrap() > 0);
-    set.sweep();
-    a.tracking(&set).at(hid, k.clone()).get().unwrap();
-    a.tracking(&set).grants(hid).unwrap();
-    db.settle();
-    *set_fired.lock().unwrap() = 0;
-    db.commit_set(hid, k.clone(), &Value::Int(8)).unwrap();
-    db.set_role(hid, other, crate::common::full(Role::Write), Default::default()).unwrap();
-    db.settle();
-    if *set_fired.lock().unwrap() != 0 {
-        bad.push("a tracked read of a hidden thing moved".into());
-    }
-    assert!(bad.is_empty(), "{bad:#?}");
-}
-
-// notes/api.md Watching (a callback reads as its subscriber; followed grants per thing and
-// reader), spec/actors.md §9: an expiry that ends only an
+// notes/listeners.md Principle (a watch reads as its handle), spec/actors.md §9: an expiry that ends only an
 // acting thing's way to a thing (through `brief` and `grp`, an actor on the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
 // client's grants watch at its time. Invariant: the node's own watch hears nothing (its view did
@@ -674,51 +812,12 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     deliver(&alice, &bob);
     let a = bob.acting_as(client);
     assert!(a.grants(t).unwrap().contains_key(&as_grp), "the client reads t's grants through brief and grp");
-    let (atx, arx) = channel();
-    let (ntx, nrx) = channel();
-    let _s = (a.at(t, osis::core::GRANTS).on_change(move |_, g| atx.send(g.value.unwrap().unwrap_or_default()).unwrap()).unwrap(), bob.at(t, osis::core::GRANTS).on_change(move |_, g| ntx.send(g.value).unwrap()).unwrap());
-    bob.settle();
+    let ((_a, arx), (_n, nrx)) = (follow(&a, move |r| r.at(t, osis::core::GRANTS).get().unwrap().unwrap_or_default()), follow(&bob, move |r| r.at(t, osis::core::GRANTS).get()));
+    bob.settle().unwrap();
     assert_eq!((arx.try_iter().count(), nrx.try_iter().count()), (1, 1));
     net.advance(90_000);
-    bob.settle();
+    bob.settle().unwrap();
     assert!(a.grants(t).unwrap().is_empty() && !bob.grants(t).unwrap().is_empty(), "the case is reached");
     assert_eq!(arx.try_iter().last(), Some(a.grants(t).unwrap()), "the client's watch heard the grants hidden");
     assert_eq!(nrx.try_iter().count(), 0, "the node's view did not move");
-}
-
-// notes/api.md Watching (`on_thing_change`): an aspect the subscriber heard is told going absent,
-// whether removed or no longer readable to its acting thing; one it never heard is not told
-// absent. Inputs: the node writes and grants.
-#[test]
-fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
-    let db = db(0);
-    let (k, k2) = (untyped("t:x.0"), untyped("t:y.0"));
-    let (t, u) = (thing(&db), thing(&db));
-    let (client, _) = db.add_client(db.node_root(), None).unwrap();
-    for x in [t, u] {
-        db.set_role(x, client, crate::common::full(Role::Read), Default::default()).unwrap();
-        db.commit_set(x, k.clone(), &Value::Int(1)).unwrap();
-    }
-    let a = db.acting_as(client);
-    let told: Arc<Mutex<Vec<(osis::Tid, String, bool)>>> = Default::default();
-    let mut subs = Vec::new();
-    for x in [t, u] {
-        let l = told.clone();
-        subs.push(a.on_thing_change(x, move |_, ch| l.lock().unwrap().push((x, ch.ak.to_string(), matches!(ch.value, Ok(None))))).unwrap());
-    }
-    db.settle();
-    told.lock().unwrap().clear();
-    // t: removed; u: the client's access ends, then the node writes again
-    db.commit_with(|w| w.at(t, k.clone()).remove()).unwrap();
-    db.set_role(u, client, None, osis::RoleOpts::default()).unwrap();
-    db.commit_set(u, k.clone(), &Value::Int(2)).unwrap();
-    db.commit_set(u, k2.clone(), &Value::Int(3)).unwrap();
-    db.settle();
-    let told = told.lock().unwrap().clone();
-    let x = ak("t:x.0").to_string();
-    assert!(told.contains(&(t, x.clone(), true)), "a removal is told: {told:?}");
-    assert!(told.contains(&(u, x.clone(), true)), "a lost one is told absent: {told:?}");
-    assert!(told.iter().all(|(_, _, absent)| *absent), "nothing it may not read is told: {told:?}");
-    let y = ak("t:y.0").to_string();
-    assert!(!told.iter().any(|(_, a, _)| *a == y), "one never heard is not told absent: {told:?}");
 }

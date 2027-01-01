@@ -40,12 +40,17 @@ Tables lock per access, never across a computation. Two threads may compute one 
 `Engine::view` gives a `View`: every read the API makes of the engine, commit listings and roles among them. They are `Judge` over a view's parts, so there is one implementation: `Engine`'s methods of the same names read a fresh view. Code that steps the node (sync) reads the live state.
 
 ## In osis
-Each hold of the node's lock ends by publishing a view (`handle::Shown`), before it tells anybody what it did, so a callback reads what it is called for. A read copies the pointer under a lock of its own. How sync stands is no fact of the engine: `status` still takes the node's lock.
+Each hold of the node's lock ends by publishing a view (`handle::Shown`), before it tells anybody what it did, so a call reads what it is called for. A read copies the pointer under a lock of its own.
+
+### A watch's reading
+All of one `read` is of the view it began with (`watch::Reading`), so it is of one moment and holds no lock: a write from inside is free, and calls the watch again where it changes an answer. A view held open keeps what was deleted since readable and old state in memory, so a reading lasts at most `READING_MS`: a hold past that, or the node's wake at it, takes the view away, later reads of it fail, and the watch is called again.
+
+What is given to the closure reads nothing once the reading ended. A reading asks for what the view does not show in two cases: how a thing syncs, where no watch read it of that thing before, and a row at a client's node. Both make the closure run again on a later view.
 
 ### What listens
-A tracked read is followed by exactly what it read (`track.rs`, over `memo::Effects`), so it needs no kind, address or event of its own.
+A read of a watch is followed by exactly what it read (`watch.rs`, over `memo::Effects`), so it needs no kind, address or event of its own.
 - It is made on a view and handed over with what it read (`Effects::put`). Anything of that written since the view leaves it due, so no write falls between reading and listening.
 - The writer, at the end of a hold, names the reads that something moved. It reads none of them: work in proportion to what was written and who read it.
-- The dispatcher makes each again on the newest view and tells where the answer differs from the last one read.
+- The dispatcher makes each again on the newest view. Where an answer differs the watch is called, once, and follows nothing until it reads again.
 - An end that only a followed answer turns on is a wake of the node's: who hands over such an answer has the writer step, and a step gives the wake anew where the next end changed.
 - What an answer reads of the time has to go through `Clock::reached` or `Clock::at`. One read through `Clock::now` holds at that millisecond alone, and is made again at every step.

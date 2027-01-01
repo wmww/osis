@@ -8,7 +8,7 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{ActorId, Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, LinkOpts, ReadOnly, Role, RoleOpts, Store, Tid};
+use osis::{ActorId, Body, Commit, CommitFrom, CommitKind, CommitQuery, LinkOpts, Reads, Role, RoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
@@ -17,7 +17,7 @@ use osis_cli::tool::{delivered, make_link, parse_id, parse_in, parse_role, with_
 use osis_cli::{Ctx, Io, Network, exit, parse_dur};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc;
 
 #[derive(Parser, Debug)]
 #[command(name = "osis-chat", version, about = "Chats over osis", disable_help_subcommand = true)]
@@ -179,7 +179,7 @@ fn deleted_by(b: &Body<schema::Message>) -> J {
 
 /// The earlier versions of an edited message whose text is here, newest first: the chat keeps
 /// edit history, or another node's edit has not purged it here yet.
-fn earlier(db: &ReadOnly, c: Tid, k: &Commit, newest: osis::CommitPos) -> anyhow::Result<Vec<String>> {
+fn earlier(db: &Reads, c: Tid, k: &Commit, newest: osis::CommitPos) -> anyhow::Result<Vec<String>> {
     let (mut out, mut from) = (Vec::new(), CommitFrom::Newest);
     loop {
         let p = db.at(c, MSG).versions(k.stamp.id, &CommitQuery { from, kinds: vec![CommitKind::Content], ..Default::default() })?;
@@ -196,7 +196,7 @@ fn earlier(db: &ReadOnly, c: Tid, k: &Commit, newest: osis::CommitPos) -> anyhow
 
 /// One message as `fired` lists it (under its id, its newest text): a line of `read` and of
 /// `watch` alike. `None`: no message there.
-fn message_line(db: &ReadOnly, c: Tid, json: bool, k: &Commit) -> anyhow::Result<Option<String>> {
+fn message_line(db: &Reads, c: Tid, json: bool, k: &Commit) -> anyhow::Result<Option<String>> {
     let Some(part) = k.at(c, MSG).filter(|_| k.kind == CommitKind::Content) else { return Ok(None) };
     let (s, t) = state(&part.body);
     let (name, reply_to) = match &part.body {
@@ -291,7 +291,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             if db.role_on(t)? < Some(osis::Role::Read) {
                 return Ok(());
             }
-            let here = until(ctx, |mut f| db.at(t, SETTINGS).on_change(move |_, _| f()), || Ok(db.at(t, SETTINGS).get()?.is_some()))?;
+            let here = until(ctx, move |r| Ok(r.at(t, SETTINGS).get()?.is_some()))?;
             if here { Ok(()) } else { Err(osis::Error::Network("joined, but the chat has not come yet: it comes as this node syncs".into()).into()) }
         }
         Cmd::Kick { chat, account, erase, retain_copy, purge } => {
@@ -340,30 +340,19 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             let t = ctx.tid(&chat)?;
             let json = ctx.g.json;
             let (tx, rx) = mpsc::channel::<String>();
-            let wake = tx.clone();
-            // over for good: the stream ends, and the command says so
-            let ended = Arc::new(Mutex::new(None));
-            let (mut tx, why) = (Some(tx), ended.clone());
-            let sub = db.at(t, MSG).on_fire(move |db, e| {
-                let line = match e {
-                    CommitEvent::Commit { commit: Some(k), .. } => match message_line(db, t, json, &k) {
+            let (wake, on) = (tx.clone(), db.clone());
+            let hearing = db.on_fire(t, MSG, move |c| {
+                let line = match c {
+                    Ok(k) => match message_line(&on, t, json, &k) {
                         Ok(Some(l)) => l,
                         Ok(None) => return,
                         Err(e) => if json { J::obj([("error", J::str(e.to_string()))]).text() } else { format!("error {e}") },
                     },
-                    CommitEvent::Commit { id: c, commit: None } => if json { J::obj([("left", J::str(c.to_string()))]).text() } else { format!("left {c}") },
-                    CommitEvent::Reread => if json { J::obj([("reread", J::Bool(true))]).text() } else { "reread".to_string() },
-                    CommitEvent::Ended(m) => {
-                        *why.lock().unwrap_or_else(|e| e.into_inner()) = Some(m.to_string());
-                        tx = None;
-                        return;
-                    }
+                    Err(e) => if json { J::obj([("missed", J::str(e.to_string()))]).text() } else { format!("missed {e}") },
                 };
-                if let Some(tx) = &tx {
-                    let _ = tx.send(line);
-                }
-            })?;
-            // subscribed first: nothing between the page and the stream is missed; a repeat is harmless
+                let _ = tx.send(line);
+            });
+            // listening first: nothing between the page and the stream is missed; a repeat is harmless
             if let Some(a) = after {
                 let mut at = cursor_arg(&a)?;
                 loop {
@@ -381,12 +370,8 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             }
             drop(wake);
             let r = stream(ctx, rx, count, "line", false, |_, l| Ok((l, true)));
-            drop(sub);
-            let why = ended.lock().unwrap_or_else(|e| e.into_inner()).take();
-            match why {
-                Some(m) if r.is_ok() => Err(exit(1, format!("watch ended: {m}"))),
-                _ => r,
-            }
+            drop(hearing);
+            r
         }
         Cmd::Edit { chat, id: i, text } => {
             let t = ctx.tid(&chat)?;

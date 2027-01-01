@@ -64,8 +64,16 @@ pub fn person(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, Accoun
 pub fn pair(net: &ManualNet, first: &(Osis, Account, osis::Address), seed: u64, c: &Arc<ManualClock>) -> Osis {
     let (db, a, _) = first;
     let b = join(net, db, a, opening(net, seed, c, Vec::new()));
-    drive(net, b.wait_synced(osis::SyncScope::All)).unwrap();
+    drive(net, synced(&b, b.node_root()));
     b
+}
+
+/// Ready once thing `t` of `db` is synced, or with the node root everything.
+pub fn synced(db: &Osis, t: osis::Tid) -> impl std::future::Future<Output = ()> {
+    std::future::poll_fn(move |_| match db.status(t) {
+        Ok(s) if s.state == osis::SyncState::Synced => std::task::Poll::Ready(()),
+        _ => std::task::Poll::Pending,
+    })
 }
 
 /// The node opened by `o` paired into `a`'s account at `db`: `pair` there, `Offering::accept` here, both

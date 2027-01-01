@@ -106,7 +106,7 @@ pub mod core {
     pub use osis_schema::core_types::{Caps, ThingCaps};
     /// On a node root (`node_root()`): what the node tells its user, fired by the node alone and
     /// read by it alone: errors and warnings about its data, its peers and its store, each a
-    /// `Notification` naming what it is about. Listen with `at(db.node_root(), NOTIFICATION).on_fire`,
+    /// `Notification` naming what it is about. Listen with `on_fire(db.node_root(), NOTIFICATION, ..)`,
     /// list with `fired`; a report's later occurrences raise its `count`, an edit of the same
     /// fire (`versions`). Kept as the node root's `RETENTION` says (written at first start; a
     /// setting keeping none turns them off). A kind this build does not know reads as `kind:
@@ -142,9 +142,8 @@ pub mod core {
 /// assert_eq!(db.at(t, PING).versions(fire, &CommitQuery::default()).unwrap().commits.len(), 2);
 /// let _ = db.at(t, N).get().unwrap();
 /// let _ = db.at(t, N).path(p![]).get::<i64>().unwrap();
-/// let _ = db.at(t, N).on_change(|_, _| {}).unwrap();
 /// assert_eq!(db.at(t, PING).fired(&CommitQuery::default()).unwrap().commits.len(), 1);
-/// let _ = db.at(t, PING).on_fire(|_, _| {}).unwrap();
+/// let _ = db.on_fire(t, PING, |_| {});
 /// ```
 ///
 /// `get` on a signal:
@@ -153,14 +152,6 @@ pub mod core {
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.at(t, PING).get();
-/// ```
-///
-/// `on_change` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, PING).on_change(|_, _| {});
 /// ```
 ///
 /// `set` on a signal:
@@ -188,11 +179,11 @@ pub mod core {
 /// ```
 ///
 /// `on_fire` on a value key:
-/// ```compile_fail,E0599
+/// ```compile_fail,E0277
 /// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
-/// let _ = db.at(t, N).on_fire(|_, _| {});
+/// let _ = db.on_fire(t, N, |_| {});
 /// ```
 #[cfg(doctest)]
 pub struct KeyKinds;

@@ -134,52 +134,10 @@
 //! ```
 //!
 //! # Watching
-//! `on_change` calls you with the current value, then after every change, wherever it came from.
-//! Callbacks run one at a time on a thread osis starts, or on your thread when you call `settle`
-//! (`Dispatcher::Pump`), and may call anything. Dropping the `Subscription` unsubscribes.
-//! ```
-//! # use osis::{Config, MemStore, Origin, Osis, Store, Value};
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let k = db.aspect_key("app:count.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.commit()?;
-//! let (tx, rx) = std::sync::mpsc::channel();
-//! let sub = db.at(t, k.clone()).on_change(move |_db, c| { let _ = tx.send(c); })?;
-//! let mut w = db.write();
-//! w.at(t, k.clone()).set(&Value::Int(1))?;
-//! w.commit()?;
-//! assert_eq!(rx.recv().unwrap().origin, Origin::Initial);
-//! let c = rx.recv().unwrap();
-//! assert!(matches!(c.origin, Origin::Local(_)));
-//! assert_eq!(c.value, Ok(Some(Value::Int(1))));
-//! drop(sub);
-//! # Ok::<(), osis::Error>(())
-//! ```
-//!
-//! `path(p).on_change` listens at a position inside a value, at any depth: a write elsewhere in
-//! the aspect does not call it.
-//! ```
-//! # use osis::{Config, MemStore, Osis, Store, Value, p};
-//! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let k = db.aspect_key("app:scores.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
-//! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.commit()?;
-//! let (tx, rx) = std::sync::mpsc::channel();
-//! let _sub = db.at(t, k.clone()).path(p!["ann"]).on_change::<i64>(move |_db, c| { let _ = tx.send(c.value); })?;
-//! let mut w = db.write();
-//! w.at(t, k.clone()).path(p!["bob"]).set(&Value::Int(3))?;
-//! w.at(t, k.clone()).path(p!["ann"]).set(&Value::Int(5))?;
-//! w.commit()?;
-//! db.settle();
-//! assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![Ok(None), Ok(Some(5))]);
-//! # Ok::<(), osis::Error>(())
-//! ```
-//!
-//! From async code, forward `on_change` to a channel of whichever runtime you use and await that.
+//! `watch` calls you soon, and again each time something you read through it would read otherwise, wherever the change came
+//! from: a write here or at another node, a role given or lost, something that expired. What a `read` is given has every read
+//! there is, so everything can be watched, and all that one `read` reads is of one moment. Nothing else waits: to wait for
+//! something is to watch it.
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store, Value};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -188,38 +146,44 @@
 //! let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
 //! w.commit()?;
-//! let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-//! let _sub = db.at(t, k.clone()).on_change(move |_db, c| { let _ = tx.send(c.value); })?;
-//! let mut w = db.write();
-//! w.at(t, k.clone()).set(&Value::Int(1))?;
-//! w.commit()?;
-//! tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
-//!     assert_eq!(rx.recv().await, Some(Ok(None)));
-//!     assert_eq!(rx.recv().await, Some(Ok(Some(Value::Int(1)))));
+//! let (tx, rx) = std::sync::mpsc::channel();
+//! let watch = db.watch({
+//!     let k = k.clone();
+//!     move |w| { let _ = tx.send(w.read(|r| r.at(t, k.clone()).get())); }
 //! });
+//! assert_eq!(rx.recv().unwrap(), Ok(None));
+//! let mut w = db.write();
+//! w.at(t, k).set(&Value::Int(1))?;
+//! w.commit()?;
+//! assert_eq!(rx.recv().unwrap(), Ok(Some(Value::Int(1))));
+//! drop(watch); // and no call comes after
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! A `ReadSet` listens to what you read: reads through `db.tracking(&set)` subscribe as they read,
-//! at the read's own address, with no gap between reading and listening.
+//! Calls come one at a time, on a thread of osis's own. One may write, and do anything else. Several changes may come as one
+//! call. Reading at a position inside a value (`path`) listens there alone: a write elsewhere in the aspect calls nothing.
+//!
+//! To draw on a thread of your own, have the call wake that thread, and `read` through the watch there. From async code, send
+//! what was read to a channel of whichever runtime you use and await that.
 //! ```
-//! # use osis::{Config, MemStore, Osis, ReadSet, Store, Value};
+//! # use osis::{Config, MemStore, Osis, Store, Value, p};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! let k = db.aspect_key("app:count.0")?;
-//! let mut w = db.write();
-//! let t = w.create(db.author(), None)?;
+//! # let k = db.aspect_key("app:scores.0")?;
+//! # let mut w = db.write();
+//! # let t = w.create(db.author(), None)?;
 //! # w.at(db.node_root(), osis::core::HOLDS).add(&osis::Strong(t))?;
-//! w.commit()?;
-//! let (tx, rx) = std::sync::mpsc::channel();
-//! let set = ReadSet::new(move |_db| { let _ = tx.send(()); });
-//! let reading = db.tracking(&set);
-//! assert_eq!(reading.at(t, k.clone()).get()?, None);
+//! # w.commit()?;
+//! let (wake, woken) = std::sync::mpsc::channel();
+//! let watch = db.watch(move |_| { let _ = wake.send(()); });
+//! woken.recv().unwrap();
+//! let ann = || watch.read(|r| r.at(t, k.clone()).path(p!["ann"]).get::<i64>());
+//! assert_eq!(ann()?, None);
 //! let mut w = db.write();
-//! w.at(t, k.clone()).set(&Value::Int(1))?;
+//! w.at(t, k.clone()).path(p!["bob"]).set(&Value::Int(3))?; // no call
+//! w.at(t, k.clone()).path(p!["ann"]).set(&Value::Int(5))?;
 //! w.commit()?;
-//! db.settle();
-//! assert!(rx.try_recv().is_ok());
-//! set.sweep(); // drops listeners not read since the last sweep
+//! woken.recv().unwrap();
+//! assert_eq!(ann()?, Some(5));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -228,7 +192,7 @@
 //! says the target belongs with the thing holding it, a `Weak` only points. `Tid` converts into
 //! either with `.into()`.
 //! `backlinks(t, query)` pages through the things whose current values reference `t`, with the
-//! aspect and the kind. `on_backlinks_change` hears a page now and on each change.
+//! aspect and the kind.
 //! ```
 //! # use osis::{BacklinkQuery, Config, MemStore, Osis, RefKind, Store, Value, Weak};
 //! # let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -286,21 +250,29 @@
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
-//! assert!(!db.status()?.connected);
+//! assert!(!db.status(db.node_root())?.connected);
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
 //! A call that waits for another node is `async`, works on any runtime or none, and lasts until it is
 //! done or dropped: to give up, wrap it in your runtime's timeout. Dropping one leaves nothing half
-//! done. When it is known that it can never finish it fails instead (`Stranded`, `Network`, `Closed`).
+//! done. When it is known that it can never finish it fails instead (`Network`, `Closed`).
+//!
+//! What you write reaches the others by itself. To know when it has, watch the `status` of the thing, or of the node root for
+//! everything here, until it is `Synced`:
 //! ```no_run
-//! # use osis::{Osis, SyncScope};
+//! # use osis::{Osis, SyncState};
 //! # use std::time::Duration;
-//! # async fn demo(db: Osis) {
-//! match tokio::time::timeout(Duration::from_secs(10), db.wait_synced(SyncScope::All)).await {
-//!     Ok(Ok(())) => println!("caught up with every connected node"),
-//!     Ok(Err(e)) => println!("cannot sync: {e}"),
-//!     Err(_) => println!("not yet: see db.status()"),
+//! # fn demo(db: Osis) {
+//! let (tx, rx) = std::sync::mpsc::channel();
+//! let _watch = db.watch(move |w| {
+//!     if w.read(|r| r.status(r.node_root())).is_ok_and(|s| s.state == SyncState::Synced) {
+//!         let _ = tx.send(());
+//!     }
+//! });
+//! match rx.recv_timeout(Duration::from_secs(10)) {
+//!     Ok(()) => println!("every other node has it"),
+//!     Err(_) => println!("not yet"),
 //! }
 //! # }
 //! ```
@@ -337,15 +309,7 @@
 //!
 //! Lowering or revoking a role writes at once. It keeps what this node and every other writer had
 //! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
-//! brings none of it back. To keep more, sync first, for at most so long:
-//! ```no_run
-//! # use osis::{ActorId, Osis, RoleOpts, SyncScope, Tid};
-//! # use std::time::Duration;
-//! # async fn demo(db: Osis, g: Tid, bob: ActorId) -> osis::Result<()> {
-//! let _ = tokio::time::timeout(Duration::from_secs(30), db.wait_synced(SyncScope::Thing(g))).await;
-//! db.set_role(g, bob, None, RoleOpts::default())?;
-//! # Ok(()) }
-//! ```
+//! brings none of it back. To keep more, wait first until the thing is synced, for as long as you care to.
 //!
 //! # Using a node from another program
 //! A client is a program using a node from outside its process. A thin client has no store of its
@@ -364,17 +328,17 @@
 //! # Signals
 //! A key marked `~` is a signal: it has no current value, so it is fired (`fire`), not written,
 //! and its fires are listed (`fired`) and heard (`on_fire`), not read. Code generated from a schema
-//! gives it as a `Signal<T>`, on which value calls (`get`, `on_change`, `set`, ...) do not compile,
+//! gives it as a `Signal<T>`, on which value calls (`get`, `set`, ...) do not compile,
 //! as signal calls do not on an `Aspect<T>`; a key from `aspect_key` takes both, its reads of the
 //! other kind finding nothing and its writes of the other kind failing `commit` with `Invalid`.
 //! Each fire is a commit `on_fire` hears once where it applies. An ephemeral one (`+~`)
-//! reaches only the nodes connected now that read the thing, and nobody holds it: its listener
+//! reaches only the nodes connected now that read the thing, and nobody holds it: `on_fire`
 //! hears it as it was fired, and no page shows it. Otherwise each fire is listed by `fired` as
 //! long as its thing's setting (`core::RETENTION`) keeps the key's history, and a purge removes
 //! one; a fire the setting keeps no history for is `Invalid`; an undo leaves it (the key reads
 //! absent before and after).
 //! ```
-//! # use osis::{Body, CommitEvent, Config, MemStore, Osis, Store, Value};
+//! # use osis::{Body, Config, MemStore, Osis, Store, Value};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
 //! let mut w = db.write();
 //! let t = w.create(db.author(), None)?;
@@ -383,9 +347,9 @@
 //! let ring = db.aspect_key("app:ring+~0")?;
 //! let (tx, rx) = std::sync::mpsc::channel();
 //! let key = ring.clone();
-//! let _sub = db.at(t, ring.clone()).on_fire(move |_, e| {
-//!     if let CommitEvent::Commit { commit: Some(c), .. } = e { let _ = tx.send(c.at(t, key.clone()).map(|p| p.body)); }
-//! })?;
+//! let _hearing = db.on_fire(t, ring.clone(), move |c| {
+//!     if let Ok(c) = c { let _ = tx.send(c.at(t, key.clone()).map(|p| p.body)); }
+//! });
 //! let mut w = db.write();
 //! w.at(t, ring.clone()).fire(&Value::Bool(true))?;
 //! w.commit()?;
@@ -440,13 +404,6 @@
 //! let mut s = String::new();
 //! db.at(t, k.clone()).path(p![]).stream()?.unwrap().read_to_string(&mut s).unwrap();
 //! assert_eq!(s, "some bytes");
-//! let title = db.aspect_key("app:title.0")?;
-//! let ed = db.at(t, title.clone()).path(p![]).edit_text()?;
-//! // each keystroke: the text the field showed, and what the user made of it
-//! ed.edit("", "Hello")?;
-//! ed.edit("Hello", "Hello world")?;
-//! ed.commit()?; // one commit for the whole pause
-//! assert_eq!(db.at(t, title).get()?, Some(osis::Value::Str("Hello world".into())));
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
@@ -483,10 +440,8 @@ mod retention;
 mod share;
 mod syncing;
 mod thin;
-mod text;
 mod commits;
 mod value_type;
-mod track;
 mod watch;
 mod write;
 
@@ -495,20 +450,18 @@ pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
 pub use forks::{Taking, Took};
-pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, WeakOsis};
+pub use handle::{Close, Config, AppConfig, MemStore, Osis, Reads, Store, WeakOsis};
 pub use net::{Lan, Runtime};
 pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
 pub use read::{AspectRef, Grant, PathRef, Stamp};
 pub use retention::History;
 pub use share::{Address, LinkInfo, Link, LinkOpts, RoleOpts, Url};
-pub use syncing::{Status, SyncScope, SyncState, ThingSync};
+pub use syncing::{Status, SyncState};
 pub use thin::{NodeLogin, socket_url};
-pub use text::{Splice, TextSession};
-pub use commits::{Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
+pub use commits::{Body, Commit, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 pub use value_type::{NestedType, RecordField, TypeCase, ValueType};
-pub use track::ReadSet;
-pub use watch::{Change, DerivedFrom, Dispatcher, Origin, Subscription};
+pub use watch::{Hearing, Watch};
 pub use write::{Purge, Write, WriteAt};
 
 pub use osis_base::{ActorId, Ak, Float, Ref, RefKind, Role, Strong, Tid, Value, ValueMap, ValueSet, Weak};

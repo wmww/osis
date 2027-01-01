@@ -44,9 +44,8 @@ impl Start {
     fn ui(&self) -> Result<Ui, Failure> {
         let unreadable = |error| Failure { error, fresh: true };
         std::fs::create_dir_all(&self.dir).map_err(|e| unreadable(format!("{}: {e}", self.dir.display())))?;
-        let w = self.waker.clone();
         // the store's own errors name it; `InUse` carries nothing, so it is named here
-        let db = crate::store::open(&self.dir, self.dial.clone(), Arc::new(move || w.wake())).map_err(|e| match e {
+        let db = crate::store::open(&self.dir, self.dial.clone()).map_err(|e| match e {
             osis::Error::InUse => Failure { error: format!("{}: {e}", self.dir.display()), fresh: false },
             e => unreadable(e.to_string()),
         })?;

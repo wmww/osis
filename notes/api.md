@@ -1,7 +1,7 @@
 # Rust API
 > Summary: The public surface of the `osis` crate that is being built, derived from notes/api-design.md: the whole listing, three programs against it, what goes and what apps lose, the build stages. Then the API as it stands until each stage lands.
 
-The listing is the target. Built so far: writes (`Write`, `WriteAt`) and roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`); of stage 3, what lies under it. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
+The listing is the target. Built so far: writes (`Write`, `WriteAt`), roles (`set_role`, `Grant`, `RoleOpts`, `GRANTS`), watching (`watch`, `on_fire`, `settle`, `status`, `knows`) and every read of it on `Reads`. An area's part of Today below goes as its stage lands. `tools/api_count.py` counts what stands.
 
 # Target
 What it asks of the model is in issues/api-and-the-model.md. Each item names the statement of notes/api-design.md it follows from (**S1** to **S9**), or **F** and the footgun it closes.
@@ -34,7 +34,7 @@ impl Reads {
     fn knows(&self, actor: ActorId) -> Result<bool>;              // can be given a role here
     fn links(&self) -> Result<Vec<Link>>;
     fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)>;
-    fn status(&self, thing: Tid) -> Result<Status>;               // of it alone; the node root: of everything here
+    fn status(&self, thing: Tid) -> Result<Status>;               // of it alone; the node root: of everything here; not here: UnknownThing
 }
 impl At<Aspect<T>> {
     fn get(&self) -> Result<Option<T>>;
@@ -46,11 +46,12 @@ struct Backlink { thing: Tid, aspect: Ak, strong: bool }
 
 // ---- watching
 impl Osis {
-    fn watch(&self, f: impl Fn(&Watch) + Send + 'static) -> Watch;      // f is called now, then on each change
-    fn settle(&self) -> Result<()>;               // every watch has been told of what was committed so far
-    fn on_fire<T>(&self, thing: Tid, signal: Signal<T>, f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing;
+    fn watch(&self, f: impl FnMut(&Watch) + Send + 'static) -> Watch;   // f is called soon, on osis's thread, then on each change
+    fn settle(&self) -> Result<()>;               // every watch has been called for what was committed so far
+    fn on_fire<T>(&self, thing: Tid, signal: Signal<T>, f: impl FnMut(Result<Commit>) + Send + 'static) -> Hearing;   // Err: some may have been missed
 }
-impl Watch { fn read<R>(&self, f: impl Fn(&Reads) -> R) -> R; }         // listens to what f read, until the next read; f may run again
+impl Watch { fn read<R>(&self, f: impl Fn(&Reads) -> R) -> R; }         // listens to what f read, until called or the next read;
+                                                                        // all of one moment; f may run again, for ten seconds at most
 
 // ---- writing
 impl Osis { fn write(&self) -> Write; }
@@ -200,50 +201,38 @@ let w = db.watch(move |w| {
 ```
 
 ## What goes, and into what
-- **Listeners** (`on_change` at aspect and path, `on_thing_change`, `on_backlinks_change`, `on_status_change`, `on_write`), `ReadSet`, `tracking`, `sweep`, `Change`, `Origin`, `DerivedFrom`: `watch`.
-- **Waits** (`wait_synced`, `wait_known`, `SyncScope`, `Stranded`): a watch of `status` or `knows`.
 - **Reads** `settings_thing`, `publish_dial_on`: aspects of the node root. `created`: the oldest of `history`.
-- **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9). Text sessions and `Splice`: kit.
-- **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`, `CommitEvent`): `history`, and the caller filters.
-- **Writes**: text sessions go to kit.
+- **Undo** (`undo`, `redo`, both targets, `reverted_by`): a library over `history` and `revert` (S9).
+- **Listings** (`writes`, `fired`, `versions`, `CommitQuery`'s filters, `CommitKind`): `history`, and the caller filters.
 - **Clients** (`add_client`, `clients`, `remove_client`, `rotate_client_secret`): the aspect `CLIENTS`. Removing one is **open**: it has to shut the client out at once by one act that cannot be half done. Taking the entry out leaves the actor its roles, and destroying the thing behind it leaves the entry, so neither is that act yet: either the entry has to mean nothing without the thing, or the thing has to go with the entry.
 - **Retained copies** (both calls): a thing readable with no role is one; unhold it and it goes.
-- **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `Dispatcher`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
+- **Configuration**: `Config`, `AppConfig`, `Runtime`, `Lan`, `NodeLogin`, `Url`, `listen`, `socket_url`, `has_store`, `WeakOsis`, `Close`, `MemStore`: `Net`, `Login`, or gone. osis runs on threads of its own.
 - **Notifications** stay data, and are one record (kind, message, details, count, times, the things, actor and commit named) in place of a struct per kind.
 - `register_schema`, `aspect_key`, `DynamicAspectKey` and the key traits: `Schema` and `AnyKey`, with no state in the node.
 
 ## What can no longer be done
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
-2. Be told whether a change came from this device, from another, or from something expiring: an app compares with what it knew, or reads the history.
+2. Be told whether a change came from this device, from another, or from something expiring, nor by whom: an app compares with what it knew, or reads the history. `osis watch` says `initial` or `changed`.
 3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
 4. Announce a node on networks a broadcast does not reach (name it to dial instead).
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
 6. Set how much one read may hold in memory (`osis --limit`).
 7. As a client, learn the tid and the actor of the node that serves it.
-8. Hear of a write that arrives late and old, without reading that part of the history again.
+8. Hear of a write that arrives late and old, without reading that part of the history again. `osis writes --follow` shows what comes into the newest page.
+9. See how each thing syncs in one call (`osis status` listed them): ask of the things one knows. Which are stranded, a notification says.
+10. Be told how many connected nodes take no more of a thing: whether one does.
 
 ## Unsure
 - **A `set` over a removal that ends**: what the removal hid shows again at its end, though the set lasts longer. Mending it means reading every held body of the aspect.
 - **`in_effect`** promises that no revert listed in history, itself in effect, names the commit. It is to go if undo, once a library, can tell that by itself from `reverts`.
-- `status` of everything must say `Synced` of what no other node may hold, or a wait on it never ends.
 - A part "not here": one whose blob is still to come. It turns on what the node holds, as an absent value read does until it arrives.
 - Whether a retained copy goes once unheld, and what of one held from a thing its reader may not write.
 - **`links` as `Link`s**, so that any reader of `kept_on` hands one on: the redeemer then dials the node that handed it on, which has to answer one it did not make (`HeldLink::here`).
 - **Likely to move after the design pass**: `Taking`, `choose_side`, `forks`; `Purge`; `may_grant`, which becomes deputize; `history` on `Grant`.
 
 ## Stages
-Each lands whole, callers moved, then the listing is read again. Today's order:
-3. **Reads and watching**: `watch`; the listeners, waits and dispatcher go; `status` of a thing. Under it, built: every read is of a committed view and waits for no writer, and a tracked read is followed by exactly what it read (notes/committed-views.md). So what is left is the surface:
-   - **A `Watch` is today's `ReadSet`** (`core/osis/src/track.rs`) with its handle and its callback. `read` pins one view (`ReadOnly::shown` gives that one to each read inside), runs the closure, and drops the reads not made again (`sweep`). It tells once per reading, where the set tells once per read. Writing from inside is free, as nothing is held.
-   - **A pinned view must not last**: one held for ever keeps purged content readable and old state in memory. After a bounded time its later reads fail, and a failed read is made again, so the watch is called again. The bound needs its line by notes/arbitrary-values.md.
-   - **The first call** is made on osis's thread as every other, never inside `watch`, where it could meet a lock of the caller's. Say so in the listing ("called now").
-   - **`status`**: stamps of osis's own, written at the end of a sync step for the things some watch reads it of (`Node::status_of` is cheap per unit). The node root's is where a wait on everything stands (`Node::wait`).
-   - **A client**: its watch has one at its node, with the same reads, which makes the moved ones again on one view and sends their new answers in one Notify, merged by the client at once. A read new to it is answered with what else of it moved; if something did, the client runs the closure again. So `read` takes an `Fn`, and the port's filters by kind go (`port/serve.rs`, `Watched`).
-   - **A text session** follows its field by such a read; its listener is the last one of a value.
-   - **What then listens by events** is `on_fire` alone, so the slots, `Change`, `Origin` and most of `Event` go, and the engine tells commits of signals only (`listing::tell_changed`).
-   - **The kit**: a graph node's set becomes its watch, whose `f` queues the node and wakes the window; callbacks run on osis's thread, so `Dispatcher::Pump` goes.
-   - **Tests**: core/osis/tests/it/tracking.rs is the start of the new suite. Most of `watch.rs` there tests kinds of listener that go.
-4. **Commits**: `history`, `revert` in a `Write`; undo and text sessions move out.
+Each lands whole, callers moved, then the listing is read again. What is left, in order:
+4. **Commits**: `history`, `revert` in a `Write`; undo moves out.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
@@ -269,15 +258,7 @@ The surface as it stands, by area. Each contract is its rustdoc. The rules it is
 - `db.at(tid, key).get()`, `.path(p).get()`, `.path(p).stream()`. Values are plain snapshots.
 - Every read returns `Result`: a node that cannot answer is `Network`, never a default. Deleted and never written are not told apart. A thing's mint admin is not exposed: it is history.
 - **The read limit** bounds memory, not bytes of value (notes/decode-bounds.md). Past it a read is `TooLarge`: stream it, or read by path.
-- `ReadOnly` has every read and nothing else, and `Osis` derefs to it, so a read path that takes it cannot write.
-
-## Watching
-- `on_change` is taken together with the current value and calls back once with it, then at every change, so nothing is missed in between. Other listeners: notes/listeners.md.
-- `Change` carries where it came from: local, remote, or `Derived` when a read changed with no new commit, as at an expiry.
-- Callbacks run one at a time in commit order, on a thread of osis's own or where the app calls `settle()` (`Dispatcher`). A slow one delays later callbacks, never writes or sync.
-
-### Tracked reads
-`db.tracking(&set)` gives a `ReadOnly` whose every read also subscribes at its own address. The caller makes that handle: nothing subscribes by itself.
+- `Reads` has every read and nothing else, and `Osis` derefs to it, so a read path that takes it cannot write.
 
 ## Writes
 A `Write` gathers operations, and `commit()` makes one commit of them, of any size, or fails `Invalid` naming what clashed (durable beside ephemeral), before anything applies. It never splits. What a write says of one aspect (`purge_by`, `ends`, `purge_on_replace`, before the act) is that aspect's alone, over the thing's setting and the key's default.
@@ -291,9 +272,6 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 
 - **One write, one actor.** A write is by the actor that may make all of it: the best role, then the nearest to the node. `act_as` names another. Where nobody may make all, it is `Invalid` and says who may write which thing; naming one, in `act_as` or as a mint admin, whom this node does not act as is `NotActing`. What is written on the node root goes beside it.
 - **Who wrote it**: `Stamp::author` is the actor everybody sees, `Stamp::behind` who wrote as it, one step in at a time, for those with a role behind it. "Is this mine" is asked of the account. Undo goes over what this node made as whichever actor.
-
-## Text editing sessions
-`edit_text()` gives a buffer for a UI. `edit(&base, &new)` says what the user did to the text it showed, never an index that may have moved. It commits after a pause, on `commit()` and on drop. It follows its field, whoever writes it (notes/listeners.md, Text sessions), and never recreates a thing deleted meanwhile.
 
 ## Signals
 A signal has no current value: it is fired, listed by `fired` and heard by `on_fire`, at its key alone. Ephemeral ones are best effort and held by nobody; give them a sequence number, as a node on several relays may see one twice. Editing one: notes/listeners.md, Signal edits.
@@ -312,7 +290,7 @@ A value names a thing only as `Strong` or `Weak`. `backlinks` pages the things w
 ## Sharing and roles
 Each call is one role commit made locally.
 - What a node holds is a strong in some `holds.0`. A grant alone makes no node hold anything.
-- `set_role` makes a grant what it is told, each field of it: giving, raising, lowering, revoking, leaving and ending a link are one act, and who may do it follows from who asks. It needs the other known here (`UnknownActor`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`. To change one field, read the grant and change that.
+- `set_role` makes a grant what it is told, each field of it: giving, raising, lowering, revoking, leaving and ending a link are one act, and who may do it follows from who asks. It needs the other known here (`UnknownActor`; `knows` tells) and tells them nothing: hand them `locator(t)`. To change one field, read the grant and change that.
 - `may_grant` is a flag, up to the actor's own role. To let someone add readers only: notes/permissions.md, May-grant.
 - `Grant::history`: whether the actor reads what came before it. It has no default and is never taken back: making it `false` for one who was shown is `Invalid`.
 - `core::GRANTS` holds who has which role, read and watched as any aspect. Absent is "not shown here", never "nobody".
@@ -320,7 +298,7 @@ Each call is one role commit made locally.
 - **A thing has grants, an actor acts**: a thing is named by a `Tid`, an actor by an `ActorId`, 43 characters of its own text form, so neither is taken for the other: by the compiler in Rust, and in the CLI by an error that says which call gives the actor. `make_actor(thing)` gives a thing one, `actors(thing)` names it, and grants go to it. A link is an actor too, and known by it (`LinkInfo::actor`). An actor's ID is the same to everybody, so it can be stored and handed on; the thing behind it is seen by those with a role there alone. A schema has no type for an actor: an aspect holding one is `blob`, and a library types its key itself. Rejected: showing a thing in place of its actor to those behind it. An app would store a tid that others cannot resolve, and leak the thing.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. A link is kept on a thing the caller names (`kept_on`), and what is redeemed is held from one (`held_from`), each written as whom this node writes it; so a person's go on their home, and each of their nodes lists and ends them. Whoever joins has a grant of their own. `redeem` returns once this node holds the role.
 - **Addresses** carry the node's name for its actor (`url#key.name`), without which nobody answers there. A server granted sync is found by that.
-- **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, `wait_synced` first, then revoke anyway. Rejected: a timeout or a sync inside the call, and backdating a revoke.
+- **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, wait until the thing is synced first, then revoke anyway. Rejected: a timeout or a sync inside the call, and backdating a revoke.
 
 ### The last admin
 A call that would leave a thing with no admin is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.4).
@@ -331,7 +309,6 @@ Settled per node, never as a data write. `forks()` lists the open ones, `choose_
 ## Sync configuration and status
 - An `Address` is a URL and a node's key. A node has one key wherever it listens, and `rotate_peer_address` changes it.
 - At a `unix://` path the kernel admits only this user's processes, each acting as the node.
-- `status()` tells whether any node is connected (not how many: connections are one per pair of actors, and which of them are one node nobody tells), and, per thing this node holds, whether it is synced, syncing, not connected or stranded, and whose writes stranded it.
 - **Futures** resolve on any runtime and take no timeout: the caller wraps and drops them.
 
 ## Errors
@@ -348,7 +325,7 @@ Stored data never fails a typed read. An unknown case or a wrong type reads `Non
 The API reports only authorship it can verify, from the signed header of a commit held here. A value known only from a snapshot reports the snapshot, or nothing. To keep proof of every author, keep the aspect's history for ever.
 
 ## Footguns closed
-Keep them closed. A form saved with `set` wipes what another node added (`edit`, path operations). A repeated message is lost to `set` (a log of events is a signal). A listener never ended, or a change missed before it began (`Subscription`, `on_change` with its first call). A callback deadlocks (none runs under a lock). A commit per keystroke (the text session).
+Keep them closed. A form saved with `set` wipes what another node added (`edit`, path operations). A repeated message is lost to `set` (a log of events is a signal). A listener never ended, or a change missed before it began (a `Watch` ends as it drops, and begins with a call). A callback deadlocks (none runs under a lock). A commit per keystroke (the text session).
 
 ## Rejected shapes
 - Everything `async`: local operations never wait, and every GUI would carry a runtime.
