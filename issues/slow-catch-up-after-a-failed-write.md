@@ -8,7 +8,7 @@
 `OSIS_WORLD_START=483178619808 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored promises::promises_hold_of_any_history_plain`
 
 - The history: `Mint(1), Write(1, 0, 1), Write(1, 0, 1), Share(1, 0, 2, Admin), Lose(1), Share(1, 0, 0, Admin), Write(0, 0, 0), Share(1, 0, 2, Write), Device(0, 2, Fail), Quiet`.
-- The assertion, in `World::quiet`: `node 0, back, caught up on 5PpeyFF_5sF9gyz73vmOTqcAyKyJvRQX in 150000 ms, past 60000`.
+- The assertion, in `World::quiet`: `node 0, back, caught up on THING in 150000 ms, past 60000`.
 - It is no fault of a recent change of the dials: `4d5252c47b` and the commit before it both fail so.
 
 To find: what the wait is on, a dial or the stall clock, after the connections that the closed node left. Either a dial comes later than it should, or `BACK_MS` holds a node to less than the spec promises.
