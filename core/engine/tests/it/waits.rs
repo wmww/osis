@@ -4,7 +4,6 @@ use crate::common::*;
 use osis_base::{Classified, CommitId, ErrorClass, Strong, Tid, Time, Value};
 use osis_commit::CommitBlob;
 use osis_crdt::{Op, PathOp};
-use osis_engine::peer::{Package, Peer};
 use osis_engine::{Ingested, Mutation, Reason};
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
@@ -147,6 +146,37 @@ fn a_part_that_is_not_what_its_header_says() {
     assert_eq!((reads(p, x), p.engine.get(&x, &TAGS.name()).unwrap()), (None, Some(Value::Set([s("tag")].into()))));
     p.engine.ingest(&both.bytes, Vec::new()).unwrap();
     assert_eq!(reads(p, x), Some(s("text")));
+}
+
+// spec/commits.md §4 Verification: commits of one session whose ranges of counters overlap are void, the third that meets
+// the first alone too, in whatever order they come.
+#[test]
+fn a_range_of_counters_used_by_one_of_two_before_it() {
+    let (mut nodes, x) = two();
+    let p = &mut nodes[0];
+    let (form, author) = (session_of(p), p.engine.node_actor());
+    let mut adds = |lo: u64, n: usize| {
+        let ts = osis_base::Ts::make(p.engine.wall(), 0).unwrap();
+        let none = Default::default();
+        let mut b = osis_crdt::DeltaBuilder::new(&none, osis_crdt::Writer::new(ts, form.own_source(author, CommitId([0; 32])), lo));
+        (0..n).for_each(|i| b.apply(&PathOp { path: vec![], op: Op::Add(s(&format!("{lo} {i}"))) }, &osis_crdt::AnyView).unwrap());
+        let (fragment, r) = b.finish().unwrap();
+        let cx = osis_commit::writer_ctx(form, osis_commit::Kind::Content, ts, author, r.lo, r.hi);
+        let bytes = osis_crdt::encode_delta(&osis_crdt::Delta { nonce: [0; osis_crdt::NONCE_LEN], fragment }, &cx, None).unwrap();
+        let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, form);
+        cb.aspects.push(osis_commit::AspectWrite::new(x, TAGS.name(), r.lo, r.hi, bytes));
+        sign(p, cb).encode()
+    };
+    let all = [adds(1_000, 20), adds(1_005, 2), adds(1_010, 2)];
+    let alone = adds(1_100, 1);
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let p = &mut nodes[1].copy().unwrap();
+        for i in order {
+            p.engine.ingest(&all[i], Vec::new()).unwrap();
+        }
+        p.engine.ingest(&alone, Vec::new()).unwrap();
+        assert_eq!(p.engine.get(&x, &TAGS.name()).unwrap(), Some(Value::Set([s("1100 0")].into())), "{order:?}");
+    }
 }
 
 /// Sets aspects enough that the commit's list of them goes by link.

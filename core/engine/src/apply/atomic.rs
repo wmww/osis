@@ -45,9 +45,13 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
     let src = h.form.own_source(h.author(), *id);
     for a in &h.aspects {
         if let Some(m) = core.ix.ranges.get(&(a.tid, a.ak.clone(), src.clone())) {
-            for ((lo, c), hi) in m.range(..(a.hi, CommitId([0; 32]))) {
-                if *hi > a.lo && *lo < a.hi && c != id {
-                    out.insert(*c);
+            for ((lo, c), hi) in m.range(..(a.hi, CommitId([0; 32]))).rev() {
+                osis_base::costs::count("session ranges compared", 1);
+                if *hi > a.lo {
+                    out.extend((c != id).then_some(*c));
+                } else if lo < hi && !core.ix.void.contains(c) {
+                    // the ranges of commits not void are disjoint: what begins below this one ends below it
+                    break;
                 }
             }
         }
