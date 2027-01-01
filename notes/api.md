@@ -232,7 +232,11 @@ let w = db.watch(move |w| {
 
 ## Stages
 Each lands whole, callers moved, then the listing is read again. What is left, in order:
-4. **Commits**: `history`, `revert` in a `Write`; undo moves out.
+4. **Commits**: `history`, `revert` in a `Write`; undo moves out. What the code says of it:
+   - One `history` takes the place of `writes`, `fired`, `versions`, `commit` and `created` (`commits::Address` is nearly `Scope`). `on_fire` gives the same `Commit`.
+   - Undo picks by who made a commit (`read::made_by`) among those in effect. A library has `author`, `behind`, `reverts` and `in_effect`, and never sees the node's snapshots, as history lists none. Whether a commit can be reverted, a `revert` in a `Write` that is then dropped says (S4).
+   - `undo_target` inside a watch judges on the live node, not on the reading's view. It goes with undo.
+   - **Then the engine's events**: the API hears `Event::Commits` alone, and that for signals. The others, `Cause` and `Engine::watch_references` have no reader but the engine's history tests (core/engine/tests/it/history/node.rs), which hold them against what reads differ: hold `memo::Effects` over the reads against that instead. An engine landing of its own.
 5. **Keys**: `Schema`, `AnyKey`. Acts that name a position in a value take `Path` (`Path::elem` for a set's element).
 6. **The node root's data**: clients, dial, settings, notifications.
 7. **Opening and errors**: `Net`, `Login`, `Store`, `Error`. Then the port's rows, the crate's documentation and terms.
