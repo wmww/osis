@@ -9,7 +9,7 @@ use crate::seq::{Anchor, Seq, SeqContent, SeqElem, visible};
 use crate::stamp::Dot;
 use crate::view::View;
 use osis_base::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 /// Edits beyond which Myers gives up and treats the rest as replaced (any script is valid, §9).
@@ -282,8 +282,10 @@ pub(crate) fn diff<V: View>(w: &mut Writer, s: &Seq, view: &V, v: &Value) -> Res
     } else {
         let ev = view.element().ok_or(Error::Mismatch("list without element type"))?;
         let new = items(v)?;
-        // opaque elements keep their place and are never touched (§9)
-        let (cur, old): (Vec<_>, Vec<Value>) = list_view(s, &ev).into_iter().filter_map(|(d, f, p)| Some(((d, f), p?))).unzip();
+        // what did not read keeps its place and is never touched (§9)
+        let named: BTreeSet<&Value> = new.iter().filter(|v| crate::ops::link_of(v).is_some()).collect();
+        let read = |w: &mut Writer, p: &Value| named.contains(p) || !w.spares(p);
+        let (cur, old): (Vec<_>, Vec<Value>) = list_view(s, &ev).into_iter().filter_map(|(d, f, p)| Some(((d, f), p.filter(|p| read(w, p))?))).unzip();
         let steps = script(old.len(), new.len(), &lcs(&old, new, |a, b| a == b), true);
         let mut pair = |w: &mut Writer, f: Option<&Fragment>, _, j: usize| match new.get(j) {
             Some(item) => crate::ops::diff(w, f, &ev, item),

@@ -254,6 +254,60 @@ fn each_part_joins_as_its_own_thing_is_known() {
     }
 }
 
+// spec/crdt.md §9 View, spec/data-model.md §6: a large value whose blobs are not here reads as absent, and with it the element or entry it is
+// of. A whole value written from that read leaves it where it is: it reads once the blobs came. What did read, and is left out, goes.
+#[test]
+fn what_does_not_read_is_not_removed_by_a_whole_write() {
+    let (mut nodes, x) = two();
+    let who = nodes[1].engine.node_actor();
+    nodes[0].engine.grant(&x, who, &grant(osis_base::Role::Write)).unwrap();
+    for p in on(&mut nodes[0], &x) {
+        nodes[1].receive(&p).unwrap();
+    }
+    tick(&mut nodes, 1_000);
+    let big = |c: &str| s(&c.repeat(osis_base::format::CHUNK_THRESHOLD + 1_000));
+    let (here, away, new) = (big("h"), big("a"), s("new"));
+    let map = |kv: &[(&Value, &Value)]| Value::Map(kv.iter().map(|(k, v)| ((*k).clone(), (*v).clone())).collect());
+    let some = Value::Enum(1, Some(Box::new(away.clone())));
+    // (the aspect, what reads, what came without its blobs beside, what is written)
+    let cases = [
+        (TAGS.name(), Value::Set([here.clone()].into()), Value::Set([here.clone(), away.clone()].into()), Value::Set([new.clone()].into())),
+        (BIG.name(), map(&[(&here, &new)]), map(&[(&here, &new), (&away, &new)]), map(&[(&new, &new)])),
+        (BIG.name(), map(&[(&s("h"), &here)]), map(&[(&s("h"), &here), (&s("a"), &away)]), map(&[(&new, &new)])),
+        (LIST.name(), Value::List(vec![here.clone()]), Value::List(vec![here.clone(), away.clone()]), Value::List(vec![new.clone()])),
+        (ak("u:map.0"), map(&[(&s("h"), &here)]), map(&[(&s("h"), &here), (&s("a"), &some)]), map(&[(&new, &new)])),
+    ];
+    let len = |v: Option<Value>| match v {
+        Some(Value::Set(x)) => x.len(),
+        Some(Value::Map(x)) => x.len(),
+        Some(Value::List(x)) => x.len(),
+        v => panic!("{v:?}"),
+    };
+    for (ak, reads, both, now) in cases {
+        for typed in [true, false] {
+            let set = |m: &mut Mutation, v: &Value| match [TAGS, BIG, LIST].into_iter().find(|a| typed && a.name() == ak) {
+                Some(a) => drop(m.set(x, &a, v).unwrap()),
+                None => drop(m.set(x, &ak, v).unwrap()),
+            };
+            let (mut a, mut b) = (nodes[0].copy().unwrap(), nodes[1].copy().unwrap());
+            let first = made(&mut a, |m| set(m, &reads));
+            b.receive(&first).unwrap();
+            let second = made(&mut a, |m| set(m, &both));
+            assert!(!second.blobs.is_empty());
+            // all of its blobs, or any one
+            let (one, other) = (second.blobs[..1].to_vec(), second.blobs[second.blobs.len() - 1..].to_vec());
+            for late in [second.blobs.clone(), one, other] {
+                let mut b = b.copy().unwrap();
+                b.engine.ingest(&second.bytes, second.blobs.iter().filter(|x| !late.contains(x)).cloned().collect()).unwrap();
+                b.clock.advance(1_000);
+                made(&mut b, |m| set(m, &now));
+                b.engine.put_blobs(late).unwrap();
+                assert_eq!(len(b.engine.get(&x, &ak).unwrap()), 2, "{ak:?}, typed: {typed}: what is new, and what did not read");
+            }
+        }
+    }
+}
+
 // spec/versioning.md §2: a commit of a later format waits as it came, and holds nothing else back.
 #[test]
 fn a_commit_of_a_later_format_waits() {

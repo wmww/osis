@@ -387,6 +387,32 @@ pub(crate) fn answer_atoms(tx: &mut Tx<'_>, dedup: &Secret32, schema: &Schema, a
     Ok(!asked.is_empty())
 }
 
+/// Those of `links` that cannot be read here, as a blob of their tree is not held. Reads the nodes above the chunks alone.
+pub(crate) fn unread(tx: &mut Tx<'_>, dedup: &Secret32, links: BTreeSet<Link>) -> Result<BTreeSet<Link>> {
+    let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+    let mut out = BTreeSet::new();
+    for l in links {
+        let mut todo = vec![l];
+        while let Some(x) = todo.pop() {
+            let whole = match below(&mut blobs, dedup, &opens(&x)) {
+                Ok(None) => true,
+                Ok(Some((chunks, kids))) if chunks => kids.iter().try_fold(true, |all, k| Ok::<_, Error>(all && blobs.blobs.held(&k.blob)?))?,
+                Ok(Some((_, kids))) => {
+                    todo.extend(kids);
+                    true
+                }
+                Err(Error::Data(osis_commit::Error::Missing)) => false,
+                Err(e) => return Err(e),
+            };
+            if !whole {
+                out.insert(l);
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The value large value `l` reads as within `room` levels; `None` for a byte or text string,
 /// told by its first chunk.
 fn large_content(l: &Link, dedup: &Secret32, src: &mut dyn osis_blob::LinkSource, room: usize) -> std::result::Result<Option<Value>, osis_commit::Error> {

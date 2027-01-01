@@ -711,7 +711,7 @@ fn whole_collection_diff_is_linear() {
 /// §9: under a view projecting several stored keys to one key, a `set` of the map writes every
 /// such stored key into its live records (§5.6 Ops: a register value into each) and removes
 /// every live record of a stored key whose projection the value lacks; an opaque key is left
-/// alone.
+/// alone, and a key whose value is opaque.
 #[test]
 fn diff_writes_every_stored_key_of_a_projected_key() {
     /// Ints halved; 5 opaque.
@@ -744,10 +744,10 @@ fn diff_writes_every_stored_key_of_a_projected_key() {
             Some(Halves)
         }
     }
-    let map = |ks: &[i64]| Value::Map(ks.iter().map(|&k| (Value::Int(k), Value::Str("old".into()))).collect());
+    let map = |ks: &[i64]| Value::Map(ks.iter().map(|&k| (Value::Int(k), if k == 6 { Value::Int(5) } else { Value::Str("old".into()) })).collect());
     // two sources create keys 0 and 2 concurrently: two live records each
     let mut state = Fragment::default();
-    for (t, ks) in [(7u8, &[0, 1, 2, 5][..]), (8, &[0, 2])] {
+    for (t, ks) in [(7u8, &[0, 1, 2, 5, 6][..]), (8, &[0, 2])] {
         let mut w = Writer::new(ts(1 << 16), node(t), 1);
         state.join(create(&mut w, &AnyView, &map(ks)).unwrap());
     }

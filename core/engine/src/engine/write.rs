@@ -386,15 +386,15 @@ pub(crate) fn run_ops<V: View>(state: &Fragment, w: Writer, ops: &[PathOp], view
     Ok(run_ops_keeping(state, w, ops, view)?.0)
 }
 
-/// `run_ops`, with the writes the ops left as they are (`Writer::kept`).
+/// `run_ops`, with the writes the ops left as they are (`Writer::kept`), and the links of what they removed (`Writer::removed`).
 #[allow(clippy::type_complexity)]
-fn run_ops_keeping<V: View>(state: &Fragment, w: Writer, ops: &[PathOp], view: &V) -> Result<(Option<(Fragment, CounterRange)>, BTreeSet<osis_crdt::Dot>)> {
+fn run_ops_keeping<V: View>(state: &Fragment, w: Writer, ops: &[PathOp], view: &V) -> Result<(Option<(Fragment, CounterRange)>, BTreeSet<osis_crdt::Dot>, BTreeSet<osis_base::Link>)> {
     let mut b = DeltaBuilder::new(state, w);
     for op in ops {
         b.apply(op, view)?;
     }
-    let kept = b.kept().clone();
-    Ok((b.finish(), kept))
+    let (kept, removed) = (b.kept().clone(), b.removed().clone());
+    Ok((b.finish(), kept, removed))
 }
 
 /// One aspect's delta before encoding.
@@ -1008,7 +1008,9 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
     let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
     let mut atoms = osis_schema::Atoms::default();
+    let mut unread = BTreeSet::new();
     let mut run = |tx: &mut Tx<'_>, w: &Writer, ops: &[PathOp]| loop {
+        let w = w.clone().sparing(unread.clone());
         let made = tx.run_attached(&tid, &ak, attached, |tx| {
             let state = tx.cached(&tid, &ak).unwrap_or(&empty);
             match &view {
@@ -1018,9 +1020,18 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
         })?;
         // (only a schema's view asks, and only of links, which a write without a framing has none of)
         match (&framing, am.schema.as_deref()) {
-            (Some(f), Some(s)) if super::large::answer_atoms(tx, &f.dedup, s, &mut atoms)? => {}
-            _ => return made,
+            (Some(f), Some(s)) if super::large::answer_atoms(tx, &f.dedup, s, &mut atoms)? => continue,
+            _ => {}
         }
+        let (out, kept, removed) = made?;
+        let missed = match &framing {
+            Some(f) => super::large::unread(tx, &f.dedup, removed)?,
+            None => BTreeSet::new(),
+        };
+        if missed.is_empty() {
+            return Ok::<_, Error>((out, kept));
+        }
+        unread.extend(missed);
     };
     let (mut out, kept) = run(tx, &w, &am.ops)?;
     // what the ops leave as it is has to last as long as the delta (spec/crdt.md §9): what ends sooner is written again

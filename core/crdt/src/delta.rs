@@ -208,6 +208,11 @@ impl<'s> DeltaBuilder<'s> {
         self.w.kept()
     }
 
+    /// `Writer::removed` of the ops so far.
+    pub fn removed(&self) -> &std::collections::BTreeSet<osis_base::Link> {
+        self.w.removed()
+    }
+
     /// The delta and the counter range it consumes; `None` if the ops changed nothing.
     pub fn finish(self) -> Option<(Fragment, CounterRange)> {
         let range = self.w.range();

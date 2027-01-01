@@ -7,7 +7,7 @@ use crate::fragment::{Bag, BagKind, CaseWrite, Eid, Elem, Encoding, Entry, Enum,
 use crate::seq;
 use crate::stamp::{CounterRange, Dot, Source, Stamp};
 use crate::view::View;
-use osis_base::{Float, Value};
+use osis_base::{Float, Link, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One writer's counters for one aspect's delta in one commit (§2.3). Commit-level writes share
@@ -28,13 +28,25 @@ pub struct Writer {
     kept: BTreeSet<Dot>,
     /// The writes that do not last as long as this delta (`renewing`).
     ending: BTreeSet<Dot>,
+    /// The links that cannot be read here (`sparing`).
+    unread: BTreeSet<Link>,
+    /// `removed`.
+    removed: BTreeSet<Link>,
+}
+
+/// The link for which `v` would read as absent, were that one unreadable (spec/data-model.md §6): itself, or its payload's.
+pub(crate) fn link_of(mut v: &Value) -> Option<&Link> {
+    while let Value::Enum(_, Some(p)) = v {
+        v = p;
+    }
+    if let Value::Link(l) = v { Some(l) } else { None }
 }
 
 impl Writer {
     /// `lo` is the first unused counter of `src` for this aspect (≥ 1). Map removals are keyless.
     pub fn new(ts: osis_base::Ts, src: Source, lo: u64) -> Writer {
         let lo = lo.max(1);
-        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new(), kept: BTreeSet::new(), ending: BTreeSet::new() }
+        Writer { ts, src, lo, next: lo, keyed: false, copied: BTreeSet::new(), kept: BTreeSet::new(), ending: BTreeSet::new(), unread: BTreeSet::new(), removed: BTreeSet::new() }
     }
     /// Ops that leave nothing held by the writes `ending` (origin dots), which end before this delta does: a `Set` or
     /// `Add` writes again what it would keep of them (§9).
@@ -45,6 +57,23 @@ impl Writer {
     /// The origin dots of the writes a `Set` or `Add` found to read as asked and left as they are.
     pub fn kept(&self) -> &BTreeSet<Dot> {
         &self.kept
+    }
+    /// Ops whose `Set` leaves each element and entry that reads as absent for one of the links `unread`: its writer never saw it (§9).
+    pub fn sparing(mut self, unread: BTreeSet<Link>) -> Writer {
+        self.unread = unread;
+        self
+    }
+    /// The links whose elements and entries a `Set` removed: where one cannot be read, the ops are to be run again `sparing` it.
+    pub fn removed(&self) -> &BTreeSet<Link> {
+        &self.removed
+    }
+    /// Whether the element, key or entry's value `v`, which a `Set` lacks, is left as unread (`sparing`).
+    pub(crate) fn spares(&mut self, v: &Value) -> bool {
+        let Some(l) = link_of(v) else { return false };
+        self.unread.contains(l) || {
+            self.removed.insert(*l);
+            false
+        }
     }
     /// Notes that the delta leaves what `f` reads as it is.
     fn keep(&mut self, f: &Fragment) {
@@ -566,8 +595,8 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
             let r = w.delta_stamp();
             visited(live.len());
             for (d, p) in &live {
-                // opaque elements are never removed (§9)
-                if p.as_ref().is_some_and(|p| !items.contains(p)) {
+                // what did not read is never removed (§9)
+                if p.as_ref().is_some_and(|p| !items.contains(p) && !w.spares(p)) {
                     elems.insert((*d).clone(), Elem::tomb(&r));
                 } else if !w.ends(d) {
                     w.keep_dot(d);
@@ -596,11 +625,16 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
             let r = w.delta_stamp();
             for (k, ids) in &keyed {
                 visited(ids.len());
-                if kv.contains_key(k) {
+                if kv.contains_key(k) || w.spares(k) {
                     continue;
                 }
-                for id in ids.iter().flatten() {
-                    entries.insert(w.removal(id), Entry::tomb(&r));
+                for ids in ids {
+                    // an entry whose value did not read is no more removed than one whose key did not
+                    let value = key_state(m, ids).as_ref().and_then(Fragment::read);
+                    if value.is_some_and(|v| projected(&vview, &v).is_none_or(|v| w.spares(&v))) {
+                        continue;
+                    }
+                    ids.iter().for_each(|id| drop(entries.insert(w.removal(id), Entry::tomb(&r))));
                 }
             }
             for (k, val) in kv {
