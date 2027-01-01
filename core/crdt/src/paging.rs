@@ -95,7 +95,9 @@ impl Fragment {
         for s in path {
             if let Step::Entry(at) = s {
                 let (held, new) = (read_as_one(st, at), read_as_one(d, at));
-                if over || !new.is_empty() {
+                // (a removal names the dot of a record alone, no key: so what it takes from the others of that key is told by the state)
+                let writes = |id: &Eid| matches!(d, Some(Fragment::Map(m)) if m.of_dot(&id.dot).next().is_some());
+                if over || !new.is_empty() || held.iter().any(|(id, _)| writes(id)) {
                     let creates = |of: &[(&Eid, &Entry)]| of.iter().any(|(id, e)| *id == at && e.created.is_some());
                     let named = at.key().is_some_and(Value::holds_reference_or_link);
                     if joined_with_another(at, &held, paged) || joined_with_another(at, &new, None) || creates(&new) && (removing || !creates(&held)) || named && (removing || over) {

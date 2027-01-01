@@ -507,6 +507,31 @@ fn one_of_two_records_lets_go_of_what_it_alone_refers_to() {
     hides(24, [replaced, hidden].into_iter());
 }
 
+// spec/crdt.md §5.6, spec/data-model.md §8: one of two records of a key that names a thing is removed by who has not heard of the
+// other. The key still stands by that one, which lies in pages, and the thing is referred to still: first with a last reference
+// counted away, then with more taken off than there were, for which the node would refuse the removal.
+#[test]
+fn a_key_stands_by_the_record_left_of_two() {
+    let x = Value::Strong(NOBODY);
+    let many = |more: &[Value]| Value::Set((0..5).map(|i| s(&format!("k{i}"))).chain(more.iter().cloned()).collect());
+    let w = |who: Who, path: &[Value], op| {
+        let mut w = who.write(ON[0], None, path.iter().cloned().map(PathSeg::Key).collect(), op);
+        w.says_each(|p| p.to = Some("x".into()));
+        w
+    };
+    let story = |was: Value| vec![
+        w(C, &[], Op::Set(Value::Map([(x.clone(), s("text"))].into()))),
+        w(B, std::slice::from_ref(&x), Op::Set(was)),
+        apart(B),
+        w(A, &[], Op::Remove(x.clone())),
+        w(B, std::slice::from_ref(&x), Op::Put(many(&[]))),
+        meet(),
+    ];
+    let case = Value::Enum(0, Some(Box::new(many(std::slice::from_ref(&x)))));
+    hides(0, [story(s("more"))].into_iter());
+    hides(1, [story(case)].into_iter());
+}
+
 // spec/data-model.md §8, spec/crdt.md §8: whatever is written, by whom and where, a node reads, references, holds, lists and can undo
 // the same with its states in pages as small as they go as with none.
 macro_rules! any_history {
