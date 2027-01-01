@@ -9,7 +9,7 @@
 - **Outputs of sync**: none without a runtime; a tokio task owning the connections; or `internals::ManualNet`, the tests' network.
 - **Closing**: `close` takes the store from under every handle (`Engine::release`: the file, its lock and its open views go, and every later call fails `Closed`), then waits without a limit for the driver task, so ports are free too; not from a watch's call, which the driver may wait for. Engine calls on a multi-thread runtime run in `block_in_place`.
 - **Writes** record their operations, checked as they are recorded, and build the commit under the lock at `commit`. The recorded list is also what a write at another node carries.
-- **Sharing**: `set_role` takes the actor's first way and goes on until none is left. A joiner of a link is revoked in one commit with what let it in.
+- **Sharing**: `set_role` takes the actor's first way and goes on until none is left. A joiner of a link is revoked, or lowered below what the link gives, in one commit with what let it in.
 - **Notifications** are noted where a problem is found and written after the call's own work.
 
 ## Commit listings

@@ -170,7 +170,7 @@ pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: Acto
 
 /// A revoke or lowering (or a self-revoke) of `d.actor` on `target`, by `author`. An explicit
 /// one carries, where it takes an actor below read and the node may, the target's rotation
-/// (spec/keys.md §5); a self-revoke none. With `others`, an explicit revoke of those grants too,
+/// (spec/keys.md §5); a self-revoke none. With `others`, an explicit revoke of those grants beside it,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
 /// lowered (`Engine::trusting`).
 pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d: &Lowering, others: &[ActorId], list: Option<osis_perm::CommitList>, trusting: Option<Trusting>) -> Result<Done> {
@@ -259,8 +259,8 @@ fn lowering(tx: &mut Tx<'_>, author: Option<ActorId>, target: Tid, d: &Lowering,
     // the others revoked in the same commit: distinct grants not revoked explicitly yet, not the author's
     let mut all = vec![d.actor];
     for o in others {
-        if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() && !tx.core.perm().on(&target).unanswered(o, &target) {
-            return Err(Error::Misuse("a revoke of several actors revokes distinct grants of others"));
+        if *o == who || all.contains(o) || grant_of(o).is_none() && !tx.core.perm().on(&target).unanswered(o, &target) {
+            return Err(Error::Misuse("a lowering revokes beside it distinct grants of others"));
         }
         all.push(*o);
     }
@@ -453,7 +453,7 @@ impl Engine {
     }
 
     /// `lower` by `author` that also revokes `others` in the same commit under one rotation
-    /// (spec/commits.md §2; `d.new` must then be `None`), then `then` in the same transaction.
+    /// (spec/commits.md §2), then `then` in the same transaction.
     pub(crate) fn revoke_signed_then(&mut self, author: Option<ActorId>, target: &Tid, d: &Lowering, others: &[ActorId], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;
         let old = self.core.grant_now(&t, &d.actor);

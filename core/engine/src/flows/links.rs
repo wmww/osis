@@ -1,6 +1,6 @@
 //! Share links (spec/links.md, spec/wire.md §10): an actor whose record and key come of the link's seed, granted on the target with
 //! may-grant. Redeeming is a may-grant grant by it, its own grant revoked beside it where the link is single use; ending it and
-//! revoking a joiner are lowerings by an admin that holds the seed.
+//! lowering a joiner are lowerings by an admin that holds the seed.
 
 use super::Done;
 use crate::Mutation;
@@ -171,7 +171,7 @@ impl Engine {
         Ok(self.held_links()?.iter().filter(|h| h.l == *l).map(|h| h.keep).collect())
     }
 
-    /// The revoke `d` from `target`, with `adders` in the same commit.
+    /// The lowering `d` on `target`, with `adders` revoked in the same commit.
     fn end_with(&mut self, l: &ActorId, target: Tid, d: Lowering, mut adders: BTreeSet<ActorId>) -> Result<Done> {
         let keeps = self.keeps(l)?;
         adders.remove(&d.actor);
@@ -270,11 +270,11 @@ impl Engine {
         }
     }
 
-    /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the seed, goes with everyone
-    /// who may add actors by it, in one commit; the others stay. Of one ended already: the joiner alone.
-    pub fn revoke_joiner(&mut self, l: &ActorId, joiner: ActorId, retain: Option<bool>) -> Result<Done> {
+    /// Lowers or revokes one joiner of a link and ends the link (spec/links.md §3): everyone who may add actors by it goes in the
+    /// same commit, as the joiner may still hold the seed; the other joiners stay. Of one ended already: the joiner alone.
+    pub fn lower_joiner(&mut self, l: &ActorId, joiner: Lowering) -> Result<Done> {
         let (target, adders) = self.link_adders(l)?.ok_or(Error::Misuse("no link whose seed is held here"))?;
-        self.end_with(l, target, Lowering { actor: joiner, new: None, retain }, adders)
+        self.end_with(l, target, joiner, adders)
     }
 }
 

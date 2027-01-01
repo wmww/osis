@@ -280,8 +280,9 @@ impl Osis {
     ///
     /// It changes `actor`'s own grant and no other: who acts as another actor with a role on `thing` too keeps that one.
     /// To end a link revoke its actor's role (`Link::actor`): nobody joins by it from then on, and those who did keep theirs.
-    /// Revoking one who joined by a link that still works ends the link in the same commit, as it may have kept the link's
-    /// text; the link's other joiners stay. That an actor is a link is known only where its link is listed (`links`).
+    /// Revoking one who joined by a link that still works, or lowering it below the role the link gives, ends the link in the
+    /// same commit, as it may have kept the link's text. The link's other joiners stay as they are. Who was given the link and
+    /// has not joined needs a new one. That an actor is a link is known only where its link is listed (`links`).
     ///
     /// A writer that runs an altered osis can lock the others out of what is written from then on (`SyncState::Stranded` names
     /// it). Revoking it, or lowering it below write, lets them in again. While another such writer stays, nothing can be written
@@ -417,7 +418,7 @@ fn give(e: &mut osis_engine::Engine, thing: Tid, actor: ActorId, g: Grant, o: Ro
         Some(c) if to.role < c.role => {
             // the floor as it was: showing what came before is a grant, below
             let lower = flows::Lowering { actor, new: Some(ct::Grant { floor: c.floor, ..to }), retain: None };
-            marked(e, o.leave_adminless, |e| e.lower(&thing, &lower))?;
+            lower_joiner(e, thing, lower, o)?;
             if c.floor != to.floor {
                 e.grant(&thing, actor, &to)?;
             }
@@ -457,15 +458,25 @@ fn revoke(e: &mut osis_engine::Engine, thing: Tid, actor: ActorId, own: bool, re
     if !has && !e.may_have(&thing, &actor, Role::Sync) {
         return Ok(());
     }
-    // whoever joined by a link that works still may join by it again, so that ends with it
-    let mut links = joined_by(e, thing, actor)?;
+    lower_joiner(e, thing, flows::Lowering { actor, new: None, retain: o.keep_copy }, o)
+}
+
+/// Lowers or revokes an actor on `thing`, and ends each link it joined by that gives more than is left to it.
+///
+/// Invariant (security): who joined by a link may have kept its text, so what an admin takes from them no link gives back
+/// (spec/links.md §3). Who gives up a role of its own takes nothing from anybody, and ends none.
+fn lower_joiner(e: &mut osis_engine::Engine, thing: Tid, d: flows::Lowering, o: RoleOpts) -> Result<()> {
+    let mut links = match e.may_revoke(&thing, d.actor)? {
+        Some(flows::Revoke::SelfRevoke) => Vec::new(),
+        _ => joined_by(e, thing, d.actor, d.new.as_ref().map(|g| g.role))?,
+    };
     let last = links.pop();
     for l in links {
         e.end_link(&l)?;
     }
     marked(e, o.leave_adminless, |e| match last {
-        Some(l) => e.revoke_joiner(&l, actor, o.keep_copy),
-        None => e.lower(&thing, &flows::Lowering { actor, new: None, retain: o.keep_copy }),
+        Some(l) => e.lower_joiner(&l, d),
+        None => e.lower(&thing, &d),
     })?;
     Ok(())
 }
@@ -477,13 +488,16 @@ fn gives_no_more(e: &osis_engine::Engine, l: &osis_blob::ShareLink, joiner: Acto
     role(&joiner) >= Some(Role::Read) && role(&joiner) >= role(&link_actor(l))
 }
 
-/// The links that work still and that `actor` ever had a grant on `t` by, where this node has their seed: whatever it was
-/// granted since, it may have kept their text.
-fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: ActorId) -> osis_engine::Result<Vec<ActorId>> {
+/// The links that work still, give more than `left`, and that `actor` ever had a grant on `t` by, where this node has their seed:
+/// whatever it was granted since, it may have kept their text.
+fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: ActorId, left: Option<Role>) -> osis_engine::Result<Vec<ActorId>> {
     let by: BTreeSet<ActorId> = e.core.ix.held.grants_on(&t).filter(|g| g.ops.iter().any(|(_, o)| o.actor == actor && o.value.is_some())).map(|g| g.author).collect();
+    let on = e.grants(&t);
+    // (one whose own grant is gone may still sign joins as from before, at whatever it gave)
+    let more = |a: &ActorId| on.get(a).is_none_or(|g| Some(g.role) > left);
     let mut out = Vec::new();
     for l in e.held_links()?.iter().filter(|h| h.target == t && h.l != actor).map(|h| h.l).collect::<BTreeSet<_>>() {
-        if e.link_adders(&l)?.is_some_and(|(_, adders)| !adders.is_disjoint(&by)) {
+        if e.link_adders(&l)?.is_some_and(|(_, adders)| !adders.is_disjoint(&by) && adders.iter().any(more)) {
             out.push(l);
         }
     }

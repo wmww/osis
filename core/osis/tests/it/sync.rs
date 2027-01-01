@@ -370,6 +370,38 @@ fn a_joiner_given_another_role_since_is_revoked_with_its_link() {
     assert!(!a.grants(t).unwrap().contains_key(&b.actor()));
 }
 
+// spec/links.md §3 (Lowering a joiner): what an admin takes from a joiner no link gives back. Lowered to what its link gives, it
+// keeps the link working; below that, the link ends, and the text it kept lets in nobody. Another joiner stays as it was.
+#[test]
+fn a_joiner_lowered_below_its_link_ends_it() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 56, &c);
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
+    let (b, other) = (on(&net, 57, &c), on(&net, 58, &c));
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let link = a.make_link(t, Role::Write, a.node_root(), LinkOpts::default()).unwrap();
+    for x in [&b, &other] {
+        assert_eq!(drive(&net, x.redeem(&link, x.node_root())).unwrap(), t);
+    }
+    net.run();
+    let to = |r| a.set_role(t, b.actor(), crate::common::full(r), Default::default()).unwrap();
+    to(Role::Admin);
+    to(Role::Write);
+    assert_eq!(a.links().unwrap(), std::slice::from_ref(&link), "it has what the link gives");
+    to(Role::Read);
+    assert!(a.links().unwrap().is_empty(), "ended");
+    net.run();
+    assert_eq!(b.role(t).unwrap(), Some(Role::Read));
+    assert_eq!(other.role(t).unwrap(), Some(Role::Write), "another joiner stays");
+    // it leaves, and tries the text it kept
+    b.set_role(t, b.actor(), None, Default::default()).unwrap();
+    net.run();
+    assert!(matches!(drive(&net, b.redeem(&link, b.node_root())), Err(Error::Invalid(_))));
+    net.run();
+    assert!(!a.grants(t).unwrap().contains_key(&b.actor()));
+}
+
 // spec/links.md §2 Redeem: a share link's redeem returns once its join is written: at no message
 // before, and at once then, with the link's role.
 #[test]
