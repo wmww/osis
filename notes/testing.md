@@ -22,7 +22,7 @@ Everything runs locally; there is no CI.
 - `cargo test -p <crate>` for each crate it touched, and clippy;
 - the `_plain` property of each seed runner it changed or whose property the change is about;
 - `cargo test -p osis --test it` when it changed engine judgement (validity, keys, rotation) or what syncs or is kept: the osis crate holds the cross-crate flows;
-- `-p osis-sync` when it changed the engine's sync facade; roles-model's `_plain` properties when it changed the model; `-p osis-cli -p osis-chat -p osis-chat-cli` when it changed schema/.
+- `-p osis-sync` when it changed the engine's sync facade; `-p osis-perm` when it changed roles-model; `-p osis-cli -p osis-chat -p osis-chat-cli` when it changed schema/.
 
 **Sizes**: a property is an ignored test whose name ends in `_plain`, `_large` or `_exhaustive`. Its full range runs under `OSIS_FULL=1`; the gate's small size is a tenth (`osis_base::testenv::large`). `OSIS_*_START` and `_SEEDS` override both. Hand-written worlds and proptests drawing fresh seeds are default tests; a fixed seed list over a harness is a property.
 
@@ -61,6 +61,7 @@ For rules of who may do what: test the honest acts that come after a made-up one
 Independent oracles in core/test/, written from spec/ and never from code; the implementation never depends on them and they are never patched to match it.
 - **crdt-model**: the reference CRDT (notes/crdt.md, Reference model), oracle of osis-crdt's default tests.
 - **roles-model**: the rules of who acts and what stands (its README), oracle of osis-perm's `live` differential.
+- **actor-model**: the rules of issues/design-pass.md, which its spec is to be written from (its README: where each rule is, the faults found, what it lacks yet). **whose-model** is the one behind the proposal before it (notes/studies/whose-commit.md).
 - **TLA+** (core/test/tla/README.md): built to settle a design question, and gone once the design is built and tests carry its controls. Best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence.
 - **Retired models** that notes cite by name are in git: `Unjudged` and the other TLA and key models at `f8d353d9e2`, held-model at `a3678cccca`, others found with `git log --diff-filter=D -- core/test/tla`.
 

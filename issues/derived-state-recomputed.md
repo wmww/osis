@@ -11,7 +11,6 @@ A face of issues/work-grows-past-change.md. The fix is always to narrow the read
 - **Sync read**: about a seventh of its judgements when granting give the answer it had. `Live::held_blobs` scans every unit naming a blob, so a copy logged under one unit moves the judgement under each. Better: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing.
 - **A commit on many things is one stamp**, so letting go of one of its parts judges it again under every other unit it is on: a revoke of n things made by one commit takes about n/50 steps, each judging n. Better: the parts stamped each alone. Guards: `read::a_new_unit_judges_nothing_again_under_the_others`, `growth::flat_work`.
 - **Status counts a blind store's lack over the whole unit** whenever an entry moves, so a first sync of a large unit costs entries times settles. Only the display uses it: count when asked, or from the differences.
-- **A watch on a thing's grants** listens to every role change in the process (`watch.rs`, `slots`). Better: the thing's roles, or the subscriber's role on it, as `role_on` does.
 - **A failed vouch** has no reads, so `vouches::write_owed` tries it again each transaction.
 - **The routine prune of removal stamps** makes judgements run again, and checks every reader of an absent row. Better: bound the stamps by the readers too.
 

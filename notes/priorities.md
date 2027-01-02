@@ -27,4 +27,4 @@ The public API is rebuilt (notes/api-design.md, api.md). Questions it raised of 
 1. **Permissions and history:** purge and history to `vision/` (issues/purge-history-expiry.md).
 2. **Snapshots** (notes/studies/snapshots.md): where one is trusted for more than a value (issues/false-copies-loop-covers.md), and a write lost with the snapshot that covered it (issues/covered-drop-final.md).
 3. **Limits and scaling:** issues/resource-limits.md, issues/dial-candidates.md, issues/stall-rule-reads-one-connection.md, issues/many-things-cost.md, issues/memory-per-commit.md, issues/signature-cost.md.
-4. **Sync, engine and structure:** issues/p2p-own.md, issues/ui-thread-waits-on-node.md, issues/structural-guards.md, issues/core-structure.md, issues/close-leaves-adminless.md, issues/diverged-while-held.md, issues/sync-unbuilt.md, and remaining untested promises (notes/promises.md).
+4. **Sync, engine and structure:** issues/p2p-own.md, issues/ui-thread-waits-on-node.md, issues/structural-guards.md, issues/core-structure.md, issues/close-leaves-adminless.md, issues/sync-unbuilt.md, and remaining untested promises (notes/promises.md).

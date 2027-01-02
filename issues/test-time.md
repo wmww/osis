@@ -1,6 +1,6 @@
 # Test and gate time
 > Summary: The gate should finish within 10 minutes by using less CPU, never smaller sizes. Where the CPU goes, the levers left, what was tried, how to measure.
-> Priority: normal
+> Priority: low
 > Tags: tests, performance, perm, engine, sync
 
 The gate is CPU-bound, so only less work shortens it (`tools/heavy --report` for today's). More than half of its hold is properties: osis-perm's three (`kept_as_the_model_reads_it_large`, `honest_revokes_settle_large`, `what_is_made_up_moves_nothing_large`) are a quarter of it. Of the default tests, in instructions, engine `it` is under half (its histories a fifth of all), osis-sync a quarter, osis and roles-model a tenth each.

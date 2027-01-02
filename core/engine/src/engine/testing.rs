@@ -798,7 +798,7 @@ impl super::Core {
             erased: _,
         } = self;
         // the redelivery table says what is still to be named again, and an open names it all
-        // (issues/redeliver-reopens-at-every-open.md)
+        // (issues/memory-per-commit.md)
         // one that stays calls for nothing: a row of a thing gone may stand until the needed table is next moved
         let acts = |n: &str, v: &str| n != "needed" || v != "Some(Stays)";
         tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of.into_iter().filter(|x| acts(n, &x.1)).collect()));

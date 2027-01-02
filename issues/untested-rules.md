@@ -26,6 +26,7 @@ The rest:
 - Caches damaged on disk and rebuilt at an open; a fault at a step's own end, outside any unit's work.
 
 ## osis-sync
+- `streams/want.rs` `judge`: an entry refused for its stamp, which the same source then shows under a good one without its bytes, is fetched. The refusal is judged again as that source's row moves (read); a stamp refused until the grants move, and a second source's good one, are tested.
 - `read/live.rs` `blob`: a blob without bytes counts as none. `store/follow.rs`: a carrier whose blob's row goes before its entry.
 
 ## osis-store, osis-transport

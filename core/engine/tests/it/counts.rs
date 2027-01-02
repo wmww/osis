@@ -409,7 +409,7 @@ fn an_account_of_many_things() {
         go("a thing more", Flat, &mut |p| t = Some(minted(p, f, false)));
         let t = t.unwrap();
         go("a write in it", Flat, &mut |p| _ = op(p, t, &REG, vec![], Op::Set(s("new"))));
-        // how each thing is held is judged again (issues/plain-class-per-thing.md), nothing written
+        // how each thing is held is judged again (issues/work-grows-past-change.md, Faces), nothing written
         go("a device gained", Rereads, &mut |p| knowing(p, &rec, |p| drop(p.engine.grant_with(&a, who, &grant(Role::Admin), History::All).unwrap())));
         go("a thing let go", Flat, &mut |p| {
             p.engine.unhold(Strong(t)).unwrap();

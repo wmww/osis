@@ -3,20 +3,19 @@
 > Priority: normal
 > Tags: engine, sync, store, base
 
-A node's state is a function of the commits it holds, and the engine builds that well in one respect: derived values record what they read, and verdict tables judge themselves again. What is shared: `Core` has some 40 fields and `Indexes` 57, and `impl Engine` is spread over 50 files, each engine directory naming nearly every other. No part of the engine can be held alone. Sync is in better shape: each module is a state machine over a trait of its neighbours.
+A node's state is a function of the commits it holds, and the engine builds that well in one respect: derived values record what they read, and verdict tables judge themselves again. What is shared: `Core` has some 40 fields and `Indexes` over 60, and `impl Engine` is spread over 50 files, each engine directory naming nearly every other. No part of the engine can be held alone. Sync is in better shape: each module is a state machine over a trait of its neighbours.
 
 ## Proposals, by value for cost
 **1. Split `Core` by owner and lifetime**, after the purge build. The rule: notes/engine.md, Where state lives. Left: `Core::vouches` goes to flows/; the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into. What keeps parts entangled, worst first:
 - *Every function takes the whole `Tx`, `Core` or `Engine`.* Writes have owners, reads have none.
-- *The walk is brought up to date by hand*: whoever changes what a commit counts for calls `touch_commit`, from 8 files, and debug asserts alone find a missed call. One function per change of a verdict, in `engine/filing.rs`. Not by following `validity::reading` per commit (`memo::Effects`): that keeps every read of every held commit, and perm must be up to date at any read partway through a transaction.
+- *The walk is brought up to date by hand*: whoever changes what a commit counts for calls `touch_commit`, from many files, and debug asserts alone find a missed call. One function per change of a verdict, in `engine/filing.rs`. Not by following `validity::reading` per commit (`memo::Effects`): that keeps every read of every held commit, and perm must be up to date at any read partway through a transaction.
 - *Forgetting a commit or a thing is a list of calls into every module* (`apply/unindex.rs`, `retention/needed.rs`), in an order that matters.
 - *The end's order*: what a table may read depends on which settle ran before it. One driver: issues/verdict-remnants.md.
 - *`waits/` is separate things*: what is missing, what opens again, and `waits/held.rs`, which joins passes to lost access.
 
 **2. The engine and sync boundary.** Define the facade as the sync modules' own `Ground` traits, each implemented in one engine file, and turn the pushed facts and drained lists below into stamped rows one side writes and the other reads. What to hold to: the engine owns plaintext and judgement, sync never sees a data key, the node closure belongs to the engine.
 
-**3. What the last simplification has not read**: `undo/`, which the API's build takes out of osis into a library.
-The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
+**3. What the last simplification has not read**: the engine's `undo/` (what a revert writes; which act is taken back is a library's, notes/undo.md), and most of the engine's tests.
 
 ## Judgements kept by hand
 The faults of "a judgement not made again" were each closed by moving a value into the memo system. What is outside it, to convert as the code is next touched:

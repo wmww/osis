@@ -13,6 +13,8 @@
 3. Validity of commits at rest without a follower, with the check that every read has a way back. This tries the design: nothing after it starts before it holds.
 4. The other engine tables; then the engine's indexes read from their rows; then sync's read and status.
 
+**Beside it**: a start also opens again each entry whose commit is still owed a part, since which those are is kept in memory alone. A peer can add such entries; each costs one opening a start. Direction, if it proves to cost: a stored fact per commit, what its last reopening covered (`Indexes::redeliver_found`), written when sync lets the name go (`Engine::redelivered`). Written when the commit is named, a reopening that a restart cuts short would stay unmade.
+
 **Without a clear answer yet**: the study, Open.
 
 A face of issues/work-grows-past-change.md. Measure with `tools/memprof` (notes/test-harnesses.md, Measuring).

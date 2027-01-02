@@ -24,7 +24,7 @@ The job is to make spec and code say osis's abstract model (notes/principles.md)
 ## Job mix
 **The aim now** (Tess): osis simple, coherent as a philosophy, and easy to understand. Not polish for an alpha. A failing corner case may stay an open issue; a convoluted rule or patch for it may not land.
 
-At most four agents at once, **at least half of them on simplification**: cleanup, workflow, and taking out rules, tests, tools and text nobody needs. One resumed by message counts. A review counts as the kind of work it reviews.
+At most four agents at once, a share of them on simplification (how large: notes/priorities.md): cleanup, workflow, and taking out rules, tests, tools and text nobody needs. One resumed by message counts. A review counts as the kind of work it reviews.
 - **Simplification**: the standing jobs, and whatever makes a concept go. osis should ship with less code than it has. Heavy token use is a symptom of complexity.
 - **Forward progress**: the top of notes/priorities.md, and fixes. A bug is worth fixing when it threatens the design, slows or masks tests, or a cleanup removes it. A property failing on main begins with a hand-written minimal reproducer.
 - **Zoom out when a fix does not hold**: a second mend of one rule, a clause for one case, a bound on a search, two rules that must be told to stop answering each other. Then stop the job, and find the awkward design or the guarantee that cannot be kept in practice. Fix that where it costs nobody anything, else bring it to Tess: what it is, who relies on it, what gets simple without it.

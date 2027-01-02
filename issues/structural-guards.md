@@ -1,6 +1,6 @@
 # Structural guards: what would make whole classes of fault impossible
 > Summary: Oracles made unconditional, on in every test, each with a control showing that it can fail. What is left to build of them, and what was rejected.
-> Priority: normal
+> Priority: low
 > Tags: tests, security, engine, sync, crypto, store
 
 Most faults were found the day a test first reached them, by an oracle that already existed. Three things let them stay: the oracle was asked per test; no hostile act reached it; or it was off where it matters. Built: the ears, loop guards, reopening as a no-op in the engine (notes/test-harnesses.md), a ledger of AEAD use (`osis_crypto::aead`).

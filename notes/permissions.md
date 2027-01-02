@@ -71,7 +71,7 @@ The `^` marker in the AK (spec/data-model.md §2): a delta of one needs admin, j
 
 ## Role history
 - **A role commit writes one thing.** Changing roles on several things is several commits made in one transaction, so a thing's readers and blind stores never see in its grants what else was changed.
-- **No role aspect is snapshotted**: every role commit is held whole, and a node that starts holding a thing judges all of them. A chat of a thousand people after a few thousand joins and leaves has about 10^4 role writes of some 370 B.
+- **No role aspect is snapshotted**: every role commit is held whole, and a node that starts holding a thing judges all of them. A chat of a thousand people after a few thousand joins and leaves has about 10^4 role writes of some 3.7 KB.
 - **Rejected: grants snapshots.** A write anywhere below may rest on any grant of write ever made and its list, so those must stay for good: it saves 1.1 to 2.6 times for writers' grants, and a much-used grants' snapshot does not fit a blob.
 
 ## A revoked reader's copy
