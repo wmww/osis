@@ -202,11 +202,11 @@ pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTree
     out
 }
 
-/// Whether a position above one of `need`, or it, may be written in several encodings (`ensure` first): what was read there
-/// depends on all that is written below it.
-pub(crate) fn mixed(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> bool {
+/// Whether a filed part may write a position `delta` writes at or below in another encoding than it does (`ensure` first): what was
+/// read there depends on all that is written below it. What a snapshot or a part in pages writes is read with the candidates.
+pub(crate) fn mixed(core: &Core, tid: &Tid, ak: &Ak, delta: &osis_crdt::Fragment) -> bool {
     let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return true };
-    need.iter().flat_map(|p| (0..=p.len()).filter_map(|i| p.get(..i))).any(|p| a.shapes.get(p).is_some_and(|e| e.len() > 1))
+    osis_crdt::shapes(delta).iter().any(|(p, e)| a.shapes.get(p).is_some_and(|x| x.iter().any(|x| x != e)))
 }
 
 /// The indexed parts of `(tid, ak)` writing at or below `p`.
