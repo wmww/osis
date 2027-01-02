@@ -475,12 +475,14 @@ fn beside_a_fork(off: &[Rule]) -> Vec<String> {
     s.g.act(ANN, a, Kind::Lower(DAN, None)).unwrap();
     s.g.act(RITA, a, Kind::Lower(DAN, None)).unwrap();
     s.g.rest(&[OLGA, ANN, BEN, RITA, MAL]);
+    // (each side has keys of its own, so nobody who is in by their own side is without)
+    for p in [ANN, BEN, RITA, MAL] { let v = s.view(p); let ring = s.w.ring(p, v.held.keys().copied()); if !s.w.goes(v, a, F).0.iter().any(|&e| s.w.opens(&ring, F, e, Admin)) { s.g.faults.push("without".into()); } }
     s.g.faults.iter().map(|f| f.split(':').next().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
 }
 #[test]
 fn each_side_replaces_by_its_own_reading() {
     assert_eq!(beside_a_fork(&[]), Vec::<String>::new());
-    assert_eq!((beside_a_fork(&[Rule::Replace]), beside_a_fork(&[Rule::Aside])), (vec!["end".to_string()], vec!["rest".to_string()]));
+    assert_eq!((beside_a_fork(&[Rule::Replace]), beside_a_fork(&[Rule::Aside])), (vec!["end".to_string()], vec!["without".to_string()]));
 }
 
 /// Mallory makes Dan an admin by F's old keys, after the new ones are made and before Olga has heard of them. She is an admin. Whether Dan is in at Rita, once Olga and F have spoken.
@@ -740,11 +742,10 @@ fn one_actor_for_two_sides(both: bool, third: u8, off: &[Rule]) -> Vec<String> {
 }
 #[test]
 fn two_sides_behind_one_actor_come_to_rest() {
-    assert_eq!(one_actor_for_two_sides(false, 0, &[Rule::Theirs]), ["rest: never"]);
+    assert_eq!(one_actor_for_two_sides(false, 0, &[Rule::Left]), ["rest: never"]);
     for both in [false, true] {
         for third in [0, 1, 2, 3, 4] { assert_eq!(one_actor_for_two_sides(both, third, &[]), Vec::<String>::new(), "{both} {third}"); }
     }
-    assert!(one_actor_for_two_sides(false, 3, &[Rule::Only]).contains(&"open: to who is out on every side".to_string()));
 }
 
 /// Mallory is out of Y for everybody, and makes a rival of H's keys from the old ones. Ben, on X and not on Y, hears that first, and seals F's keys to it. Whether she opens an end of F's once all have met.
@@ -767,7 +768,6 @@ fn rival_of_nobodys_side(off: &[Rule]) -> (bool, Vec<String>) {
 #[test]
 fn a_rival_end_of_nobodys_side_opens_nothing() {
     assert_eq!(rival_of_nobodys_side(&[]), (false, vec![]));
-    assert!(rival_of_nobodys_side(&[Rule::Only]).0);
 }
 
 /// Ann and Olga put each other out of Y. Somebody third behind H hears both at once, and has no side: to them both are in. Were they to seal each side's keys to the other, each would replace its own again, for ever.
@@ -782,7 +782,11 @@ fn without_a_side(off: &[Rule]) -> Vec<String> {
     g.faults
 }
 #[test]
-fn who_has_no_side_seals_nothing() { assert_eq!((without_a_side(&[]), without_a_side(&[Rule::Pending])), (vec![], vec!["rest: never".to_string()])); }
+fn who_has_no_side_adds_to_none() {
+    assert_eq!(without_a_side(&[Rule::Left]), ["rest: never"]);
+    // (the third is on X by H alone: the price of the rule)
+    assert_eq!(without_a_side(&[]), ["keys: 4 has Admin behind 5, and holds no key of it for that"]);
+}
 
 /// When honest people alone have who comes new asked (issues/let-in-by-who-had-not-heard.md). Olga minted T, unless F did, and F let Rita in there. Then F's keys change, and NEW, let in by Olga or by F, gets all there is.
 #[derive(Clone, Copy, Debug, PartialEq)]

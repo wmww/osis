@@ -33,7 +33,9 @@ impl Game {
         let (sa, sb) = (w.side(a, t, self.at), w.side(b, t, self.at));
         let mut mix = sa.clone();
         for (f, e) in &sb.ends { if !shown.iter().any(|x| x.fork == Fork::Keys(*f)) && !passes(b, *f) { mix.ends.insert(*f, e.clone()); } }
-        for k in sa.keeps.keys().chain(sb.keeps.keys()) { if !named(k.0, k.1) { match sb.keeps.get(k) { Some(&x) => mix.keeps.insert(*k, x), None => mix.keeps.remove(k) }; } }
+        // (nor for what it keeps or leaves out in a fork of roles that it shows)
+        let in_roles = |c: Id| shown.iter().any(|e| matches!(e.fork, Fork::Roles(_)) && (e.kept.contains(&c) || e.out.contains(&c) || e.open.contains(&c)));
+        for k in sa.keeps.keys().chain(sb.keeps.keys()) { if !named(k.0, k.1) && !in_roles(k.0) { match sb.keeps.get(k) { Some(&x) => mix.keeps.insert(*k, x), None => mix.keeps.remove(k) }; } }
         // (on another side of a fork of roles that it shows it trusts other takings, those that follow from that side among them)
         let other = shown.iter().any(|e| matches!(&e.fork, Fork::Roles(l) if l.iter().any(|&n| ra.up(n) != rb.up(n))));
         // (nor does it trust q's in what it shows that it keeps or leaves out)
@@ -322,8 +324,8 @@ impl Game {
         let near: Vec<Thing> = v.now().things[t].held_by().filter_map(|a| w.behind[a]).chain([t]).collect();
         near.into_iter().any(|t| forked(t) && w.from_no_side(v, t).may_have(q) >= Role::Read)
     }
-    /// The last commit of `p` seals nothing to anybody out by its own reading.
-    pub fn check_seals(&mut self, p: Person) {
+    /// The last commit of `p`, who was behind these actors as it wrote it, seals nothing to anybody out by its own reading.
+    pub fn check_seals(&mut self, p: Person, behind: &BTreeSet<Actor>) {
         let c = self.w.commits.len() - 1;
         if self.w.commits[c].seals.is_empty() || self.w.commits[c].by != p { return; }
         for q in 0..self.views.len() {
@@ -331,8 +333,9 @@ impl Game {
             let may = self.may_be(p, q);
             // (by what `p` knows of: who was let in again meanwhile opens more, and is in)
             let ring = self.w.ring(q, self.views[p].held.keys().copied().filter(|&x| x < c));
-            let seals = self.w.commits[c].seals.clone();
-            for s in seals { if may.get(&s.of).is_none_or(|&l| l < Role::Read) && !self.on_a_side(p, q, s.to) && s.ends.iter().any(|&e| self.w.opens(&ring, s.to, e, Role::Read)) { self.fault(format!("seal: {c} by {p} seals {}'s keys to {}, which {q} opens, who is out there", s.of, s.to)); } }
+            let seals: Vec<Seal> = self.w.commits[c].seals.iter().filter(|s| s.role >= Role::Read).cloned().collect();
+            // (what is behind an actor that it came to be behind by this very commit it could not tell)
+            for s in seals { if (s.to == q || self.w.behind[s.to].is_none() || behind.contains(&s.to) || !self.views[p].behind.contains(&s.to)) && may.get(&s.of).is_none_or(|&l| l < Role::Read) && !self.on_a_side(p, q, s.to) && s.ends.iter().any(|&e| self.w.opens(&ring, s.to, e, Role::Read)) { self.fault(format!("seal: {c} by {p} seals {}'s keys to {}, which {q} opens, who is out there", s.of, s.to)); } }
         }
     }
     /// No end that somebody honest goes by is open to one who is out for everybody behind the actor, where one of these could replace it.
@@ -369,6 +372,9 @@ impl Game {
             let ends = w.goes(v, t, f).0;
             let lies = |g: Actor| w.behind[g].is_some_and(|t| w.goes(v, t, g).0.iter().any(|&e| w.line([e]).iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by))));
             if now.mine.keys().any(|&g| lies(g)) { continue; }
+            // (who is in by an actor whose keys were given together with a liar's rival of them waits for the user of who gave them: issues/keys-between-nested-actors.md, 2)
+            let with = |g: Actor| v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|s| s.of == f && s.to == g && ends.iter().any(|&e| w.key_of(s.set, Role::Read) == w.key_of(e, Role::Read)) && s.ends.iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by)));
+            if now.mine.keys().any(|&g| with(g)) { continue; }
             // (nor is there a way where whoever held the keys is gone for good, of this actor or of one that leads to it: README.md, Faults found)
             let lacks = |x: Person, g: Actor, role: Role| { let ring = w.ring(x, self.views[x].held.keys().copied()); w.behind[g].is_some_and(|t| !w.goes(v, t, g).0.iter().any(|&e| w.opens(&ring, g, e, role))) };
             let stuck = |g: Actor, role: Role| lacks(p, g, role) && l.iter().all(|&x| lacks(x, g, role) || self.views[x].now().mine.get(&g).is_none_or(|&r| r < role.max(Role::Write)));

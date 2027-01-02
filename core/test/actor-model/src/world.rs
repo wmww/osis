@@ -66,16 +66,22 @@ pub enum Rule {
     Lasts,
     /// Keys: an end made by somebody out is replaced, where a node holds its keys.
     Replace,
-    /// Keys: a node that holds the thing behind an actor pending replaces and seals none of its keys.
-    Pending,
-    /// Keys: a seal to another side's end of some actor makes nothing due while that fork lasts.
-    Theirs,
-    /// Keys: but only to one that is open to nobody who is in on no side.
-    Only,
     /// Keys: who made an end and hears that they are out seals it to those who are in.
     Hands,
-    /// Keys: a seed is sealed to no key that is due itself, or whose own seed is sealed to one that is, and so on.
+    /// Keys: a seed is sealed to good keys only.
     Sound,
+    /// Keys: who is not behind an actor seals to the keys that the grant to it is to.
+    ToKeys,
+    /// Keys: with a key that is due go all that lead to it.
+    Whole,
+    /// Keys: who was left out stays so until what that was for is over.
+    Left,
+    /// Keys: an end that does not open to who is to have it is to them as one made by who is out.
+    Kept,
+    /// Keys: who is behind an actor says of a succession, made by keys of its since replaced, that who made it is in.
+    Upheld,
+    /// Keys: a seed is sealed to all current keys of an actor together.
+    Together,
     /// A thing read by itself is read with all that is behind the actors on it, and on these things, and so on.
     Deep,
     /// A deputized grant gives as an admin's does, up to what it may.
@@ -88,9 +94,9 @@ pub enum Rule {
     Each,
 }
 
-pub const RULES: [Rule; 36] = {
+pub const RULES: [Rule; 39] = {
     use Rule::*;
-    [Mine, Known, Began, Apart, Order, Close, Line, Before, Level, Side, Last, Shown, Guard, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Newcomer, Aside, Lasts, Replace, Pending, Theirs, Only, Hands, Sound, Deep, Deputy, Under, Tell, Each]
+    [Mine, Known, Began, Apart, Order, Close, Line, Before, Level, Side, Last, Shown, Guard, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Newcomer, Aside, Lasts, Replace, Hands, Sound, ToKeys, Whole, Left, Kept, Upheld, Together, Deep, Deputy, Under, Tell, Each]
 };
 
 /// What a grant lets its actor grant others, up to its own role: nothing; with nothing; with anything.
@@ -144,7 +150,7 @@ pub struct Commit {
     pub deputy: Deputy,
     /// A grant: whether it gives what was written before.
     pub history: bool,
-    /// Content: the role commit whose data key it is under; none: the thing's first.
+    /// Content: the role commit whose data key it is under; none: the thing's first. A succession: the one of those it replaces whose keys it leaves as they are; none: it gives new ones.
     pub under: Option<Id>,
     /// The data keys that it tells an actor: of these role commits, or the first.
     pub tells: Vec<(Option<Id>, Actor)>,
@@ -200,15 +206,31 @@ impl World {
     /// The admin set that a set is of; and the one whose key for write it has.
     pub fn admin_set(&self, s: Id) -> Id { self.key_of(s, Role::Admin) }
     pub fn key_of(&self, mut s: Id, level: Role) -> Id {
-        while s != FIRST { match &self.commits[s].kind { Kind::Next(l, r) if *r < level => s = *l.first().unwrap(), _ => break } }
+        while s != FIRST { match &self.commits[s].kind { _ if self.stays(s).is_some() => s = self.stays(s).unwrap(), Kind::Next(l, r) if *r < level => s = *l.first().unwrap(), _ => break } }
         s
+    }
+    /// The succession that says whom the key of this level of a set was given to: the one that gave it, or a later join.
+    pub fn says_of(&self, mut s: Id, level: Role) -> Id {
+        while s != FIRST { match &self.commits[s].kind { Kind::Next(l, r) if *r < level && self.stays(s).is_none() => s = *l.first().unwrap(), _ => break } }
+        s
+    }
+    /// Of a join, the end whose keys it leaves as they are.
+    pub fn stays(&self, s: Id) -> Option<Id> { if s != FIRST && self.is_next(s) { self.commits[s].under } else { None } }
+    /// The sets whose keys these came of: of a join, those of the end that stays alone.
+    fn key_line(&self, l: impl IntoIterator<Item = Id>) -> Set {
+        let (mut out, mut todo) = (Set::new(), l.into_iter().collect::<Vec<_>>());
+        while let Some(s) = todo.pop() { if out.insert(s) && s != FIRST { match self.stays(s) { Some(k) => todo.push(k), None => if let Kind::Next(l, _) = &self.commits[s].kind { todo.extend(l); } } } }
+        out
     }
     /// The ends of an actor's keys that whoever holds `held` comes to, and the successions on their lines, `pick` choosing among rivals.
     pub fn ends(&self, a: Actor, held: &Set, pick: &dyn Fn(Vec<Id>) -> Vec<Id>) -> (Set, Set) {
         let (mut ends, mut way, mut todo) = (Set::new(), Set::new(), vec![FIRST]);
         while let Some(s) = todo.pop() {
+            let line = self.line([s]);
             let over = |admin: bool| -> Vec<Id> {
-                held.iter().copied().filter(|&n| self.commits[n].author == a && match &self.commits[n].kind {
+                held.iter().copied().filter(|&n| self.commits[n].author == a && !line.contains(&n) && match &self.commits[n].kind {
+                    // (a join is over the ends that it names, as two of them may leave each other's as they are)
+                    Kind::Next(l, r) if self.stays(n).is_some() => admin == (*r == Role::Admin) && l.contains(&s),
                     Kind::Next(l, Role::Admin) => admin && l.iter().any(|&x| self.admin_set(x) == self.admin_set(s)),
                     Kind::Next(l, _) => !admin && l.contains(&s),
                     _ => false,
@@ -224,11 +246,15 @@ impl World {
     }
     /// Whether succession `s` replaced a key that commit `c` is signed with, or one that this came of.
     pub fn replaces(&self, s: Id, c: Id) -> bool {
-        let (com, line) = (&self.commits[c], self.line(self.commits[c].keys.iter().copied()));
+        let com = &self.commits[c];
         let Kind::Next(l, level) = &self.commits[s].kind else { return false };
-        !line.contains(&s) && match level {
-            Role::Admin => l.iter().any(|&x| line.iter().any(|&y| self.admin_set(x) == self.admin_set(y))),
-            Role::Write => (com.level < Role::Admin || !self.on(Rule::Level)) && l.iter().any(|&x| line.iter().any(|&y| self.key_of(x, Role::Write) == self.key_of(y, Role::Write))),
+        if self.line(com.keys.iter().copied()).contains(&s) { return false; }
+        let line = self.key_line(com.keys.iter().copied());
+        // (a join replaces all keys but those that stay)
+        let over = |level: Role| l.iter().filter(|&&x| self.stays(s).is_none_or(|k| self.key_of(x, level) != self.key_of(k, level))).any(|&x| line.iter().any(|&y| self.key_of(x, level) == self.key_of(y, level)));
+        match level {
+            Role::Admin => over(Role::Admin),
+            Role::Write => (com.level < Role::Admin || !self.on(Rule::Level)) && over(Role::Write),
             _ => false,
         }
     }
