@@ -6,7 +6,7 @@
 //! (its rows: `rows`).
 //! A session reads the top and chunk list once, then the blocks and chunks an operation misses
 //! (`SeqPlace::from_top`, `fill`, `placed`): a join follows the placement attached to the sequence held in
-//! part (`follow` loads what a dry run of it misses first), an op or a read by index resolves through it; `write_touched`
+//! part (`follow` loads what a dry run of it misses first), an op or a read by index resolves through it; `write_changed`
 //! writes what the join changed (`SeqPlace::diff`). A join or write it cannot follow (a reset, a
 //! strip, a rebuild fallback, a miss) removes the top (`invalidate_placement`), and the
 //! transaction laying it out anew at its end from the whole sequence (`unplaced`,
@@ -235,7 +235,8 @@ fn clear_placement(txn: &mut Transaction<'_>, pt: Table, set: &PageSet, shred: S
 pub(super) fn place_whole(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, f: &mut Fragment) -> Result<()> {
     let _s = osis_base::costs::span("placement whole");
     let at = set.path.clone();
-    let held = if set.pending { None } else { held(txn, tid, ak, set)? };
+    // (changed since it was written, it may not be the records' any more)
+    let held = if f.changed_at(&at, set.enc).is_none_or(|d| !d.is_empty()) { None } else { held(txn, tid, ak, set)? };
     let Some(mut p) = held else {
         // a whole pass of the records as they are (the next write writes it whole)
         attach(f, set, None);

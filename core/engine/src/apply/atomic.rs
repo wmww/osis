@@ -73,8 +73,7 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     // the state is the join of the held bodies without the gone writes (spec/crdt.md §4.7): the
     // one predicate, applied to each body as it joins here and in a rebuild
     remove_gone_writes(tx.core, tid, ak, &mut delta);
-    let touch = crate::engine::pages::touch_of(&delta, tx.core.pages.get(&(*tid, ak.clone())));
-    if touch.is_none()
+    if tx.core.pages.get(&(*tid, ak.clone())).is_some_and(|i| i.reached_over(&delta))
         && let Some(x) = tx.join_reset(tid, ak, &delta, dates)?
     {
         return Ok(x);
@@ -88,18 +87,18 @@ pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fr
     if !ch.is_changed() {
         return Ok((ch, moved.killed));
     }
-    tx.follow(tid, ak, &touch)?;
+    tx.follow(tid, ak, &delta)?;
     // joined in place (evicted on rollback), so a join costs O(delta), not a copy of the state
     let k = (*tid, ak.clone());
     tx.core.touch();
     tx.core.wrote(k.clone());
     let mut st = tx.core.states.get_mut(&k).and_then(Option::take).unwrap_or_default();
-    let (_, missed) = osis_crdt::asking(|| st.join(delta));
+    let (done, missed) = osis_crdt::asking(|| st.join(delta));
     if missed.values().any(osis_crdt::Missed::any) {
         return Err(Error::Corrupt("a join asks for more where it is made than where it was tried"));
     }
     let st = tx.kept(tid, ak, st)?;
-    tx.set_state_touched(tid, ak, st, &touch, Shred::No)?;
+    tx.set_state_changed(tid, ak, st, done.is_changed_outside(), Shred::No)?;
     tx.note_moved(tid, ak, moved.refs)?;
     Ok((ch, moved.killed))
 }
@@ -866,27 +865,27 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     }
     let _s = osis_base::costs::span("gone: in place");
     tx.load_lazy(tid, ak)?;
-    let touch = crate::engine::pages::touch_of(at, tx.core.pages.get(&k));
     let set = OwnedSet::of(own);
     let was = tx.ask(tid, ak, |st| st.reach_out(at).or_missed())?;
     let mut is = was.clone();
     is.remove_gone(&|d| set.owns(d));
     let moved = Effect::of(&was, &is);
-    tx.follow(tid, ak, &touch)?;
+    tx.follow(tid, ak, at)?;
     let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
     tx.core.touch();
     tx.core.wrote(k.clone());
     // (none of the pages not loaded holds a write of theirs)
     osis_crdt::of_loaded(|| st.remove_gone(&|d| set.owns(d)));
     let st = tx.kept(tid, ak, st)?;
-    tx.set_state_touched(tid, ak, st, &touch, Shred::Yes)?;
+    // (that pass is over all that is outside the pages: whether it changed is not told)
+    tx.set_state_changed(tid, ak, st, true, Shred::Yes)?;
     tx.note_moved(tid, ak, moved.refs)
 }
 
 /// A covered drop's change to `(tid, ak)` (spec/history.md §5 Covered): its coverer carries the
 /// writes of part `ai` of `c`, so the state keeps its value, and every local copy of the body
 /// goes. So the rows that held its writes are written again shredded, which makes their earlier
-/// versions unrecoverable: the pages its positions reach (`pages::touch_of`, piece by piece: a
+/// versions unrecoverable: the pages its positions lie in (`StatePages::note_as_changed`, piece by piece: a
 /// page whose element moved went shredded then, `pages::rewrite_set`), and the skeleton where it
 /// reaches outside them; an unpaged state, one unit, or a body reaching above a paged collection
 /// is written whole. `rebuild`'s result, at O(pages holding the body). Called while the part is
@@ -906,25 +905,23 @@ pub(crate) fn shred_covered(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid,
             if whole {
                 return Ok(());
             }
-            let touch = crate::engine::pages::touch_of(&piece, tx.core.pages.get(&k));
-            if touch.is_none() {
+            if tx.core.pages.get(&k).is_none_or(|i| i.reached_over(&piece)) {
                 whole = true;
                 return Ok(());
             }
             tx.ask(tid, ak, |st| drop(st.reach(&piece).or_missed()))?;
-            tx.follow(tid, ak, &touch)?;
-            let st = match tx.core.states.get_mut(&k).and_then(Option::take) {
-                Some(st) => tx.kept(tid, ak, st)?,
-                None => None,
-            };
-            tx.set_state_touched(tid, ak, st, &touch, Shred::Yes)?;
+            tx.follow(tid, ak, &piece)?;
+            let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
+            let outside = tx.core.pages.get(&k).is_some_and(|i| i.note_as_changed(&mut st, &piece));
+            let st = tx.kept(tid, ak, st)?;
+            tx.set_state_changed(tid, ak, st, outside, Shred::Yes)?;
             tx.evict_pages(tid, ak);
             Ok(())
         })?;
     }
     if whole {
         let st = tx.core.states.get_mut(&k).and_then(Option::take);
-        tx.set_state_touched(tid, ak, st, &None, Shred::Yes)?;
+        tx.write_loaded(tid, ak, st, Shred::Yes)?;
     }
     Ok(())
 }

@@ -235,10 +235,13 @@ fn join_elems(s: &mut Recs<Dot, Elem>, d: Recs<Dot, Elem>, e: Option<&Stamp>, ch
 /// Joins a set or bag (its reset, `W` and elements) under the parent's effective reset.
 fn join_coll(meta: &mut Meta, elems: &mut Recs<Dot, Elem>, dm: Meta, de: Recs<Dot, Elem>, e_parent: Option<&Stamp>, ch: &mut Changes) {
     let (e, raised) = join_meta(meta, dm, e_parent, ch);
-    if raised {
-        prune_elems(elems, e.as_ref(), ch);
-    }
-    join_elems(elems, de, e.as_ref(), ch);
+    ch.of_records(elems.noted().on(), |ch| {
+        if raised {
+            elems.noted_mut().all();
+            prune_elems(elems, e.as_ref(), ch);
+        }
+        join_elems(elems, de, e.as_ref(), ch);
+    });
 }
 
 /// Prunes the records of one dot under `e` and every reset of theirs (§5.6): they are one entry. Then settles them
@@ -358,18 +361,20 @@ type DotRecs = Vec<(Eid, Entry)>;
 
 /// Calls `f` with the records of each dot of `m`, in turn.
 fn each_dot(m: &mut Map, f: &mut dyn FnMut(&mut DotRecs)) {
-    let mut out = BTreeMap::new();
-    let mut run = DotRecs::new();
-    for (id, en) in m.entries.take() {
-        if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
-            f(&mut run);
-            out.extend(run.drain(..));
+    m.entries.edit(|held| {
+        let mut out = BTreeMap::new();
+        let mut run = DotRecs::new();
+        for (id, en) in std::mem::take(held) {
+            if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
+                f(&mut run);
+                out.extend(run.drain(..));
+            }
+            run.push((id, en));
         }
-        run.push((id, en));
-    }
-    f(&mut run);
-    out.extend(run);
-    m.entries.put(out);
+        f(&mut run);
+        out.extend(run);
+        *held = out;
+    });
 }
 
 /// Prunes every record of a map under `e` (§4.2, §5.6).
@@ -541,19 +546,25 @@ impl Fragment {
             }
             (Fragment::Map(mut a), Fragment::Map(b)) => {
                 let (e, raised) = join_meta(&mut a.meta, b.meta, e_parent, ch);
-                if raised {
-                    prune_entries(&mut a, e.as_ref(), ch);
-                }
-                join_entries(&mut a, b.entries, e.as_ref(), ch);
+                ch.of_records(a.entries.noted().on(), |ch| {
+                    if raised {
+                        a.entries.noted_mut().all();
+                        prune_entries(&mut a, e.as_ref(), ch);
+                    }
+                    join_entries(&mut a, b.entries, e.as_ref(), ch);
+                });
                 Fragment::Map(a)
             }
             (Fragment::Seq(mut a), Fragment::Seq(mut b)) if a.text == b.text => {
                 let bm = std::mem::take(&mut b.meta);
                 let (e, raised) = join_meta(&mut a.meta, bm, e_parent, ch);
-                if raised {
-                    seq::prune_elems(&mut a, e.as_ref(), ch);
-                }
-                seq::join_elems(&mut a, b, e.as_ref(), ch);
+                ch.of_records(a.noted().on(), |ch| {
+                    if raised {
+                        a.noted_mut().all();
+                        seq::prune_elems(&mut a, e.as_ref(), ch);
+                    }
+                    seq::join_elems(&mut a, b, e.as_ref(), ch);
+                });
                 Fragment::Seq(a)
             }
             (a, b) => join_slots(a, b, e_parent, ch),
@@ -572,7 +583,7 @@ impl Fragment {
             }
             Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(Set { meta, elems }) => {
                 let e = prune_meta(meta, e_parent, ch);
-                prune_elems(elems, e.as_ref(), ch);
+                ch.of_records(elems.noted().on(), |ch| prune_elems(elems, e.as_ref(), ch));
             }
             Fragment::Struct(s) => {
                 let e = prune_meta(&mut s.meta, e_parent, ch);
@@ -585,11 +596,11 @@ impl Fragment {
             }
             Fragment::Map(m) => {
                 let e = prune_meta(&mut m.meta, e_parent, ch);
-                prune_entries(m, e.as_ref(), ch);
+                ch.of_records(m.entries.noted().on(), |ch| prune_entries(m, e.as_ref(), ch));
             }
             Fragment::Seq(s) => {
                 let e = prune_meta(&mut s.meta, e_parent, ch);
-                seq::prune_elems(s, e.as_ref(), ch);
+                ch.of_records(s.noted().on(), |ch| seq::prune_elems(s, e.as_ref(), ch));
             }
             Fragment::Slots(_) => {
                 let (reg, slots) = parts(std::mem::take(self));

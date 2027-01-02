@@ -201,6 +201,62 @@ pub(crate) fn hold_whole(part: &mut Option<Box<Part>>) -> bool {
     part.is_none()
 }
 
+/// Which records of a collection kept in pages changed since those were written, by dot: noted where a record changes, and what
+/// decides which pages are written (osis-engine, `pages::write_changed`). Off for any other collection.
+///
+/// Invariant: what is noted is of the collection in its place. A copy has none, so a collection that a copy took the place of is
+/// written whole.
+#[derive(Debug, Default)]
+pub(crate) struct Noted(Option<Box<Changed>>);
+
+#[derive(Debug, Default)]
+struct Changed {
+    dots: BTreeSet<Dot>,
+    /// Any record may have.
+    all: bool,
+}
+
+impl Clone for Noted {
+    fn clone(&self) -> Noted {
+        Noted::default()
+    }
+}
+
+impl Noted {
+    /// Notes from now on, nothing so far.
+    pub(crate) fn start(&mut self) {
+        self.0 = Some(Box::default());
+    }
+    pub(crate) fn stop(&mut self) {
+        self.0 = None;
+    }
+    pub(crate) fn on(&self) -> bool {
+        self.0.is_some()
+    }
+    pub(crate) fn dot(&mut self, d: &Dot) {
+        if let Some(c) = self.0.as_mut().filter(|c| !c.all && !c.dots.contains(d)) {
+            c.dots.insert(d.clone());
+        }
+    }
+    pub(crate) fn all(&mut self) {
+        self.0.iter_mut().for_each(|c| c.all = true);
+    }
+    /// `f` on all of `held`, noting the records that are others after it.
+    pub(crate) fn edit<K: Rec, V: Clone + PartialEq, R>(&mut self, held: &mut BTreeMap<K, V>, f: impl FnOnce(&mut BTreeMap<K, V>) -> R) -> R {
+        let was = self.0.as_ref().filter(|c| !c.all).map(|_| held.clone());
+        let r = f(held);
+        if let Some(was) = was {
+            was.iter().filter(|(k, v)| held.get(k) != Some(v)).for_each(|(k, _)| self.dot(k.dot()));
+            held.keys().filter(|k| !was.contains_key(k)).for_each(|k| self.dot(k.dot()));
+        }
+        r
+    }
+    /// What changed; `None` where any record may have.
+    pub(crate) fn dots(&self) -> Option<&BTreeSet<Dot>> {
+        self.0.as_ref().filter(|c| !c.all).map(|c| &c.dots)
+    }
+}
+
 /// What a record is found by: its dot, in a map with its key.
 pub(crate) trait Rec: Ord + Clone {
     fn dot(&self) -> &Dot;
@@ -229,11 +285,12 @@ pub(crate) struct Recs<K, V> {
     held: BTreeMap<K, V>,
     /// Held in part.
     part: Option<Box<Part>>,
+    noted: Noted,
 }
 
 impl<K, V> Default for Recs<K, V> {
     fn default() -> Self {
-        Recs { held: BTreeMap::new(), part: None }
+        BTreeMap::new().into()
     }
 }
 impl<K: PartialEq, V: PartialEq> PartialEq for Recs<K, V> {
@@ -249,7 +306,7 @@ impl<K: std::fmt::Debug, V: std::fmt::Debug> std::fmt::Debug for Recs<K, V> {
 }
 impl<K, V> From<BTreeMap<K, V>> for Recs<K, V> {
     fn from(held: BTreeMap<K, V>) -> Self {
-        Recs { held, part: None }
+        Recs { held, part: None, noted: Noted::default() }
     }
 }
 impl<K: Ord, V, const N: usize> From<[(K, V); N]> for Recs<K, V> {
@@ -302,6 +359,7 @@ impl<K: Rec, V> Recs<K, V> {
     }
     pub(crate) fn get_mut(&mut self, k: &K) -> Option<&mut V> {
         self.at(k);
+        self.noted.dot(k.dot());
         self.held.get_mut(k)
     }
     pub(crate) fn contains_key(&self, k: &K) -> bool {
@@ -309,14 +367,17 @@ impl<K: Rec, V> Recs<K, V> {
     }
     pub(crate) fn insert(&mut self, k: K, v: V) -> Option<V> {
         self.at(&k);
+        self.noted.dot(k.dot());
         self.held.insert(k, v)
     }
     pub(crate) fn remove(&mut self, k: &K) -> Option<V> {
         self.at(k);
+        self.noted.dot(k.dot());
         self.held.remove(k)
     }
     pub(crate) fn entry(&mut self, k: K) -> std::collections::btree_map::Entry<'_, K, V> {
         self.at(&k);
+        self.noted.dot(k.dot());
         self.held.entry(k)
     }
     /// The records of dot `d`.
@@ -340,20 +401,28 @@ impl<K: Rec, V> Recs<K, V> {
     }
     pub(crate) fn values_mut(&mut self) -> std::collections::btree_map::ValuesMut<'_, K, V> {
         self.every();
+        self.noted.all();
         self.held.values_mut()
     }
-    pub(crate) fn retain(&mut self, f: impl FnMut(&K, &mut V) -> bool) {
+    pub(crate) fn retain(&mut self, f: impl FnMut(&K, &mut V) -> bool)
+    where
+        V: Clone + PartialEq,
+    {
+        self.edit(|held| held.retain(f));
+    }
+    /// `f` on every record.
+    pub(crate) fn edit(&mut self, f: impl FnOnce(&mut BTreeMap<K, V>))
+    where
+        V: Clone + PartialEq,
+    {
         self.every();
-        self.held.retain(f);
+        self.noted.edit(&mut self.held, f);
     }
     /// The records, taken out; what they were taken from stays held in part.
     pub(crate) fn take(&mut self) -> BTreeMap<K, V> {
         self.every();
+        self.noted.all();
         std::mem::take(&mut self.held)
-    }
-    /// Puts records back (`take`).
-    pub(crate) fn put(&mut self, held: BTreeMap<K, V>) {
-        self.held = held;
     }
     /// The first record `f` takes.
     pub(crate) fn find(&self, mut f: impl FnMut(&K, &V) -> bool) -> Option<(&K, &V)> {
@@ -383,6 +452,16 @@ impl<K: Rec, V> Recs<K, V> {
     /// Those loaded: for who keeps the pages.
     pub(crate) fn loaded(&self) -> &BTreeMap<K, V> {
         &self.held
+    }
+    /// `loaded`, to go through them or make room for what lies below: no change of a record.
+    pub(crate) fn loaded_mut(&mut self) -> &mut BTreeMap<K, V> {
+        &mut self.held
+    }
+    pub(crate) fn noted(&self) -> &Noted {
+        &self.noted
+    }
+    pub(crate) fn noted_mut(&mut self) -> &mut Noted {
+        &mut self.noted
     }
     /// Held in part from now on as the state's collection `id`, none of it loaded.
     pub(crate) fn set_part(&mut self, id: u32) {

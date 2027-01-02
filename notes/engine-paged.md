@@ -7,7 +7,7 @@
 - **The rule**: every collection of two or more elements whose own bytes pass 3 KB (`PAGE_BYTES`) is paged, at any depth below fields, enum payloads and map entries. List elements are not stepped into. The rest is the skeleton.
 - **An operation runs on what is loaded, and says what it missed**: that is loaded and it runs again (`pages::ask`). Nothing else decides what a read, op, join or undo loads (notes/engine-paged-design.md).
 - **Whole-position writes** (a replace or a removal) read nothing below their position.
-- **Writes** rewrite only touched pages and the changed skeleton.
+- **Writes** rewrite only the pages whose records changed, and the skeleton if it did.
 - Without pages a write is felt from some 10,000 chars or 1,000 entries on.
 - **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole. Not where a sequence is paged, nor where a collection's pages do not tell its references alone.
 - **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways, texts and lists edited among them, and holds those to the reference model; run it after any change to paging. Its pages are of one element and of a few: no planted fault was found at larger sizes alone, and tests/it/values.rs edits by index at the size kept. Why it is built so: notes/engine-paged-design.md.

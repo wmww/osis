@@ -239,13 +239,9 @@ impl Tx<'_> {
         ask(self.core, &mut self.txn, tid, ak, |_, f| asks(f))
     }
 
-    /// Before a join in place of a delta with this touch: what the placements of the sequences it writes in need to follow it
-    /// (`pages::follow`; `None`: everything).
-    pub(crate) fn follow(&mut self, tid: &Tid, ak: &Ak, touch: &pages::Touch) -> Result<()> {
-        match touch {
-            Some(t) => self.with_pages(tid, ak, |txn, idx, f| pages::follow(txn, tid, ak, idx, f, t)).map(drop),
-            None => self.load(tid, ak),
-        }
+    /// Before a join of `delta` in place: what the placements of the sequences it writes in need to follow it (`pages::follow`).
+    pub(crate) fn follow(&mut self, tid: &Tid, ak: &Ak, delta: &Fragment) -> Result<()> {
+        self.with_pages(tid, ak, |txn, idx, f| pages::follow(txn, tid, ak, idx, f, delta)).map(drop)
     }
 
     /// A joined state `st` of `(tid, ak)` as it is cached: `None` exactly when the whole state
@@ -377,11 +373,15 @@ impl Tx<'_> {
     }
 
     /// `set_state` for a join, whose caller keeps the reference index (`refs::Effect`).
-    fn write_state(&mut self, tid: &Tid, ak: &Ak, f: Option<Fragment>, shred: Shred) -> Result<()> {
+    fn write_state(&mut self, tid: &Tid, ak: &Ak, mut f: Option<Fragment>, shred: Shred) -> Result<()> {
         self.core.touch();
         self.core.wrote((*tid, ak.clone()));
         let paged = matches!(state::stored(&self.stored_state(tid, ak)?)?, state::Stored::Paged(_));
         let (state, idx) = pages::write_full(&mut self.txn, tid, ak, f.as_ref(), paged, &self.core.key_salt)?;
+        if let Some(f) = &mut f {
+            f.note_nothing();
+            idx.iter().for_each(|idx| idx.note_changes(f));
+        }
         match idx {
             Some(idx) => self.core.pages.insert((*tid, ak.clone()), idx),
             None => self.core.pages.remove(&(*tid, ak.clone())),
@@ -396,23 +396,26 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Writes a state a join changed: `touch` (`pages::touch_of` the delta) says what it
-    /// changed. A paged state rewrites only those pages (and its skeleton if needed); anything
-    /// else is written whole (the pages not loaded joined in first). The caller has noted the
+    /// Writes a state changed in place. A paged state rewrites only the pages whose records changed, and its skeleton where
+    /// `outside` something did (`pages::write_changed`); anything else is written whole (`write_loaded`). The caller has noted the
     /// state as written (`Work::written`).
-    pub fn set_state_touched(&mut self, tid: &Tid, ak: &Ak, f: Option<Fragment>, touch: &pages::Touch, shred: Shred) -> Result<()> {
+    pub fn set_state_changed(&mut self, tid: &Tid, ak: &Ak, mut f: Option<Fragment>, outside: bool, shred: Shred) -> Result<()> {
         let k = (*tid, ak.clone());
-        let mut f = f;
-        if let (Some(st), Some(idx), Some(touch)) = (&f, self.core.pages.get_mut(&k), touch)
-            && let Some(unit_state) = pages::write_touched(&mut self.txn, idx, tid, ak, st, touch, shred)?
+        if let (Some(st), Some(idx)) = (&mut f, self.core.pages.get_mut(&k))
+            && let Some(unit_state) = pages::write_changed(&mut self.txn, idx, tid, ak, st, outside, shred)?
         {
             if let Some(s) = unit_state {
                 self.txn.put_aspect(tid, ak, &AspectUnit { state: s }, shred)?;
             }
-                self.core.states.insert(k, f);
+            self.core.states.insert(k, f);
             return Ok(());
         }
-        if let (Some(st), Some(idx)) = (&mut f, self.core.pages.get_mut(&k)) {
+        self.write_loaded(tid, ak, f, shred)
+    }
+
+    /// Writes a state whole, the pages not loaded put in first.
+    pub(crate) fn write_loaded(&mut self, tid: &Tid, ak: &Ak, mut f: Option<Fragment>, shred: Shred) -> Result<()> {
+        if let (Some(st), Some(idx)) = (&mut f, self.core.pages.get_mut(&(*tid, ak.clone()))) {
             pages::load_all(&mut self.txn, tid, ak, idx, st)?;
         }
         self.write_state(tid, ak, f, shred)

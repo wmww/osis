@@ -93,8 +93,8 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// The state of `(tid, ak)` from the rows, loaded as far as `f` reaches (`None`: whole): its
-    /// unit, and of a paged state its skeleton with the pages `f` touches (`pages::touch_of`; all
-    /// of them where `f` may reset a paged collection), each row read stamped by the store. The
+    /// unit, and of a paged state its skeleton with the pages `f` asks for
+    /// (`pages::ask`), each row read stamped by the store. The
     /// rows are the state mid-transaction too: every writer stores what it changes as it goes, a
     /// state named as a body before that part leaves (`Tx::pin_states`), and a paged sequence's
     /// placement, laid out at the end (`Tx::settle_placements`), is not read.

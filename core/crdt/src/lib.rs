@@ -100,7 +100,7 @@ pub use page_view::each_piece;
 pub use page_join::Joined;
 pub use page_index::{PageIndex, Wanted};
 pub use page::{MemoryPages, PageError, PageParams, PageSink, PageSource, PageWalk, Paged, StoredPage, TestPages, Unpaged};
-pub use paging::{PagedTouch, Paths, Step};
+pub use paging::{Paths, Step};
 pub use recs::{DotRange, Missed, asking, of_loaded, unasked};
 pub use state::SlotRef;
 pub use seq::{Anchor, Seq, SeqContent, SeqElem};

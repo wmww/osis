@@ -107,6 +107,18 @@ fn a_write_at_the_key_of_a_false_copy_of_an_entry() {
     hides(0, [vec![real, lie, A.write(ON[0], None, vec![key("k")], Op::Set(Value::Set([n()].into())))]].into_iter());
 }
 
+// A map in pages that is no more in pages of its own, though a list in it is, keeps what is put in it.
+#[test]
+fn a_map_whose_pages_went_keeps_what_comes_after() {
+    let n = || Value::Int(0);
+    let list = || Value::List(vec![n(), n(), n()]);
+    let map = |v: Vec<(&str, Value)>| Value::Map(v.into_iter().map(|(k, v)| (s(k), v)).collect());
+    let steps = [B.write(ON[0], None, vec![], Op::Set(map(vec![("a", list()), ("b", n())]))), B.write(ON[0], None, vec![], Op::Replace(map(vec![("k", list())]))), C.write(ON[0], None, vec![key("j")], Op::Set(n())), C.restarts()];
+    // (held in memory throughout)
+    let told: Vec<Told> = steps.into_iter().map(|x| (x, 0)).collect();
+    alike(2, Some(1), &told, &again(2, NONE, &told));
+}
+
 // spec/history.md §8: a purge takes what it names, and a large write beside it, in pages of its own, stays held as it came.
 #[test]
 fn a_purge_leaves_a_large_write_beside_it_whole() {

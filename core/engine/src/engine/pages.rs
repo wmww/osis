@@ -21,7 +21,7 @@ use super::state::{decode, encode};
 use super::{clear_table, scan_table};
 use crate::error::{Error, Result};
 use osis_base::{Ak, Tid, Value};
-use osis_crdt::{Dot, Eid, Encoding, Fragment, Missed, PagedTouch, Paths, SeqPlace, SourceKind, Step};
+use osis_crdt::{Dot, Eid, Encoding, Fragment, Missed, Paths, SeqPlace, SourceKind, Step};
 use osis_store::{Shred, Table, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,9 +70,6 @@ struct PageSet {
     /// Its block list's stretch rows as stored, by first block ID (`write_place` writes those
     /// that change).
     stretches: BTreeMap<u64, Vec<u8>>,
-    /// A change of the sequence may be under way (`follow`, until `write_touched`): the
-    /// stored placement may no longer be the records' (`place_whole` leaves it).
-    pending: bool,
     /// Its placement is missing or damaged, to be laid out anew by the next transaction that
     /// writes the state, at its end (`unplaced`, `rebuild_placement`): a read never writes.
     relay: bool,
@@ -81,7 +78,7 @@ struct PageSet {
 impl PageSet {
     /// A set with no page loaded and its placement not read.
     fn new(id: u32, salt: [u8; 32], path: Vec<Step>, enc: Encoding) -> PageSet {
-        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), pending: false, relay: false }
+        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), relay: false }
     }
     fn prefix(&self) -> Vec<u8> {
         self.id.to_be_bytes().to_vec()
@@ -161,6 +158,24 @@ impl StatePages {
     pub fn paths(&self) -> &Paths {
         &self.paths
     }
+    /// `f` is as written: its collections note what changes from now on.
+    pub fn note_changes(&self, f: &mut Fragment) {
+        self.sets.keys().for_each(|p| f.note_changes(p));
+    }
+    /// Whether joining `delta` may reset or hide a paged collection, or write it in another encoding: that is joined a page at a time
+    /// (`join_reset`), and what it covers is not told by its positions.
+    pub fn reached_over(&self, delta: &Fragment) -> bool {
+        delta.reaches_over(&self.paths) || self.sets.iter().any(|(p, set)| delta.at_steps(p).is_some_and(|d| d.encoding() != set.enc))
+    }
+    /// Notes the records `delta` writes in as changed in `f`; whether it writes outside the paged collections' too.
+    pub fn note_as_changed(&self, f: &mut Fragment, delta: &Fragment) -> bool {
+        for p in self.sets.keys() {
+            if let (Some(c), Some(d)) = (f.at_steps_mut(p), delta.at_steps(p)) {
+                c.note_as_changed(d);
+            }
+        }
+        !delta.reduced(&self.paths).nothing_loaded()
+    }
     /// Whether every page is loaded into `f`.
     pub fn whole(&self, f: &Fragment) -> bool {
         self.sets.keys().all(|p| f.held_whole(p))
@@ -204,17 +219,6 @@ pub fn charge(bound: &mut Bound, stored: usize, decode: impl FnOnce() -> Result<
         b.left = b.left.checked_sub(stored.max(f.approx_bytes())).ok_or_else(|| past(b))?;
     }
     Ok(f)
-}
-
-/// What joining a delta can change in a paged state (`None`: any of it, or the encoding of a paged collection).
-pub type Touch = Option<PagedTouch>;
-
-/// What joining `delta` can change in a state with page index `idx`.
-pub fn touch_of(delta: &Fragment, idx: Option<&StatePages>) -> Touch {
-    let idx = idx?;
-    let touch = delta.touched_paths(&idx.paths)?;
-    let as_kept = |p: &Vec<Step>| idx.sets.get(p).zip(delta.at_steps(p)).is_some_and(|(set, d)| d.encoding() == set.enc);
-    touch.elems.keys().all(as_kept).then_some(touch)
 }
 
 // ---- encodings
@@ -548,16 +552,14 @@ fn supply(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut Pag
     Ok(())
 }
 
-/// Before the join of a delta with this touch: for each paged sequence it writes in, what its placement's follow of it needs is
-/// loaded, so that the join follows it.
-pub fn follow(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, touch: &PagedTouch) -> Result<()> {
-    for p in touch.seqs.keys() {
-        idx.sets.get_mut(p).into_iter().for_each(|s| s.pending = true);
-    }
-    if touch.seqs.is_empty() || idx.whole(f) {
+/// Before the join of `delta`: for each paged sequence it writes in, what its placement's follow of it needs is loaded, so that the
+/// join follows it.
+pub fn follow(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, delta: &Fragment) -> Result<()> {
+    let seqs: Vec<(Vec<Step>, &Fragment)> = idx.sets.iter().filter(|(_, s)| is_seq(s)).filter_map(|(p, _)| Some((p.clone(), delta.at_steps(p)?))).collect();
+    if seqs.is_empty() || idx.whole(f) {
         return Ok(());
     }
-    ask(txn, tid, ak, idx, f, |f| touch.seqs.iter().for_each(|(p, d)| _ = f.at_steps(p).is_some_and(|s| s.dry_follow(d))))
+    ask(txn, tid, ak, idx, f, |f| seqs.iter().for_each(|(p, d)| _ = f.at_steps(p).is_some_and(|s| s.dry_follow(d))))
 }
 
 /// The dots of key `k`'s entries in the paged map `set`, or of value `k`'s elements in the paged
@@ -729,23 +731,11 @@ fn relink_prev(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, key: &[u8
 /// `PAGE_BYTES`, drops an emptied one. `Ok(false)`: an element alone outgrew a page, or a dot's
 /// page is not loaded (write whole).
 #[allow(clippy::too_many_arguments)]
-fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet, c: &Fragment, nested: &Paths, dots: &[Dot], shred: Shred) -> Result<bool> {
+fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet, c: &Fragment, nested: &Paths, dots: &BTreeSet<Dot>, shred: Shred) -> Result<bool> {
     let mut dirty: BTreeMap<Vec<u8>, Range> = BTreeMap::new();
-    if is_seq(set) {
-        // (first, last) per delta record: a range record touches every page between (all
-        // loaded, or those its records span, `ensure_span`)
-        for pair in dots.chunks(2) {
-            let (Some(a), Some(b)) = (pair.first(), pair.last()) else { continue };
-            let (Some((ka, _)), Some((kb, _))) = (set.loaded_page(a), set.loaded_page(b)) else { return Ok(false) };
-            if ka <= kb {
-                dirty.extend(set.loaded.range::<Vec<u8>, _>(ka..=kb).map(|(k, r)| (k.clone(), r.clone())));
-            }
-        }
-    } else {
-        for d in dots {
-            let Some((k, r)) = set.loaded_page(d) else { return Ok(false) };
-            dirty.insert(k.clone(), r.clone());
-        }
+    for d in dots {
+        let Some((k, r)) = set.loaded_page(d) else { return Ok(false) };
+        dirty.insert(k.clone(), r.clone());
     }
     index_keys(txn, kt, set, c, &mut dots.iter(), false)?;
     for (key, r) in dirty {
@@ -796,20 +786,21 @@ fn write_pieces(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, c: &Frag
     Ok(())
 }
 
-/// Rewrites what `touch` says changed in the paged state `f` (holding at least the pages
-/// `ask` loaded for it). `Ok(None)`: it does not fit the pages (write whole);
+/// Rewrites what changed in the paged state `f` since it was written: the pages of the records its collections noted
+/// (`Fragment::changed_at`), and the skeleton with `skeleton`. `Ok(None)`: it does not fit the pages (write whole);
 /// `Ok(Some(unit))`: done, with the unit's new state field if the skeleton changed.
-pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid, ak: &Ak, f: &Fragment, touch: &PagedTouch, shred: Shred) -> Result<Option<Option<Vec<u8>>>> {
-    // a touched collection that moved or changed encoding: lay out again
-    for p in touch.elems.keys() {
-        let (Some(set), Some(c)) = (idx.sets.get(p), f.at_steps(p)) else { return Ok(None) };
-        if c.encoding() != set.enc {
-            return Ok(None);
+#[allow(clippy::too_many_arguments)]
+pub fn write_changed(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid, ak: &Ak, f: &mut Fragment, skeleton: bool, shred: Shred) -> Result<Option<Option<Vec<u8>>>> {
+    let mut changed = BTreeMap::new();
+    for (p, set) in &idx.sets {
+        let Some(dots) = f.changed_at(p, set.enc) else { return Ok(None) };
+        if !dots.is_empty() {
+            changed.insert(p.clone(), dots);
         }
     }
     let t = table(txn, tid, ak)?;
     let kt = txn.create_table(tid, ak, KEY_TABLE)?;
-    for (p, dots) in &touch.elems {
+    for (p, dots) in &changed {
         let nested = idx.nested(p);
         let (Some(set), Some(c)) = (idx.sets.get_mut(p), f.at_steps(p)) else { return Ok(None) };
         if !rewrite_set(txn, t, kt, set, c, &nested, dots, shred)? {
@@ -828,12 +819,13 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
             if !kept {
                 invalidate_placement(txn, tid, ak, set, shred)?;
             }
-            set.pending = false;
         }
     }
     #[cfg(debug_assertions)]
-    check_written(txn, t, tid, ak, idx, f, touch)?;
-    if !touch.skeleton {
+    check_written(txn, t, tid, ak, idx, f, skeleton)?;
+    // (last: where it is written whole after all, what changed is still told)
+    idx.note_changes(f);
+    if !skeleton {
         return Ok(Some(None));
     }
     let skeleton = f.reduced(&idx.paths);
@@ -842,9 +834,9 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
     Ok((!holds_large(&skeleton, unit.len())?).then_some(Some(unit)))
 }
 
-/// Debug: what is loaded of a state is what is stored, once it is written: the delta told of all its join changed (`touch_of`).
+/// Debug: what is loaded of a state is what is stored, once it is written: all that changed was noted.
 #[cfg(debug_assertions)]
-fn check_written(txn: &mut Transaction<'_>, t: Table, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment, touch: &PagedTouch) -> Result<()> {
+fn check_written(txn: &mut Transaction<'_>, t: Table, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment, skeleton: bool) -> Result<()> {
     for (p, set) in &idx.sets {
         let nested = idx.nested(p);
         for (k, r) in set.loaded.iter() {
@@ -853,13 +845,13 @@ fn check_written(txn: &mut Transaction<'_>, t: Table, tid: &Tid, ak: &Ak, idx: &
             let mut now = osis_crdt::of_loaded(|| page(f.at_steps(p).unwrap_or(&empty), &nested, r))?;
             // (a deleted char is kept by who made it, until it is read again)
             [&mut now, &mut stored].into_iter().for_each(Fragment::drop_local_chars);
-            debug_assert!(now == stored, "{tid:?} {ak:?} at {p:?}: a page changed and was not written, by {touch:?}\nstored {stored:#?}\nheld {now:#?}");
+            debug_assert!(now == stored, "{tid:?} {ak:?} at {p:?}: a page changed and was not written\nstored {stored:#?}\nheld {now:#?}");
         }
     }
-    if !touch.skeleton {
+    if !skeleton {
         let row = txn.get_aspect(tid, ak)?.map(|u| u.state).unwrap_or_default();
         let super::state::Stored::Paged(b) = super::state::stored(&row)? else { return Err(Error::Corrupt("state")) };
-        debug_assert!(unit_state(&f.reduced(&idx.paths), idx)? == b, "{tid:?} {ak:?}: what is outside its pages changed and was not written, by {touch:?}");
+        debug_assert!(unit_state(&f.reduced(&idx.paths), idx)? == b, "{tid:?} {ak:?}: what is outside its pages changed and was not written");
     }
     Ok(())
 }

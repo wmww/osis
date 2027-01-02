@@ -55,7 +55,7 @@ fn read_together(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &PageSet, d
     Ok(out)
 }
 
-/// Joins `d`, which may reset a paged collection or change its encoding (`touch_of` is `None`),
+/// Joins `d`, which may reset a paged collection or change its encoding (`StatePages::reached_over`),
 /// into the paged state `f` a page at a time instead of loading it whole: the skeleton joins
 /// `d` (`j`); each page of a collection `d` writes at, in or above joins, below the
 /// skeleton's and `d`'s spines along its path (`Fragment::spine`: all that a join's pruning
@@ -152,10 +152,7 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
                 let now = c.elem_dots(r.0.as_ref(), r.1.as_ref());
                 kept |= !now.is_empty();
                 if ch.is_changed() {
-                    let mut dots = pg.elem_dots(None, None);
-                    dots.extend(now);
-                    dots.sort();
-                    dots.dedup();
+                    let dots: BTreeSet<Dot> = pg.elem_dots(None, None).into_iter().chain(now).collect();
                     set.loaded.clear();
                     set.loaded.insert(key.clone(), r.clone());
                     if !dots.is_empty() && !rewrite_set(txn, t, kt, set, c, &none, &dots, Shred::No)? {

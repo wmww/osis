@@ -105,27 +105,27 @@ impl Recs for Elems {
     }
 }
 
-/// Splits the record holding `x` and a dot before it, so a record starts at `x`.
-fn split_plain(m: &mut Elems, x: &Dot) {
-    let Some((k, e)) = m.range(..x).next_back() else { return };
-    if !holds(k, e.span, x) {
-        return;
-    }
+/// Splits the record holding `x` and a dot before it, so a record starts at `x`: the two it made.
+fn split_plain(m: &mut Elems, x: &Dot) -> Option<[Dot; 2]> {
+    let (k, _) = m.range(..x).next_back().filter(|(k, e)| holds(k, e.span, x))?;
     let (k, off) = (k.clone(), x.ctr - k.ctr);
-    let Some(e) = m.remove(&k) else { return };
+    let e = m.remove(&k)?;
     let (a, ea) = piece(&k, &e, 0, off);
     let (b, eb) = piece(&k, &e, off, e.span - off);
-    m.insert(a, ea);
-    m.insert(b, eb);
+    m.insert(a.clone(), ea);
+    m.insert(b.clone(), eb);
+    Some([a, b])
 }
 
 /// Splits records so none spans across `x`, nor, for a `Derived(S, c)` dot, across its place
-/// between `(S, c)` and `(S, c + 1)`.
-pub(crate) fn split_at(m: &mut Elems, x: &Dot) {
-    split_plain(m, x);
-    if let SourceKind::Derived(u) = x.src.kind() {
-        split_plain(m, &nth(u, 1));
-    }
+/// between `(S, c)` and `(S, c + 1)`. Gives the records it made.
+pub(crate) fn split_at(m: &mut Elems, x: &Dot) -> impl Iterator<Item = Dot> + use<> {
+    let here = split_plain(m, x);
+    let base = match x.src.kind() {
+        SourceKind::Derived(u) => split_plain(m, &nth(u, 1)),
+        _ => None,
+    };
+    here.into_iter().chain(base).flatten()
 }
 
 /// Whether a new record `(d, span)` would overlap a record of `m` or break the invariant.

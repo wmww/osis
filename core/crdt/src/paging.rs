@@ -4,12 +4,12 @@
 //! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
 use crate::fragment::{Bag, Eid, Encoding, Fragment, Map, Meta, Set, Struct};
-use crate::recs::DotRange;
+use crate::recs::{DotRange, Noted};
 use crate::seq::Seq;
 use crate::state::SlotRef;
 use crate::stamp::{Dot, Stamp};
 use osis_base::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 
 fn range<'a, T>(m: &'a BTreeMap<Dot, T>, lo: Option<&Dot>, hi: Option<&Dot>) -> std::collections::btree_map::Range<'a, Dot, T> {
@@ -107,6 +107,7 @@ impl Fragment {
             Some(Fragment::Seq(s)) => s.set_part(id),
             _ => {}
         }
+        self.note_changes(path);
     }
 
     /// Puts `page`, as stored, into the collection at `path`, held in part: every record there is of `range`. `false`: it has no place
@@ -125,7 +126,7 @@ impl Fragment {
     }
 
     /// Of the collection at `path`, held in part, every record of `keys` is loaded now.
-    pub fn cover_keys(&mut self, path: &[Step], keys: std::collections::BTreeSet<Value>) {
+    pub fn cover_keys(&mut self, path: &[Step], keys: BTreeSet<Value>) {
         let part = match self.at_steps_mut(path) {
             Some(Fragment::Map(m)) => m.entries.part_mut(),
             Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.part_mut(),
@@ -168,10 +169,11 @@ impl Fragment {
             (Step::Field(id), Fragment::Struct(x)) => _ = x.fields.remove(id),
             (Step::Case(id), Fragment::Enum(x)) => _ = x.payloads.remove(id),
             (Step::Entry(id), Fragment::Map(m)) => {
-                if let Some(e) = m.entries.get_mut(id) {
+                let held = m.entries.loaded_mut();
+                if let Some(e) = held.get_mut(id) {
                     e.frag = None;
                     if !e.holds() {
-                        m.entries.remove(id);
+                        held.remove(id);
                     }
                 }
             }
@@ -214,7 +216,7 @@ impl Fragment {
     }
 
     /// Takes the elements of `dots` out of a map or set: those, without its reset and `W`; `None` for other encodings.
-    pub fn take_elems(&mut self, dots: &std::collections::BTreeSet<Dot>) -> Option<Fragment> {
+    pub fn take_elems(&mut self, dots: &BTreeSet<Dot>) -> Option<Fragment> {
         Some(match self {
             Fragment::Map(x) => {
                 let (out, rest): (BTreeMap<_, _>, BTreeMap<_, _>) = x.entries.take().into_iter().partition(|(id, _)| dots.contains(&id.dot));
@@ -223,7 +225,7 @@ impl Fragment {
             }
             Fragment::Set(x) => {
                 let (out, rest): (BTreeMap<_, _>, _) = x.elems.take().into_iter().partition(|(d, _)| dots.contains(d));
-                x.elems.put(rest);
+                *x = Set::new(x.meta.clone(), rest.into());
                 Fragment::Set(Set::new(Meta::default(), out.into()))
             }
             _ => return None,
@@ -335,31 +337,6 @@ impl Fragment {
         }
         Some(if text { Value::Str(chars) } else { Value::List(vals) })
     }
-
-    /// What joining this delta can change in a pageable state of the same encoding: whether the
-    /// own `W` (and so the meta) and which root elements by dot. `None` when it may change any
-    /// element (a reset at the root, another encoding). For a sequence the dots come in pairs,
-    /// the first and last element of each delta record (a range record covers the elements
-    /// between); joining may split state records there and the records next to them.
-    pub(crate) fn touched_elems(&self) -> Option<(bool, Vec<Dot>)> {
-        let meta = self.meta()?;
-        if meta.reset.is_some() {
-            return None;
-        }
-        let w = meta.w.is_some();
-        Some(match self {
-            Fragment::Map(m) => {
-                let mut v: Vec<Dot> = m.entries.keys().map(|id| id.dot.clone()).collect();
-                v.dedup();
-                (w, v)
-            }
-            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => (w, elems.keys().cloned().collect()),
-            // the whole text where a copy of a register write's embedding is (`Seq::embeds`)
-            Fragment::Seq(s) if s.embeds() => return None,
-            Fragment::Seq(s) => (w, s.elems().iter().flat_map(|(d, e)| [d.clone(), crate::seq_span::nth(d, e.span - 1)]).collect()),
-            _ => return None,
-        })
-    }
 }
 
 /// A step from a fragment to a position inside it, for the node's paged states: a struct field,
@@ -398,18 +375,6 @@ impl Paths {
     }
 }
 
-/// What joining a delta can change in a paged state (`Fragment::touched_paths`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PagedTouch {
-    /// Anything outside the paged collections' elements (the skeleton).
-    pub skeleton: bool,
-    /// Per paged collection, its root elements by dot (a sequence's as (first, last) pairs per
-    /// delta record).
-    pub elems: BTreeMap<Vec<Step>, Vec<Dot>>,
-    /// Per paged sequence, the delta's fragment there (what its placement follows).
-    pub seqs: BTreeMap<Vec<Step>, Fragment>,
-}
-
 impl Fragment {
     /// The position one step down (no `Slots` slot: a position with several encodings is a
     /// leaf here).
@@ -422,12 +387,12 @@ impl Fragment {
         }
     }
 
-    /// `step`, mutably.
+    /// `step`, mutably: on the way to a collection kept in pages, so no change of what is passed is noted.
     pub fn step_mut(&mut self, s: &Step) -> Option<&mut Fragment> {
         match (s, self) {
             (Step::Field(id), Fragment::Struct(x)) => x.fields.get_mut(id),
             (Step::Case(id), Fragment::Enum(x)) => x.payloads.get_mut(id),
-            (Step::Entry(id), Fragment::Map(m)) => m.entries.get_mut(id)?.frag.as_deref_mut(),
+            (Step::Entry(id), Fragment::Map(m)) => m.entries.loaded_mut().get_mut(id)?.frag.as_deref_mut(),
             _ => None,
         }
     }
@@ -548,91 +513,71 @@ impl Fragment {
         out
     }
 
-    /// What joining this delta can change in a state whose collections at `paged` are kept as
-    /// pages of root elements: per paged collection its elements by dot, and whether anything
-    /// else (the skeleton) may change. `None` when it may change a paged collection's elements
-    /// beyond those (a reset at or above it, a case change above it, another encoding there).
-    pub fn touched_paths(&self, paged: &Paths) -> Option<PagedTouch> {
-        let mut out = PagedTouch::default();
-        let mut path = Vec::new();
-        touched_walk(self, paged, &mut path, &mut out)?;
-        Some(out)
+    /// What changed of the collection of encoding `enc` at `path` since it was written in pages, by dot (`recs::Noted`), nothing where
+    /// it is not loaded; `None`: all of it may have, or it is not there any more.
+    pub fn changed_at(&self, path: &[Step], enc: Encoding) -> Option<BTreeSet<Dot>> {
+        let noted = match (path.split_first(), self) {
+            (Some((Step::Entry(id), _)), Fragment::Map(m)) if m.entries.part().is_some_and(|p| !p.has(&id.dot)) => return Some(BTreeSet::new()),
+            (Some((s, rest)), _) => return self.step(s)?.changed_at(rest, enc),
+            _ if self.encoding() != enc => return None,
+            (None, Fragment::Map(m)) => m.entries.noted(),
+            (None, Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.noted(),
+            (None, Fragment::Seq(s)) => s.noted(),
+            _ => return None,
+        };
+        noted.dots().cloned()
     }
-}
 
-fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTouch) -> Option<()> {
-    if t.here {
-        let (w, dots) = d.touched_elems()?;
-        out.skeleton |= w;
-        // elements holding paged collections below
-        for (s, sub) in &t.next {
-            let Step::Entry(e) = s else { return None };
-            // another record of its dot may take what it holds (§5.6): a removal, which names the dot alone, or a copy under another key
-            if matches!(d, Fragment::Map(m) if m.of_dot(&e.dot).any(|(id, x)| id != e || x.reset.is_some())) {
-                return None;
-            }
-            if let Some(f) = d.step(s) {
-                path.push(s.clone());
-                touched_walk(f, sub, path, out)?;
-                path.pop();
-            }
-        }
-        if matches!(d, Fragment::Seq(_)) {
-            out.seqs.insert(path.clone(), d.clone());
-        }
-        out.elems.entry(path.clone()).or_default().extend(dots);
-        return Some(());
+    /// The collection at `path` is as its pages have it: it notes what changes from now on.
+    pub fn note_changes(&mut self, path: &[Step]) {
+        self.at_steps_mut(path).and_then(Fragment::noted_mut).into_iter().for_each(Noted::start);
     }
-    if t.next.is_empty() {
-        out.skeleton = true;
-        return Some(());
-    }
-    // a position above paged collections: no reset, case change or other encoding may reach them
-    if d.has_reset() || !d.is_empty() && !t.next.keys().all(|s| d.steps(s)) {
-        return None;
-    }
-    let kids: Vec<(Step, &Fragment)> = match d {
-        Fragment::Struct(x) => {
-            out.skeleton |= x.meta.w.is_some();
-            x.fields.iter().map(|(id, f)| (Step::Field(*id), f)).collect()
-        }
-        Fragment::Enum(x) => {
-            if x.case.is_some() {
-                return None;
-            }
-            out.skeleton |= x.meta.w.is_some();
-            x.payloads.iter().map(|(id, f)| (Step::Case(*id), f)).collect()
-        }
-        Fragment::Map(m) => {
-            out.skeleton |= m.meta.w.is_some();
-            let mut v = Vec::new();
-            for (id, e) in &m.entries {
-                let s = Step::Entry(id.clone());
-                // (as above)
-                if t.next.keys().any(|x| matches!(x, Step::Entry(y) if y.dot == id.dot && (y != id || e.reset.is_some()))) {
-                    return None;
-                }
-                out.skeleton |= e.created.is_some();
-                match &e.frag {
-                    Some(f) => v.push((s, &**f)),
-                    None => out.skeleton = true,
-                }
-            }
-            v
-        }
-        _ => return None,
-    };
-    for (s, f) in kids {
-        match t.next.get(&s) {
-            Some(sub) => {
-                path.push(s);
-                touched_walk(f, sub, path, out)?;
-                path.pop();
-            }
-            None => out.skeleton = true,
+
+    /// No collection in it notes what changes: it is laid out anew, and what was in pages may be no more.
+    pub fn note_nothing(&mut self) {
+        self.noted_mut().into_iter().for_each(Noted::stop);
+        match self {
+            Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(crate::fragment::Enum { payloads: m, .. }) => m.values_mut().for_each(Fragment::note_nothing),
+            Fragment::Slots(s) => s.slots.values_mut().for_each(Fragment::note_nothing),
+            Fragment::Map(m) => m.entries.loaded_mut().values_mut().filter_map(|e| e.frag.as_deref_mut()).for_each(Fragment::note_nothing),
+            // (no element of theirs is stepped into)
+            Fragment::Register(_) | Fragment::Set(_) | Fragment::Bag(_) | Fragment::Seq(_) => {}
         }
     }
-    Some(())
+
+    fn noted_mut(&mut self) -> Option<&mut Noted> {
+        match self {
+            Fragment::Map(m) => Some(m.entries.noted_mut()),
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => Some(elems.noted_mut()),
+            Fragment::Seq(s) => Some(s.noted_mut()),
+            _ => None,
+        }
+    }
+
+    /// Notes the records `x` writes in as changed, though they are not: their pages are to be written again.
+    pub fn note_as_changed(&mut self, x: &Fragment) {
+        match (self, x) {
+            (Fragment::Seq(s), Fragment::Seq(x)) => x.elems().iter().for_each(|(d, e)| s.note_span(d, &crate::seq_span::nth(d, e.span.max(1) - 1))),
+            (f, x) => f.noted_mut().into_iter().for_each(|n| x.elem_dots(None, None).iter().for_each(|d| n.dot(d))),
+        }
+    }
+
+    /// Whether this resets a collection of `paged` or what leads to one, or may hide or move it: another case, another encoding,
+    /// another record of an entry on the way (§5.6).
+    pub fn reaches_over(&self, paged: &Paths) -> bool {
+        if paged.is_empty() || self.is_empty() {
+            return false;
+        }
+        self.has_reset()
+            || paged.next.iter().any(|(s, below)| {
+                let over = match (s, self) {
+                    (Step::Entry(id), Fragment::Map(m)) => m.of_dot(&id.dot).any(|(x, e)| x != id || e.reset.is_some()),
+                    (Step::Case(_), Fragment::Enum(e)) => e.case.is_some(),
+                    _ => !self.steps(s),
+                };
+                over || self.step(s).is_some_and(|f| f.reaches_over(below))
+            })
+    }
 }
 
 #[cfg(test)]
