@@ -88,7 +88,7 @@ impl Writer {
         !self.ending.is_empty() && self.ending.contains(d.origin())
     }
     /// Whether something `f` reads does (`ends`).
-    fn ends_in(&self, f: &Fragment) -> bool {
+    pub(crate) fn ends_in(&self, f: &Fragment) -> bool {
         if self.ending.is_empty() {
             return false;
         }
@@ -548,14 +548,12 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
     let enc = encoding_for(view, v);
     let Some(slot) = present_slot(st, enc) else { return create(w, view, v).map(Some) };
     let renew = w.ends_in(&slot);
-    // an emptied collection is present by what was written in it
-    if enc != Encoding::Register && (matches!(v, Value::Set(x) if x.is_empty()) || matches!(v, Value::Map(x) if x.is_empty()) || matches!(v, Value::List(x) if x.is_empty()) || matches!(v, Value::Str(x) if x.is_empty())) {
-        if renew {
-            return replace(w, view, v).map(Some);
-        }
-        w.keep(&slot);
-    }
-    let out = match (enc, &*slot, v) {
+    // an emptied collection is present by its `W`: written again where that ends
+    let empty = enc != Encoding::Register && (matches!(v, Value::Set(x) if x.is_empty()) || matches!(v, Value::Map(x) if x.is_empty()) || matches!(v, Value::List(x) if x.is_empty()) || matches!(v, Value::Str(x) if x.is_empty()));
+    let shown = slot.meta().and_then(|m| m.w.as_ref()).filter(|_| empty);
+    let again = shown.is_some_and(|s| w.ends(&s.dot));
+    shown.into_iter().for_each(|s| w.keep_dot(&s.dot));
+    let mut out = match (enc, &*slot, v) {
         (Encoding::Register, _, v) => reg(w, v.clone()),
         // what it reads is the sum of contributions, so those left have to last
         (Encoding::Counter, ..) if renew => replace(w, view, v)?,
@@ -580,10 +578,10 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
             contribution(w, BagKind::Counter, Value::Float(Float::new(n.get() - c)))
         }
         (Encoding::Counter | Encoding::Max | Encoding::Min, _, v) => replace(w, view, v)?,
-        (Encoding::List, Fragment::Seq(_), v) if renew => replace(w, view, v)?,
         (Encoding::List | Encoding::Text, Fragment::Seq(s), v) => {
+            // all it shows, as which of it is kept turns on which of it ends
             w.keep(&slot);
-            return Ok(seq::diff(w, s, view, v)?.map(Fragment::Seq));
+            Fragment::Seq(seq::diff(w, s, view, v)?.unwrap_or_else(|| seq::Seq::empty(s.text)))
         }
         (Encoding::Struct, Fragment::Struct(s), Value::Map(kv)) => {
             let mut out = BTreeMap::new();
@@ -692,6 +690,9 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
         }
         _ => return Err(Error::Mismatch("value does not fit the encoding")),
     };
+    if again && let Some(m) = out.meta_mut() {
+        m.w = Some(w.delta_stamp());
+    }
     Ok(some_if_nonempty(out))
 }
 

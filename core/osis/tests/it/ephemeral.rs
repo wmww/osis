@@ -328,8 +328,7 @@ fn a_set_lasts_as_long_as_its_write() {
 // spec/crdt.md §9 View: a `set` that writes again what would end before it leaves an element its schema does not know where it
 // is. Half of the text beside it is by a write that ends.
 #[test]
-#[ignore = "issues/whole-set-drops-unread.md"]
-fn repro_a_set_beside_a_text_that_ends_leaves_what_it_cannot_read() {
+fn a_set_beside_a_text_that_ends_leaves_what_it_cannot_read() {
     let (db, c) = setup(0);
     let key = |cases: &str| typed(&format!("type en = enum {{ {cases} }};\ntype kv = struct {{ t 1: text, s 3: set<en> }};\naspect k:all.0: kv;\n"), "k:all.0");
     let (old, new) = (|| key("a 0"), || key("a 0, b 1"));

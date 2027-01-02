@@ -1026,16 +1026,7 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     let ending = ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?;
     if !ending.is_empty() {
         let w = w.clone().renewing(ending);
-        let (again, kept) = run(tx, &w, &am.ops)?;
-        out = again;
-        // held by a write that is no element of its own (an undelete): the whole position
-        if !ending_sooner(tx, &tid, &ak, &w, kept, settled.expires)?.is_empty() {
-            let whole: Vec<PathOp> = am.ops.iter().cloned().map(|o| match o.op {
-                Op::Set(v) => PathOp { path: o.path, op: Op::Replace(v) },
-                _ => o,
-            }).collect();
-            out = run(tx, &w, &whole)?.0;
-        }
+        out = run(tx, &w, &am.ops)?.0;
     }
     let k = (tid, ak.clone());
     if let Some(ds) = m.dead_resets.get(&k).filter(|d| !d.is_empty()) {

@@ -111,7 +111,7 @@ proptest! {
     /// those had removed.
     #[test]
     fn a_set_leaves_nothing_that_ends_sooner(seed in any::<u64>()) {
-        let ty = sink_no_seq();
+        let ty = [sink_no_seq(), Ty::Text, crate::testutil::struct_list()][seed as usize % 3].clone();
         let view = TyView(ty.clone());
         let mut r = crate::testutil::rng(seed | 1);
         let [a, b] = [0, 0].map(|_| value(&random_value(&mut r, &ty, 0)));
@@ -141,12 +141,65 @@ proptest! {
     }
 }
 
-/// Whether `got` is `want`, but for more in its sets and maps.
+/// §9 View: what ends sooner than a `Set` is written again item by item, so an item that did not read stays where it is.
+#[test]
+fn a_list_written_again_keeps_what_did_not_read() {
+    /// Cannot type 1.
+    struct Old;
+    impl crate::view::View for Old {
+        fn encoding(&self) -> Option<crate::fragment::Encoding> {
+            None
+        }
+        fn project<'a>(&self, v: &'a Value) -> Option<std::borrow::Cow<'a, Value>> {
+            (*v != Value::Int(1)).then_some(std::borrow::Cow::Borrowed(v))
+        }
+        fn field(&self, _: u64) -> Option<Old> {
+            None
+        }
+        fn field_default(&self, _: u64) -> Option<Value> {
+            None
+        }
+        fn case(&self, _: u64) -> Option<Old> {
+            None
+        }
+        fn element(&self) -> Option<Old> {
+            Some(Old)
+        }
+        fn key(&self) -> Option<Old> {
+            None
+        }
+    }
+    fn set<V: crate::view::View>(st: &Fragment, w: Writer, v: Value, view: &V) -> Fragment {
+        let mut b = DeltaBuilder::new(st, w);
+        b.apply(&PathOp { path: vec![], op: Op::Set(v) }, view).unwrap();
+        b.finish().unwrap().0
+    }
+    let list = |x: &[i64]| Value::List(x.iter().map(|c| Value::Int(*c)).collect());
+    let brief = node(4);
+    let mut st = create(&mut Writer::new(ts(1 << 16), node(3), 1), &AnyView, &list(&[0, 1])).unwrap();
+    st.join(set(&st, Writer::new(ts(2 << 16), brief.clone(), 1), list(&[0, 1, 2]), &AnyView));
+    let ends: std::collections::BTreeSet<Dot> = [Dot::new(brief, 1)].into();
+    st.join(set(&st, Writer::new(ts(3 << 16), node(5), 1).renewing(ends.clone()), list(&[0, 2]), &Old));
+    // (an item written again goes right after the one before it that read)
+    assert_eq!(st.read(), Some(list(&[0, 2, 1])));
+    st.remove_writes(&|d| ends.contains(d));
+    assert_eq!(st.read(), Some(list(&[0, 2, 1])), "what ended is written again");
+}
+
+/// Whether `got` is `want`, but for more in its collections.
 fn holds(got: &Value, want: &Value) -> bool {
     match (got, want) {
         (Value::Map(g), Value::Map(w)) => w.iter().all(|(k, v)| g.get(k).is_some_and(|x| holds(x, v))),
         (Value::Set(g), Value::Set(w)) => w.iter().all(|x| g.iter().any(|y| y == x)),
         (Value::Enum(a, Some(g)), Value::Enum(b, Some(w))) => a == b && holds(g, w),
+        (Value::Str(g), Value::Str(w)) => {
+            let mut g = g.chars();
+            w.chars().all(|c| g.any(|x| x == c))
+        }
+        (Value::List(g), Value::List(w)) => {
+            let mut g = g.iter();
+            w.iter().all(|c| g.any(|x| holds(x, c)))
+        }
         _ => got == want,
     }
 }
