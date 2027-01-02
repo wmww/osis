@@ -847,6 +847,7 @@ fn a_wait_on_a_stranded_unit_fails() {
 /// Own commits judged as one source shows one, at `n` units each with a source and an
 /// own commit not held.
 fn work_for_one_shown(n: u32) -> u64 {
+    osis_base::costs::take();
     let ids: Vec<(Unit, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
     let mut t = T::new(&ids);
     for (i, (s, _)) in ids.iter().enumerate() {
@@ -877,6 +878,7 @@ fn work_follows_change() {
 /// Own commits judged for held elsewhere when a second source of S joins and leaves, with `n`
 /// own commits under S held elsewhere and one not.
 fn work_for_a_source_flip(n: u8) -> u64 {
+    osis_base::costs::take();
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, Source::Record(RA));
     for i in 0..n {
@@ -1014,6 +1016,8 @@ fn self_revoke_judged_per_unit() {
 // on an idle settle.
 #[test]
 fn self_revoke_judged_only_on_change() {
+    // (a thread that counts has no kept value compared with a fresh one, which would count too)
+    osis_base::costs::take();
     let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.settle();

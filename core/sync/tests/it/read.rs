@@ -1232,7 +1232,11 @@ fn nothing_is_owed_under_a_unit_read_no_more() {
     let (mut w, _) = two_shown();
     w.g.conns.remove(&K);
     w.judge(S, cid(1), covered(cid(2)));
-    assert_eq!(w.read.owed_pending(), 1);
+    w.g.heard.insert(S, true);
+    w.g.put_record(S, false, BlobId([3; 32]), |x| drop(x.shown.insert(K)));
+    w.g.set_reads(S, true);
+    w.settle();
+    assert_eq!(w.read.owed_pending(), 2);
     w.g.set_reads(S, false);
     w.settle();
     assert_eq!(w.read.owed_pending(), 0);
@@ -2443,6 +2447,24 @@ fn a_store_keeps_one_blob_of_each_record_needed() {
     let gone: Vec<BlobId> = w.sent().filter_map(|x| if let Sent::Delete(_, b) = x { Some(*b) } else { None }).collect();
     assert_eq!(gone, [BlobId([2; 32]), BlobId([3; 32])]);
     assert!(w.g.record_logs.is_empty());
+}
+
+// spec/sync-judgement.md §2 Records: a record that something waits for is taken again from the blob of it held, and fetched only where none is
+#[test]
+fn a_record_waited_for_is_taken_from_what_is_held() {
+    for held in [true, false] {
+        let mut w = W::new();
+        w.g.put_record(S, false, BlobId([1; 32]), |x| {
+            x.own = held.then(|| entry(1, true, false));
+            x.awaited = true;
+            x.shown.insert(K);
+        });
+        w.g.needs.insert((S, false), [RecordId::Thing(Tid::from_bytes([0; 24]))].into());
+        w.g.set_reads(S, true);
+        w.settle();
+        assert_eq!(w.sent().any(|x| matches!(x, Sent::Fetch(..))), !held, "held {held}");
+        assert_eq!(w.sent().any(|x| *x == Sent::Take(BlobId([1; 32]))), held, "held {held}");
+    }
 }
 
 // spec/sync-judgement.md §3 (must-not-hold: outside the required set), §1 (Unjudged blobs): a
