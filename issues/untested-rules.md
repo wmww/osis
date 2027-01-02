@@ -1,7 +1,7 @@
 # Rules no test catches
 > Summary: Rules that can be broken in the code with no test failing, by crate: each wants a small test that fails without the rule, or the rule shown to be redundant and removed.
 > Priority: low
-> Tags: tests, sync, crdt, perm
+> Tags: tests, sync, crdt, store, perm
 
 Found by planting faults (`tools/mutate.py`, `tools/plant_sites.py`). A plant that survives says the tests are blind, not that the rule is dead: read every path that reaches it first. Of sites drawn at random the tests caught 13 of 42 in the engine and 24 of 40 in osis-sync; more than half of the misses changed only a cost. An entry goes here only where a fault would harm somebody: one that costs work, or a bound moved by one, does not.
 
@@ -21,10 +21,16 @@ The rest:
 - `retention/freed.rs` `lost`: as a node loses read, a piece of a large value that something left of the thing still links is not released. At risk: the value in a copy it retains.
 - `retention/pending.rs` `stripped_joined`: a part whose purge fell while it waited is fetched again.
 - osis-crdt's `Fragment::read_needs`, which the engine's references rest on: another record of the key that the delta does not name (`joined_with_another` of what is held), and an element loaded below a key that names a reference (`ReadNeeds::Any`). Gone once notes/engine-paged-design.md is built.
+- `closure/mod.rs` `judge`: only a thing held read reaches by its strongs. Without it a thing may stay that nothing read here holds; only one pending on a fork tells the difference.
+- `retention/bounds.rs` `copied_in`: a header forgotten while a snapshot with a false copy of its writes stays has that copy placed again.
 - Caches damaged on disk and rebuilt at an open; a fault at a step's own end, outside any unit's work.
 
 ## osis-sync
 - `read/live.rs` `blob`: a blob without bytes counts as none. `store/follow.rs`: a carrier whose blob's row goes before its entry.
+
+## osis-store, osis-transport
+- `root.rs` `write_slot`, `sync_parent`: the system's own failure to sync the root file, or its directory, is a failure (the tests' planned ones take the same way out). At risk: a deletion reported done that a power cut undoes.
+- `unix.rs` `dial_within`: a listener of another user is refused though the address names that user's key. No test can run as another user.
 
 ## osis-crdt
 - `codec.rs` `derived_ok`'s deletion clause (a snapshot whose deletion is stamped `Derived`); `delta.rs`, the key and dot clauses of a removal's match.
