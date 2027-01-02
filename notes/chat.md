@@ -44,8 +44,8 @@ Check a new arrangement against these.
 - A new node fetches every old message; it cannot stop short. Closed apps are not woken (issues/push-wake-ups.md).
 
 ## Costs
-- A message is about 4 KB sent and stored at every node, for good, nearly all of it signature (notes/thing-cost.md).
-- **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent (issues/revoke-list-cost.md).
+- A message is about 8 KB sent and stored at every node, for good, nearly all of it two signatures (notes/thing-cost.md).
+- **A kick** sends each remaining participant a seal for every other, over 1 KB each, plus 34 B per message the revoked one ever sent (issues/revoke-list-cost.md).
 - Opening reads every commit (issues/memory-per-commit.md).
 
 ## Realms

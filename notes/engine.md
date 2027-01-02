@@ -7,7 +7,7 @@ The engine is the node's local state. Every read and judgement in it is a functi
 The engine calls nothing of sync's: no hook or callback. Sync reads it through `Engine` methods, most of them the facade's (`osis_engine::sync`, notes/sync-facade.md), and follows the values they give.
 
 ## The engine notes
-- Holding data: notes/engine-store.md (records, index), notes/engine-paged.md (large states and values), notes/engine-refs.md (references).
+- Holding data: notes/engine-store.md (records, index), notes/engine-paged.md (large states and values) and notes/engine-paged-design.md (the rule for what of them is not loaded), notes/engine-refs.md (references).
 - Judging: notes/engine-apply.md (receiving), notes/engine-validity.md, notes/engine-verdicts.md (the tables), notes/pending.md.
 - Dropping: notes/engine-retention.md, notes/engine-lost-access.md, notes/deletion.md.
 - Roles and keys: notes/engine-roles.md.

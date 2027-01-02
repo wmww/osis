@@ -1,5 +1,5 @@
 # Rust API
-> Summary: The public surface of the `osis` crate: the whole listing, what each item is for, the contracts that lie behind it, what apps can no longer do, and what is unsure.
+> Summary: The public surface of the `osis` crate: the whole listing, what each item is for, the contracts that lie behind it, what an app cannot do, and what is unsure.
 
 What it is judged by: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's contract is its rustdoc (`core/osis/src`), and the crate's documentation begins with a whole program. What it asks of the model: issues/api-and-the-model.md. `tools/api_count.py` counts it.
 
@@ -140,12 +140,10 @@ What the listing does not say beside an item:
 | `knows` | S3: what is waited for before giving a stranger a role |
 | `set`, `remove`, `add`, `splice` | S5; the last two on what was not read |
 | `purge_by`, `ends`, `purge_on_replace` | baked into one delta, over the thing's setting |
-| `destroy` | issues/api-and-the-model.md, 2 |
 | `make_link`, `locator`, `redeem` | a role for somebody not known; where a thing is found |
 | `LinkOpts`, `RoleOpts` | each says what the model lets a link or a revoke be, and harmless left out, but `leave_adminless`, which is refused when left out (S8) |
 | `Status::connected`, `full` | why nothing moves: nobody is there, or somebody takes no more |
 | `Page::more` | F: a page may end early, so its length says nothing |
-| `Commit::in_effect` | Unsure, below |
 | `Part::edited` | that a message was changed, which its reader is to see |
 | `Shape`, `Field`, `Case` | the types a schema can say, for a form or a command line; those that read alike are one |
 | the cases of `Error` | each is acted on differently, as its doc says: wait, ask somebody, ask the user, read otherwise, retry, open again |
@@ -153,7 +151,7 @@ What the listing does not say beside an item:
 ## The contracts behind it
 **A node**
 - A `close` takes the node from under every other handle, as an app that closes wants the store free and cannot know who still has a clone.
-- **Any program may use a node another program of the user has open** (`Login::Store`), with no option for it: there is no boundary within a user, who could as well open the files. A node with no network serves none.
+- **Any program may use a node another program of the user has open** (`Login::Store`; why with no option: notes/client-port.md §1). A node with no network serves none.
 - **A client** is the same handle and does all a node does, but that its actor is given no role, link, fork or address of the node's own. It is an entry of `CLIENTS` and a thing made for it, in three commits. The thing comes first and lets nobody in, so one cut short does no harm; the client is granted what it may do last. Destroying the thing shuts it out at once, by one commit, whatever becomes of the entry.
 - **Whoever has admin on a node root has the node**: an entry of `CLIENTS` makes it act as an actor, and `DIAL_ON` tells the readers of a thing where it is. So nobody is given that, and nothing there is steered by another node. What another may steer is on the thing `SETTINGS` names, an account's, by its admins alone: this node's limits on what it stores for others (`caps^.0`). One who turns hostile can make it refuse what it would keep for others, or fill its disk with that. They can also revoke the node.
 
@@ -193,18 +191,19 @@ What the listing does not say beside an item:
 - A write's `Err` means it did not apply, except `OutcomeUnknown`. `set_role` may fail after its first steps landed: calling it again finishes it.
 - A failed durable write closes the node.
 
-## What can no longer be done
+## What an app cannot do
+What the statements leave out, and the way round it where there is one. What is wanted and not built: issues/api-deferred.md.
 1. See when a thing was made or last changed, unless the thing keeps history or the app wrote the time.
 2. Be told whether a change came from this device, from another, or from something expiring, nor by whom: an app compares with what it knew, or reads the history. `osis watch` says `initial` or `changed`.
 3. Replace a value whole so that what somebody else changed inside it at the same moment is lost.
 4. Announce a node on networks a broadcast does not reach (name it to dial instead).
 5. Run osis on an app's own async runtime, or its callbacks on the app's own thread.
-6. Set how much one read may hold in memory (`osis --limit`).
+6. Set how much one read may hold in memory.
 7. As a client, learn the actor of the node that serves it.
 8. Hear of a write that arrives late and old, without reading that part of the history again. `osis history --follow` shows what comes into the newest page; a watch per range of places, each read whole, would show late ones.
-9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read no longer sees what lies behind it, but for the word on everything.
+9. See in one call how each thing syncs: `osis status` walks what the node root reaches and asks of each. So a node that keeps a thing it may not read does not see what lies behind it, but for the word on everything.
 10. Be told how many connected nodes take no more of a thing: whether one does.
-11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer (`osis-chat resend` went).
+11. Read again what this node wrote and nobody takes, as a message sent after its author was put out. A notification names the commit, and the text is gone for its writer.
 12. Go by when something reached this node. `osis-chat read --new` remembers what it has shown instead, one memory per store: two readers of one store share it, and a message behind the newest 512 shown is not told as new.
 13. Undo from history, after a restart or in the CLI, where it cannot be told that the act found was the last: on a thing that does not keep every aspect, further back than it keeps, or where somebody else wrote twice at one place since (notes/undo.md). One aspect that is kept and that nobody else wrote still goes.
 14. Make a client by one call: an app writes its thing, its actor and its entry.
@@ -212,8 +211,8 @@ What the listing does not say beside an item:
 16. Hold a handle that does not keep its node open: whoever means the node to end calls `close`.
 17. Tell a value that is not of its type from any other wrong argument, but by the text.
 18. See in a schema read at run time whether what several write at once is added up (`counter`) or the largest taken: it reads as the number it is.
-19. Come from an actor to the thing it is the actor of, or tell a node, a link and a team apart, but by asking `actors` of every thing held. So `osis actors T` no longer lists everybody who has a role on T with the things between, and `osis grants T` shows the actors alone (issues/api-and-the-model.md, 8).
-20. See by which link somebody joined: each has a grant of their own. `osis-chat participants` said it.
+19. Come from an actor to the thing it is the actor of, or tell a node, a link and a team apart, but by asking `actors` of every thing held. So `osis actors T` does not list who has a role on T through things between, and `osis grants T` shows the actors alone (issues/api-and-the-model.md, 8).
+20. See by which link somebody joined: each has a grant of their own.
 21. Stop a thing being an actor and keep the thing: each role its actor has is taken from it, or the thing is destroyed.
 22. Give a role to somebody never met by a text that holds their keys: they redeem a link.
 23. Make a thing, its actor and what that one administers in one commit. Cut short between, the thing is there and nobody acts by it yet.

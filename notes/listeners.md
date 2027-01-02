@@ -22,7 +22,7 @@ One `Commit` type for every commit the API shows, in `Reads::history` or by `on_
 
 ## Undo touches only accessible history
 **A revert works only on a commit the thing's setting keeps in history, and takes content only from accessible history.** Otherwise it is `NotUndoable`, whether or not the bytes are still here. So compaction, arrival order and timing cannot change what it does. Which commit Undo takes back: notes/undo.md.
-- A write does not record what it overwrote, so the place it wrote must have been written in history before it, or the thing must have had history since it was made (spec/history.md §14). So set history in the commit making a thing: set later, the first write to each place cannot be undone.
+- **Set history in the commit making a thing**: set later, the first write to each place cannot be undone, as nothing tells what it replaced (notes/engine-retention.md, Undo).
 - By default no history is promised, so nothing is undone. Kit and the app set a day of history on what they create.
 - Rejected: reverting from whatever is held (shows housekeeping).
 

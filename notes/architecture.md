@@ -95,4 +95,4 @@ Feature pins, so that core builds and GUI builds share compiled code (notes/buil
 ## 6. Conventions
 - A crate's root has a doc comment naming its layer and notes, `#![forbid(unsafe_code)]`, and `[lints] workspace = true` in its Cargo.toml.
 - `format` constants are marked `fixed`, with their spec section. A wire choice the spec leaves open sits behind one constant or function marked `provisional`.
-- One integration test binary per crate: a second one costs a whole link. Each module starts with the `allow` line its neighbours have, since clippy's exemption for tests covers only test functions.
+- One integration test binary per crate (notes/testing.md, Conventions): a second one costs a whole link. Each module starts with the `allow` line its neighbours have, since clippy's exemption for tests covers only test functions.

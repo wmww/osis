@@ -5,7 +5,7 @@
 What every build must handle, whatever the arrangement of things, roles and references:
 - The sizes in vision/perf.md (Scale). It asks for hundreds of role changes on one thing, not millions: work in proportion to one thing's role history is acceptable, work in proportion to its content history is not.
 - A change inside a huge value costs in proportion to the change. Large values stream: no whole value is ever needed in memory.
-- Storage follows live data and the history a setting keeps, never the number of writes ever made (notes/growth.md).
+- What storage may grow with: notes/growth.md.
 
 ## Cost goals
 - Bytes transferred and stored are close to the size of what changed. A small commit carries a small fixed overhead; a thing never shared directly costs little more than its content.

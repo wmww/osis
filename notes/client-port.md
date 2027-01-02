@@ -46,7 +46,7 @@ Whoever makes a client mints a thing for it, held by another that the node write
 ## 5. Transport adequacy
 - TLS to the node's key is enough for plaintext, and the bearer secret travels inside it. The client's own transport key is fresh each time and links nothing.
 - The node sees everything a client does. One connection that both syncs and queries shows an observer by timing which units a client reads.
-- **Unix socket**: no TLS; the kernel says who the peer is. Only `Peer::Unix` makes a main session, never an equal key, since any transport could report one. There is no security boundary within a user.
+- **Unix socket**: no TLS; the kernel says who the peer is. Only `Peer::Unix` makes a main session, never an equal key, since any transport could report one.
 - **Path sockets only**, never Linux's abstract namespace: it ignores file modes and mount namespaces. The directory is made private and checked.
 - A `unix://` address published by a peer is never dialed, so nobody can point the sync driver at a local socket.
 

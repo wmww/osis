@@ -11,17 +11,17 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 
 | | sent | sent back | stored, each node |
 |---|---|---|---|
-| a thing with one small value | 7.5 KB | 2.1 KB | 6.7 KB |
-| a 1-byte change on it | 4.0 KB | 350 B | 4.1 KB |
-| the same, to a node keeping it in a blind store | 14 KB | 3.8 KB | 4.7 KB, there 0.7 KB beside the blob |
-| an actor | 19.9 KB | 2.4 KB | 16.4 KB |
-| a first grant of read to another actor | 8.7 KB | 450 B | 10.7 KB |
-| a revoke of it | 11.5 KB | 640 B | 3.8 KB |
-| 100 things at a first sync, each | 5.0 KB | 0.5 KB | |
+| a thing with one small value | 13.3 KB | 2.2 KB | 12.5 KB |
+| a 1-byte change on it | 8.4 KB | 370 B | 8.4 KB |
+| the same, to a node keeping it in a blind store | 18.5 KB | 3.9 KB | 9.1 KB, there 0.9 KB beside the blob |
+| a thing with an actor of its own | 36 KB | 3.0 KB | 36 KB |
+| a first grant of read to another actor | 11.8 KB | 480 B | 12.5 KB |
+| a revoke of it | 18.9 KB | 670 B | 8.1 KB |
+| 100 things at a first sync, each | 9.8 KB | 0.8 KB | |
 
-- **A signature is 3.3 KB**, so most of a small commit. Among readers it carries one; a blind store also needs its stamp, 3.35 KB with its actor and key. What could be saved: issues/signature-cost.md.
-- A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs.
-- A first grant of read to another account is a signature, two seals and history entries.
+- **Signatures are most of a small commit.** One is 3.3 KB, and a minimal commit of a freestanding actor 3.5 KB. What a person writes is by their account's actor and carries a second one, of who wrote it behind that actor, padded: 4.4 KB more. So the change above is two signatures and some 600 B. Path keys would leave one (issues/path-keys.md). A blind store also needs the stamp, 3.35 KB with its actor and key. What else could be saved: issues/signature-cost.md.
+- A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs, some 23 KB at each node.
+- A first grant of read to another account is a commit as any, with two seals and history entries.
 - Memory grows by about 24 KB per small commit and 90 KB per thing on each node: issues/memory-per-commit.md.
 
 ## What each cost is for

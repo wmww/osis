@@ -58,5 +58,5 @@ A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/s
 
 ## Costs
 - A grant on A with its seals at pairing, over 1 KB, and a seal per node at each replacing of F's keys: nest very large accounts.
-- A write as F carries a second signature, for who is behind it: about 3 KB more.
+- A write as F carries a second signature, for who is behind it: about 4 KB more (notes/thing-cost.md).
 - Things minted with F derive their keys from F's, so a revoke rotates none of them by itself. One shared outside pays a rotation of its own after each.
