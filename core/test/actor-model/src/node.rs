@@ -28,7 +28,9 @@ pub struct View {
 }
 /// What it reads.
 pub struct Now { pub things: Vec<Reading>, pub sides: Vec<Side>, /// Its actors, and up to which role it acts by each.
-    pub mine: BTreeMap<Actor, Role>, pub pending: BTreeSet<Thing> }
+    pub mine: BTreeMap<Actor, Role>, pub pending: BTreeSet<Thing>,
+    /// Each thing read with no side, where that is asked.
+    free: Vec<std::cell::OnceCell<Reading>> }
 impl std::fmt::Debug for Now { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "mine {:?} pending {:?}", self.mine, self.pending) } }
 impl View {
     pub fn now(&self) -> &Now { self.now.as_ref().expect("heard something") }
@@ -36,6 +38,8 @@ impl View {
     pub fn role(&self, t: Thing) -> Role { self.now().role(t) }
 }
 impl Now {
+    /// A thing as it reads with no side but the keys gone by: what settles so needs none.
+    pub fn free(&self, w: &World, v: &View, t: Thing) -> &Reading { self.free[t].get_or_init(|| w.read(t, &v.ids(), &Side { ends: self.sides[t].ends.clone(), behind: self.sides[t].behind.clone(), ..Side::default() }, &|_| false)) }
     pub fn role(&self, t: Thing) -> Role { role(&self.mine, &self.things[t]) }
 }
 fn role(mine: &BTreeMap<Actor, Role>, r: &Reading) -> Role { mine.iter().map(|(&a, &l)| l.min(r.role(a))).max().unwrap_or(Role::None) }
@@ -52,13 +56,15 @@ pub enum Pick { Commits(Set, Id, bool), End(Actor, Id), Taking(Node) }
 impl World {
     // ---- Sides ----
     /// The ends of an actor's keys that a node goes by on a thing, and the successions on the way.
-    pub fn goes(&self, v: &View, t: Thing, a: Actor) -> (Set, Set) {
+    pub fn goes(&self, v: &View, t: Thing, a: Actor) -> (Set, Set) { self.goes_by(v, t, a, false) }
+    /// `strict`: behind the actor never by one of somebody out, also where there is no other. So whoever replaces keys goes on from the last end of somebody in.
+    pub fn goes_by(&self, v: &View, t: Thing, a: Actor, strict: bool) -> (Set, Set) {
         let when = |s: &Id| v.went.get(&(t, *s)).copied();
         self.ends(a, &v.ids(), &|l| {
             // behind the actor: never another side's, and one by who is out only where there is no other
             let mut l: Vec<Id> = l.into_iter().filter(|s| !v.aside.contains(s)).collect();
             let good = |s: Id| self.leads_in(v, s);
-            if l.iter().any(|&s| good(s)) { l.retain(|&s| good(s)); }
+            if strict || l.iter().any(|&s| good(s)) { l.retain(|&s| good(s)); }
             if let Some(&e) = v.end.get(&(t, a)) { let line = self.line([e]); if l.iter().any(|s| line.contains(s)) { l.retain(|s| line.contains(s)); } }
             // outside: what it went by first here; or else what came first
             if self.on(Rule::Before) && !v.behind.contains(&a) {
@@ -99,7 +105,7 @@ impl World {
                 if let Some(side) = side { keeps.insert((c, s), side); }
             }
         }
-        Side { ends, keeps, trust: v.trust.get(&t).cloned().unwrap_or_default() }
+        Side { ends, keeps, behind: v.behind.clone(), trust: v.trust.get(&t).cloned().unwrap_or_default() }
     }
 
     // ---- Who is in ----
@@ -113,7 +119,7 @@ impl World {
         let t = self.behind[a].filter(|_| mine.contains_key(&a))?;
         let Some((g, keys)) = path.first() else { return Some(false) };
         if things[t].role(*g) < level { return Some(false); }
-        let current = sides[t].ends.get(g).is_none_or(|e| !e.0.is_disjoint(keys));
+        let current = sides[t].ends.get(g).is_none_or(|e| self.share(&e.0, keys, level));
         Some(self.path_in(*g, &path[1..], level, things, sides, mine).unwrap_or(current))
     }
 
@@ -129,39 +135,57 @@ impl World {
     fn settle(&self, v: &mut View, at: u64) { self.settle_with(v, at, 0, BTreeSet::new()); }
     fn settle_with(&self, v: &mut View, at: u64, on: Thing, picks: BTreeSet<Node>) {
         let n = self.mint.len();
-        // who is in behind an actor may turn on the keys gone by, and these on who is in: one passed over a second time stays so
-        let mut times: BTreeMap<Id, usize> = BTreeMap::new();
-        let mut now = self.look(v, at, on, &picks);
-        loop {
-            let (out, aside) = self.passed(v, &now);
-            let mut l: BTreeSet<Id> = out.union(&aside).copied().collect();
-            for &s in &l { if !v.out.contains(&s) && !v.aside.contains(&s) { *times.entry(s).or_default() += 1; } }
-            l.extend(times.iter().filter(|x| *x.1 > 1).map(|x| *x.0));
-            let aside: Set = l.iter().copied().filter(|s| aside.contains(s) || v.aside.contains(s) && !out.contains(s)).collect();
-            let out: Set = l.difference(&aside).copied().collect();
-            let behind: BTreeSet<Actor> = now.mine.keys().copied().filter(|&a| self.behind[a].is_some()).collect();
-            if (&out, &aside, &behind) == (&v.out, &v.aside, &v.behind) { break; }
-            (v.out, v.aside, v.behind) = (out, aside, behind);
-            now = self.look(v, at, on, &picks);
-        }
+        let mut now = self.go_round(v, at, on, &picks, &|_| true);
         for t in 0..n {
             self.default_side(v, &mut now, t, at, if t == on { picks.clone() } else { BTreeSet::new() });
             let r = &now.things[t];
             v.trust.insert(t, r.nodes.keys().copied().filter(|&x| matches!(x, Node::Takes(_) | Node::Ends(..)) && r.up(x)).collect());
             for (_, way) in now.sides[t].ends.values() { for &s in way { v.went.entry((t, s)).or_insert(at); } }
         }
-        let mut now = self.look(v, at, 0, &BTreeSet::new());
+        let mut now = self.look(v, at, 0, &BTreeSet::new(), &|_| true);
         for t in 0..n { if now.role(t) > Role::None && !now.pending.contains(&t) { v.since.entry(t).or_insert(at); } }
         // (the role that made it a reader gives it its sides from now on)
         now.pending.retain(|&t| now.things[t].nodes.len() > 0);
         v.now = Some(Rc::new(now));
     }
-    /// All things as they read now.
-    pub fn look(&self, v: &View, at: u64, on: Thing, picks: &BTreeSet<Node>) -> Now {
-        let (held, n) = (v.ids(), self.mint.len());
+    /// Who is in behind an actor may turn on the keys gone by, and these on who is in: so it goes round until nothing moves, and a succession passed
+    /// over a second time stays so. `only`: the things it reads.
+    fn go_round(&self, v: &mut View, at: u64, on: Thing, picks: &BTreeSet<Node>, only: &dyn Fn(Thing) -> bool) -> Now {
+        // (how often each came to be passed over, and to be another side's: false and true)
+        let mut times: BTreeMap<(Id, bool), usize> = BTreeMap::new();
+        let mut now = self.look(v, at, on, picks, only);
+        loop {
+            let (mut out, mut aside) = self.passed(v, &now);
+            for (l, was, kind) in [(&mut out, &v.out, false), (&mut aside, &v.aside, true)] {
+                for &s in l.difference(was) { *times.entry((s, kind)).or_default() += 1; }
+                l.extend(times.iter().filter(|x| x.0.1 == kind && *x.1 > 1).map(|x| x.0.0));
+            }
+            let out: Set = out.difference(&aside).copied().collect();
+            let behind: BTreeSet<Actor> = now.mine.keys().copied().filter(|&a| self.behind[a].is_some()).collect();
+            if (&out, &aside, &behind) == (&v.out, &v.aside, &v.behind) { return now; }
+            (v.out, v.aside, v.behind) = (out, aside, behind);
+            now = self.look(v, at, on, picks, only);
+        }
+    }
+    /// A thing read by itself: with it only the things behind the actors on it, those behind the actors on these, and so on. `kept`: from what was
+    /// found before of who made each succession; else from nothing.
+    pub fn read_alone(&self, v: &View, t: Thing, at: u64, kept: bool) -> Now {
+        let (mut need, mut todo) = (BTreeSet::new(), vec![t]);
+        while let Some(t) = todo.pop() {
+            if !need.insert(t) || !self.on(Rule::Deep) { continue; }
+            let on = v.held.keys().map(|&c| &self.commits[c]).filter(|c| c.on == t && !matches!(c.kind, Kind::Next(..)));
+            todo.extend(on.flat_map(|c| [Some(c.author), if let Kind::Give(a, _) = c.kind { Some(a) } else { None }]).flatten().chain([self.mint[t]]).filter_map(|a| self.behind[a]));
+        }
+        let mut v = v.clone();
+        if !kept { (v.out, v.aside, v.behind) = Default::default(); }
+        self.go_round(&mut v, at, 0, &BTreeSet::new(), &|t| need.contains(&t))
+    }
+    /// All things as they read now, but those that are not asked for: none of these holds anything.
+    pub fn look(&self, v: &View, at: u64, on: Thing, picks: &BTreeSet<Node>, only: &dyn Fn(Thing) -> bool) -> Now {
+        let (held, nothing, n) = (v.ids(), Set::new(), self.mint.len());
         let sides: Vec<Side> = (0..n).map(|t| self.side(v, t, at)).collect();
-        let things: Vec<Reading> = (0..n).map(|t| self.read(t, &held, &sides[t], &|x| t == on && picks.contains(&x))).collect();
-        let mut now = Now { things, sides, mine: BTreeMap::new(), pending: BTreeSet::new() };
+        let things: Vec<Reading> = (0..n).map(|t| self.read(t, if only(t) { &held } else { &nothing }, &sides[t], &|x| t == on && picks.contains(&x))).collect();
+        let mut now = Now { things, sides, mine: BTreeMap::new(), pending: BTreeSet::new(), free: (0..n).map(|_| Default::default()).collect() };
         self.find_mine(v.me, &mut now);
         now
     }
@@ -176,21 +200,19 @@ impl World {
     }
     /// Whether a grant or a lowering is open: names matter only through these.
     pub fn undecided(&self, r: &Reading) -> bool { r.nodes.keys().any(|&n| matches!(n, Node::Gives(_) | Node::Takes(_)) && r.open(n)) }
-    /// The successions passed over behind their actor: made by who is out; and another side's, sealed to somebody out here whose lowering who made it had heard of.
+    /// The successions passed over behind their actor: made by who is out; and another side's: who made it, or somebody it is sealed to, is out here by a
+    /// lowering in a fork, and it was made in knowledge of that.
     fn passed(&self, v: &View, now: &Now) -> (Set, Set) {
         let (mut out, mut aside) = (Set::new(), Set::new());
         for &s in v.held.keys().filter(|&&s| self.is_next(s)) {
             let com = &self.commits[s];
-            match self.is_in(s, &now.things, &now.sides, &now.mine) {
-                Some(false) => { out.insert(s); }
-                Some(true) if self.on(Rule::Aside) => {
-                    let r = &now.things[com.on];
-                    let forked: BTreeSet<Node> = r.loops().into_iter().chain(r.decided()).flatten().collect();
-                    let by = |to: Actor| com.against.iter().any(|&t| (forked.contains(&Node::Takes(t)) || !self.on(Rule::Lasts)) && matches!(self.commits[t].kind, Kind::Lower(x, _) if x == to) && r.up(Node::Takes(t)));
-                    if com.seals.iter().any(|x| r.role(x.to) < x.role && by(x.to)) { aside.insert(s); }
-                }
-                _ => {}
-            }
+            let Some(is_in) = self.is_in(s, &now.things, &now.sides, &now.mine) else { continue };
+            let r = &now.things[com.on];
+            let forked: BTreeSet<Node> = r.loops().into_iter().chain(r.decided()).flatten().collect();
+            // (who made it knew of the lowering by which this one is out here)
+            let knew = |x: Actor| com.against.iter().any(|&t| (forked.contains(&Node::Takes(t)) || !self.on(Rule::Lasts)) && matches!(self.commits[t].kind, Kind::Lower(y, _) if y == x) && r.up(Node::Takes(t)));
+            let theirs = if is_in { com.seals.iter().any(|x| r.role(x.to) < x.role && knew(x.to)) } else { com.path.first().is_some_and(|x| knew(x.0)) };
+            if theirs && self.on(Rule::Aside) { aside.insert(s); } else if !is_in { out.insert(s); }
         }
         (out, aside)
     }
@@ -233,7 +255,7 @@ impl World {
             break;
         }
     }
-    fn try_side(&self, v: &View, t: Thing, at: u64, picks: &BTreeSet<Node>) -> (Side, Reading) {
+    pub fn try_side(&self, v: &View, t: Thing, at: u64, picks: &BTreeSet<Node>) -> (Side, Reading) {
         let side = self.side(v, t, at);
         let r = self.read(t, &v.ids(), &side, &|x| picks.contains(&x));
         (side, r)
@@ -253,7 +275,7 @@ impl World {
     pub fn entries(&self, v: &View, t: Thing) -> Vec<Entry> {
         let (r, side) = (&v.now().things[t], &v.now().sides[t]);
         // what no side is needed for is no fork: so it asks by a reading that has none
-        let free = self.read(t, &v.ids(), &Side { ends: side.ends.clone(), ..Side::default() }, &|_| false);
+        let free = v.now().free(self, v, t);
         let mut all: BTreeMap<Fork, Entry> = BTreeMap::new();
         let mut add = |fork: Fork, c: Option<Id>, kept: Option<bool>| {
             let e = all.entry(fork.clone()).or_insert(Entry { on: t, fork, kept: Set::new(), out: Set::new(), open: Set::new() });

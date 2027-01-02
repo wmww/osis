@@ -11,6 +11,8 @@ pub struct Side {
     pub ends: BTreeMap<Actor, (Set, Set)>,
     /// Of a commit that a succession asks about: kept as its author's, or left out. Neither: a fork that is open here.
     pub keeps: BTreeMap<(Id, Id), bool>,
+    /// Authors that the node is behind: it knows who made each end, so several that it goes by are no fork to it.
+    pub behind: BTreeSet<Actor>,
     /// The takings trusted: those that stood before.
     pub trust: BTreeSet<Node>,
 }
@@ -50,6 +52,8 @@ impl Reading {
     /// Whether content shows: by itself, or as a snapshot that counts carries it.
     pub fn shows(&self, w: &World, c: Id) -> bool { self.counts(c) || self.asks.keys().any(|&x| matches!(&w.commits[x].kind, Kind::Snapshot(l) if l.contains(&c)) && self.counts(x)) }
     pub fn role(&self, a: Actor) -> Role { self.roles.get(&a).copied().unwrap_or(Role::None) }
+    /// The actors with a role.
+    pub fn held_by(&self) -> impl Iterator<Item = Actor> + '_ { self.roles.iter().filter(|x| *x.1 > Role::None).map(|x| *x.0) }
     /// A word for `c` against `x` stands.
     pub fn said(&self, w: &World, c: Id, x: Id) -> bool { self.nodes.keys().any(|&n| matches!(n, Node::Says(v, d) if d == c && self.up(n) && w.speaks(v, c, x))) }
     fn of(&self, l: &[usize]) -> Vec<Node> { self.nodes.iter().filter(|x| l.contains(x.1) && x.0.takes()).map(|x| *x.0).collect() }
@@ -61,7 +65,8 @@ impl Reading {
 impl World {
     /// The reading of thing `t` by who holds `held`. `picks`: takings that its user names, or that a default does.
     pub fn read(&self, t: Thing, held: &Set, side: &Side, picks: &dyn Fn(Node) -> bool) -> Reading {
-        let b = self.build(t, held, side);
+        let mut b = self.build(t, held, side);
+        b.case.outs = b.nodes.iter().filter(|(n, _)| matches!(n, Node::Keeps(c, s) if side.keeps.get(&(*c, *s)) == Some(&false))).map(|x| *x.1).collect();
         let by: BTreeMap<usize, Node> = b.nodes.iter().map(|(n, i)| (*i, *n)).collect();
         // (a side settles what is open without it, and nothing else)
         let trust = |n: Node| match n { Node::Keeps(c, s) => side.keeps.get(&(c, s)) == Some(&true), Node::Spent(c, s) => side.keeps.get(&(c, s)) == Some(&false), _ => side.trust.contains(&n) };
@@ -74,7 +79,7 @@ impl World {
     fn build<'a>(&'a self, t: Thing, held: &Set, side: &'a Side) -> Build<'a> {
         let held: Vec<Id> = held.iter().copied().filter(|&c| self.commits[c].on == t && !self.is_next(c)).collect();
         let asks = held.iter().map(|&c| (c, side.ends.get(&self.commits[c].author).map(|x| x.1.iter().copied().filter(|&s| self.replaces(s, c)).collect()).unwrap_or_default())).collect();
-        let mut b = Build { w: self, mint: self.mint[t], held, side, asks, nodes: BTreeMap::new(), case: Case::default(), todo: vec![] };
+        let mut b = Build { w: self, mint: self.mint[t], held, side, asks, nodes: BTreeMap::new(), case: Case { sides_last: self.on(Rule::Last), ..Case::default() }, todo: vec![] };
         for c in b.held.clone() { b.n(Node::Counts(c)); }
         while let Some(n) = b.todo.pop() { let needs = b.needs(n); let i = b.nodes[&n]; b.case.needs[i] = needs; }
         b
@@ -124,6 +129,7 @@ impl Build<'_> {
     /// An end of its author's keys that `c` is signed by alone, where `s` is on the way to another that came with it.
     fn rival(&self, c: Id, s: Id) -> Option<Id> {
         let (w, com) = (self.w, &self.w.commits[c]);
+        if self.side.behind.contains(&com.author) { return None; }
         let ends = &self.side.ends[&com.author].0;
         let (its, others): (Vec<Id>, Vec<Id>) = ends.iter().partition(|&&e| w.line([e]).contains(&s));
         if its.is_empty() { return None; }
@@ -181,6 +187,7 @@ impl Build<'_> {
             Node::Gives(c) => vec![self.by(Node::Own(c)), self.has(c, Role::Admin)],
             Node::Takes(c) => {
                 let Kind::Lower(_, l) = w.commits[c].kind else { unreachable!() };
+                if w.commits[c].level < Role::Admin { return vec![vec![]]; }
                 let more = [Role::None, Role::Sync, Role::Read, Role::Write, Role::Admin].into_iter().find(|&x| x > l).unwrap_or(Role::Admin);
                 vec![self.by(Node::Own(c)), self.has(c, if w.leaves(c) { more } else { Role::Admin })]
             }

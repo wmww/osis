@@ -6,7 +6,10 @@ impl Game {
     pub fn honest(&self) -> Vec<Person> { (0..self.views.len()).filter(|p| !self.bad.contains(p)).collect() }
     fn fault(&mut self, s: String) { if !self.faults.contains(&s) { self.faults.push(s); } }
     /// After each step: all that needs no rest.
-    pub fn check(&mut self) { self.check_alike(); self.check_out(); self.check_grounds(); }
+    pub fn check(&mut self) {
+        self.ever.resize(self.views.len(), Set::new());
+        for p in 0..self.views.len() { let l: Vec<Id> = self.views[p].held.keys().copied().filter(|&c| !self.w.is_next(c) && self.counts(p, c)).collect(); self.ever[p].extend(l); }
+        self.check_alike(); self.check_out(); self.check_grounds(); self.check_reasons(); self.check_listed(); self.check_alone(); }
 
     /// Two nodes that hold the same commits read alike, but for the sides that both show.
     pub fn check_alike(&mut self) {
@@ -30,8 +33,9 @@ impl Game {
         let mut mix = sa.clone();
         for (f, e) in &sb.ends { if !shown.iter().any(|x| x.fork == Fork::Keys(*f)) && !passes(b, *f) { mix.ends.insert(*f, e.clone()); } }
         for k in sa.keeps.keys().chain(sb.keeps.keys()) { if !named(k.0, k.1) { match sb.keeps.get(k) { Some(&x) => mix.keeps.insert(*k, x), None => mix.keeps.remove(k) }; } }
-        let on = |n: &Node| shown.iter().any(|e| matches!(&e.fork, Fork::Roles(l) if l.contains(n)));
-        mix.trust = sa.trust.iter().filter(|n| on(n)).chain(sb.trust.iter().filter(|n| !on(n))).copied().collect();
+        // (on another side of a fork of roles that it shows it trusts other takings, those that follow from that side among them)
+        let other = shown.iter().any(|e| matches!(&e.fork, Fork::Roles(l) if l.iter().any(|&n| ra.up(n) != rb.up(n))));
+        mix.trust = if other { sa.trust.clone() } else { sb.trust.clone() };
         let r = w.read(t, &a.ids(), &mix, &|_| false);
         let diff: Vec<Id> = held(a).into_iter().filter(|&c| r.counts(c) != ra.counts(c)).collect();
         (!diff.is_empty()).then(|| format!("alike: {p} reads {diff:?} of {t} otherwise than {q}, unshown"))
@@ -54,15 +58,127 @@ impl Game {
             // or its author put out of the thing
             let by_role = self.views[p].ids().into_iter().find(|&x| x < c && !self.bad.contains(&self.w.commits[x].by) && matches!(self.w.commits[x].kind, Kind::Lower(a, l) if a == com.author && l < need) && self.w.commits[x].on == t && r.up(Node::Takes(x))
                 && !self.views[p].ids().iter().any(|&g| g > x && matches!(self.w.commits[g].kind, Kind::Give(a, _) if a == com.author) && r.counts(g)));
-            // (by those behind the author who read who is in, where there are any)
-            let by_keys = by_keys.filter(|s| { let f = com.author; let b = self.w.behind[f].unwrap(); let l: Vec<Person> = self.honest().into_iter().filter(|&x| self.views[x].held.contains_key(s) && self.views[x].now().mine.contains_key(&f) && !self.views[x].now().pending.contains(&b)).collect(); !l.is_empty() && l.iter().all(|&x| self.may_be(x, com.by).get(&f).is_none_or(|&l| l < com.level)) });
+            let by_keys = by_keys.filter(|&s| self.put_out(com.by, com.author, com.level, s));
             let by_role = by_role.filter(|_| !self.w.leaves(c));
             let Some(x) = by_keys.or(by_role) else { continue };
-            let helped = r.nodes.keys().any(|&n| matches!(n, Node::Says(v, d) if d == c && r.up(n) && self.bad.contains(&self.w.commits[v].by)));
+            let helped = r.nodes.keys().any(|&n| matches!(n, Node::Says(v, d) if d == c && r.up(n) && self.may_help(p, v, c)));
             let shown = self.w.entries(&self.views[p], t).iter().any(|e| e.kept.contains(&c) || e.fork == Fork::Keys(com.author) || matches!(e.fork, Fork::Roles(_)));
             if !helped && !shown { bad.push(format!("out: {c} counts at {p}, which goes by {x}, unshown")); }
         } }
         for x in bad { self.fault(x); }
+    }
+
+    /// Whether all behind `f` who have heard of succession `s` read `q` as out, or as without this role.
+    fn put_out(&self, q: Person, f: Actor, level: Role, s: Id) -> bool {
+        let b = self.w.behind[f].unwrap();
+        let l: Vec<Person> = self.honest().into_iter().filter(|&x| self.views[x].held.contains_key(&s) && self.views[x].now().mine.contains_key(&f) && !self.views[x].now().pending.contains(&b)).collect();
+        !l.is_empty() && l.iter().all(|&x| self.may_be(x, q).get(&f).is_none_or(|&l| l < level))
+    }
+    /// Whether the word of a liar for `c` is one that anybody in may give: they have the role for it still, or whoever put them out had `c` and named the word.
+    fn may_help(&self, p: Person, v: Id, c: Id) -> bool {
+        let (w, com, now) = (&self.w, &self.w.commits[v], self.views[p].now());
+        if !self.bad.contains(&com.by) { return false; }
+        let out = self.views[p].held.keys().copied().filter(|&x| !self.bad.contains(&w.commits[x].by) && matches!(w.commits[x].kind, Kind::Lower(a, _) if a == com.author) && w.commits[x].on == com.on && now.things[com.on].up(Node::Takes(x)) && x > v).min();
+        now.things[com.on].role(com.author) >= w.need(c) || w.is_content(c) || out.is_some_and(|x| { let l = &self.views[w.commits[x].by].held; l.get(&c).is_some_and(|at| *at < l[&x]) })
+    }
+    /// What a liar who is out made up since takes nothing from a node that goes by what put them out. `ids` are to come to `p` at once.
+    pub fn hear_made_up(&mut self, p: Person, ids: &[Id]) {
+        let w = &self.w;
+        let v = &self.views[p];
+        let idle = |&c: &Id| {
+            let com = &w.commits[c];
+            let (f, r) = (com.author, &v.now().things[com.on]);
+            if !self.bad.contains(&com.by) { return false; }
+            // (the actor's keys changed since, honestly, and not for them; or the actor has nothing there by an honest lowering)
+            let keys = v.now().sides.iter().filter_map(|x| x.ends.get(&f)).any(|e| e.1.iter().any(|&s| s < c && !self.bad.contains(&w.commits[s].by) && !LEVELS.iter().any(|&l| w.opens(&w.ring(com.by, 0..w.commits.len()), f, s, l)) && self.put_out(com.by, f, Role::Read, s)));
+            let role = !w.is_next(c) && w.behind[f].is_none() && r.role(f) == Role::None && v.held.keys().any(|&x| x < c && !self.bad.contains(&w.commits[x].by) && matches!(w.commits[x].kind, Kind::Lower(a, Role::None) if a == f) && w.commits[x].on == com.on && r.up(Node::Takes(x)));
+            keys || role
+        };
+        // (what waited for it comes with it)
+        let all = ids.iter().chain(&v.waits).all(idle) && !ids.is_empty();
+        let reads: Vec<bool> = (0..w.mint.len()).map(|t| v.role(t) > Role::None).collect();
+        let was: Vec<(Thing, Id, bool)> = v.held.keys().filter(|&&c| !w.is_next(c)).map(|&c| (w.commits[c].on, c, v.now().things[w.commits[c].on].counts(c))).collect();
+        let at: Vec<usize> = (0..w.mint.len()).map(|t| self.views[p].now().pending.contains(&t) as usize).collect();
+        self.hear(p, ids);
+        if !all { return; }
+        let now: Vec<Id> = was.iter().filter(|(t, c, on)| at[*t] == 0 && reads[*t] && self.views[p].now().things[*t].counts(*c) != *on).map(|x| x.1).collect();
+        let asked = (0..at.len()).any(|t| at[t] == 0 && reads[t] && self.views[p].now().pending.contains(&t));
+        if !now.is_empty() || asked { self.fault(format!("moved: what was made up in {ids:?} changes {now:?} at {p}, at {}", self.at)); }
+    }
+    /// What an honest admin's lowering names of the honest, in reach of every succession that it does not name, is in no fork with one.
+    pub fn check_listed(&mut self) {
+        let mut bad = vec![];
+        for p in self.honest() { for t in 0..self.w.mint.len() {
+            let (w, r) = (&self.w, &self.views[p].now().things[t]);
+            // (one whose own ground is not what it lists)
+            let free = self.views[p].now().free(w, &self.views[p], t);
+            for e in w.entries(&self.views[p], t) { if let Fork::Commits(f, s) = e.fork { for &c in e.kept.iter().chain(&e.out).chain(&e.open) {
+                let listed = self.views[p].held.keys().find(|&&l| matches!(w.commits[l].kind, Kind::Lower(a, _) if a == f && w.commits[l].author != f) && w.commits[l].on == t && r.up(Node::Takes(l)) && free.up(Node::Takes(l)) && !self.bad.contains(&w.commits[l].by) && w.names(l, c) && !w.commits[l].roles.contains(&s));
+                if let Some(l) = listed { if !self.bad.contains(&w.commits[c].by) { bad.push(format!("listed: {c}, which {l} names, is in a fork with {s} at {p}")); } }
+            } } }
+        } }
+        for x in bad { self.fault(x); }
+    }
+    /// Once all have met, who has the role for it still has as its author's all of the honest that counted for them and that they had in time, or whose writer is in.
+    fn check_lost(&mut self, l: &[Person]) {
+        let mut bad = vec![];
+        for &p in l { for &c in &self.ever[p] {
+            let (w, now) = (&self.w, self.views[p].now());
+            let t = w.commits[c].on;
+            let r = &now.things[t];
+            if self.bad.contains(&w.commits[c].by) || now.pending.contains(&t) || now.role(t) < w.need(c) || matches!(w.commits[c].kind, Kind::Vouch(_) | Kind::Seal) { continue; }
+            // (nobody speaks for what takes the role that they would speak by)
+            if matches!(w.commits[c].kind, Kind::Lower(a, _) if now.mine.contains_key(&a)) { continue; }
+            if !r.up(Node::Own(c)) && r.asks[&c].iter().all(|&s| self.had(p, c, s)) && !w.entries(&self.views[p], t).iter().any(|e| matches!(e.fork, Fork::Roles(_) | Fork::Keys(_))) { bad.push(format!("lost: {c} counted at {p}, who had it in time, and is its author's no more")); }
+        } }
+        for x in bad { self.fault(x); }
+    }
+    /// Nor does a fork of commits stay, where somebody behind the author had the thing before the keys changed, and has the role there.
+    fn check_ended(&mut self, l: &[Person]) {
+        let mut bad = vec![];
+        for &p in l { for t in 0..self.w.mint.len() {
+            let (w, v) = (&self.w, &self.views[p]);
+            let all = w.entries(v, t);
+            if v.now().pending.contains(&t) || all.iter().any(|e| !matches!(e.fork, Fork::Commits(..))) { continue; }
+            for e in &all { let Fork::Commits(f, s) = e.fork else { continue };
+                let Some(&role) = v.now().mine.get(&f) else { continue };
+                let role = role.min(v.now().things[t].role(f));
+                // (nor where its answer, or the role it answers by, stands by a side of its own alone)
+                let (r, free) = (&v.now().things[t], v.now().free(w, v, t));
+                if r.nodes.keys().any(|&n| match n { Node::Ends(..) => true, Node::Gives(g) => matches!(w.commits[g].kind, Kind::Give(a, _) if a == f), _ => false } && r.up(n) && free.open(n)) { continue; }
+                // (an actor that may have left, as an act of its own in such a fork says, may have no role to answer by)
+                let left = |c: &Id| matches!(w.commits[*c].kind, Kind::Lower(a, _) if a == f);
+                if all.iter().flat_map(|e| e.kept.iter().chain(&e.out).chain(&e.open)).any(left) { continue; }
+                if w.goes(v, t, f).0.contains(&s) && !self.bad.contains(&w.commits[s].by) && v.since.get(&t).is_some_and(|x| *x < v.held[&s]) { for &c in e.kept.iter().chain(&e.out).chain(&e.open) { if role >= w.need(c) { bad.push(format!("ended: {c} is in a fork with {s} at {p}, who could have answered")); } } }
+            }
+        } }
+        for x in bad { self.fault(x); }
+    }
+    /// A snapshot of somebody honest carries nothing unvouched that came after the date of a succession which its writer had heard of.
+    pub fn check_folded(&mut self, p: Person) {
+        let c = self.w.commits.len() - 1;
+        let Kind::Snapshot(l) = self.w.commits[c].kind.clone() else { return };
+        let r = &self.views[p].now().things[self.w.commits[c].on];
+        let late = l.into_iter().find(|&x| r.asks[&x].iter().any(|&s| self.views[p].held[&x] > self.w.commits[s].ts && !r.said(&self.w, x, s)));
+        if let Some(x) = late { self.fault(format!("folded: {x} came late, and {c} by {p} carries it")); }
+    }
+    /// What these people write once they have met counts at each of them, where no fork is open to them.
+    pub fn check_live(&mut self, l: &[Person]) {
+        for &p in l { for t in 0..self.w.mint.len() {
+            if self.views[p].now().pending.contains(&t) || self.views[p].role(t) < Role::Write { continue; }
+            self.at += 1;
+            let Some(s) = self.signs(p, t, Role::Write, None) else { continue };
+            let c = self.draft(p, t, s, Kind::Text);
+            let c = self.push(c);
+            for &q in l { self.hear(q, &[c]); }
+            for &q in l {
+                // (a fork over who has which role, or over the author's keys)
+                let act = |c: &Id| matches!(self.w.commits[*c].kind, Kind::Give(..) | Kind::Lower(..));
+                let forked = [p, q].iter().flat_map(|&x| self.w.entries(&self.views[x], t)).any(|e| match &e.fork { Fork::Roles(_) => true, Fork::Keys(a) => *a == self.w.commits[c].author && !self.w.goes(&self.views[q], t, *a).0.is_subset(&self.w.commits[c].keys), Fork::Commits(..) => false } || e.kept.iter().chain(&e.out).chain(&e.open).any(act))
+                    || self.w.goes(&self.views[q], t, self.w.commits[c].author).0.iter().any(|&e| e != FIRST && self.bad.contains(&self.w.commits[e].by));
+                if !forked && !self.views[q].now().pending.contains(&t) && self.views[q].role(t) > Role::None && !self.counts(q, c) { self.fault(format!("live: {c}, written by {p} once all had met, does not count at {q}")); }
+            }
+        } }
     }
 
     /// What stands has a ground that does not rest on it: nothing holds itself up through what it holds up.
@@ -78,7 +194,35 @@ impl Game {
         for x in bad { self.fault(x); }
     }
 
+    /// A thing read by itself reads as all things read together, from what was found before and from nothing.
+    pub fn check_alone(&mut self) {
+        if self.w.behind.iter().flatten().count() < 2 { return; }
+        let mut bad = vec![];
+        for p in self.honest() { for t in 0..self.w.mint.len() { for kept in [true, false] {
+            let v = &self.views[p];
+            let (all, one) = (&v.now().things[t], self.w.read_alone(v, t, self.at, kept));
+            if v.held.keys().any(|&c| all.counts(c) != one.things[t].counts(c)) { bad.push(format!("alone: {t} reads otherwise by itself at {p}, from what was found before: {kept}, at {}", self.at)); }
+        } } }
+        for x in bad { self.fault(x); }
+    }
+
+    /// What settles with no side is so at every node: a side answers the forks and nothing else.
+    pub fn check_reasons(&mut self) {
+        let mut bad = vec![];
+        for p in self.honest() { for t in 0..self.w.mint.len() {
+            let (r, none) = (&self.views[p].now().things[t], self.views[p].now().free(&self.w, &self.views[p], t));
+            for &n in none.nodes.keys() { if !none.open(n) && (r.open(n) || none.up(n) != r.up(n)) { bad.push(format!("reasons: {n:?} of {t} settles with no side, and is otherwise at {p}")); } }
+        } }
+        for x in bad { self.fault(x); }
+    }
+
     // ---- Keys ----
+    /// Whether nobody of these can replace the keys of `g`, though they are due.
+    fn stuck(&self, l: &[Person], g: Actor) -> bool {
+        let Some(t) = self.w.behind[g] else { return false };
+        let can = |x: Person| { let (v, ring) = (&self.views[x], self.w.ring(x, self.views[x].held.keys().copied())); v.now().mine.get(&g).is_some_and(|&r| r >= Role::Write) && self.w.goes_by(v, t, g, true).0.iter().any(|&e| self.w.opens(&ring, g, e, Role::Write)) };
+        !l.iter().any(|&x| can(x))
+    }
     /// The actors that `q` may act by, as far as `p` can tell: where `p` does not read what is behind one, it may.
     pub fn may_be(&self, p: Person, q: Person) -> BTreeMap<Actor, Role> {
         let (w, now) = (&self.w, self.views[p].now());
@@ -97,7 +241,8 @@ impl Game {
         for q in 0..self.views.len() {
             if q == p { continue; }
             let may = self.may_be(p, q);
-            let ring = self.w.ring(q, 0..c);
+            // (by what `p` knows of: who was let in again meanwhile opens more, and is in)
+            let ring = self.w.ring(q, self.views[p].held.keys().copied().filter(|&x| x < c));
             let seals = self.w.commits[c].seals.clone();
             for s in seals { if may.get(&s.of).is_none_or(|&l| l < Role::Read) && s.ends.iter().any(|&e| self.w.opens(&ring, s.to, e, Role::Read)) { self.fault(format!("seal: {c} by {p} seals {}'s keys to {}, which {q} opens, who is out there", s.of, s.to)); } }
         }
@@ -111,12 +256,35 @@ impl Game {
             let behind: Vec<Person> = l.iter().copied().filter(|&p| self.views[p].now().mine.contains_key(&f) && !self.views[p].now().pending.contains(&b)).collect();
             let gone: Vec<Person> = (0..self.views.len()).filter(|&q| !behind.is_empty() && behind.iter().all(|&p| self.may_be(p, q).get(&f).is_none_or(|&l| l < Role::Read))).collect();
             let ends: Set = l.iter().flat_map(|&p| (0..g.w.mint.len()).flat_map(move |t| g.w.goes(&g.views[p], t, f).0)).collect();
+            // (nor one open to them through another actor whose keys nobody left can replace: issues/keys-between-nested-actors.md)
             for e in ends { for &q in &gone {
+                if behind.iter().any(|&p| self.views[p].now().things[b].held_by().any(|g| g != f && self.stuck(l, g))) { continue; }
                 // (as far as these know: who was let in by one since gone is none that they put out)
                 let has = |x: Person, p: Person, l: Role| self.w.opens(&self.w.ring(x, self.views[p].held.keys().copied()), f, e, l);
-                if behind.iter().any(|&p| self.views[p].now().mine[&f] >= Role::Write && has(p, p, Role::Write) && has(q, p, Role::Read)) { bad.push(format!("end: {e} of {f} stays open to {q}")); }
+                // (where one in holds a key of the level that this one has: a key for write replaces none for admin)
+                let top = |p: Person| LEVELS.into_iter().find(|&l| has(q, p, l));
+                if behind.iter().any(|&p| top(p).is_some_and(|l| { let l = l.max(Role::Write); self.views[p].now().mine[&f] >= l && has(p, p, l) })) { bad.push(format!("end: {e} of {f} stays open to {q}")); }
             } }
         }
+        for x in bad { self.fault(x); }
+    }
+
+    /// Whoever has a role behind an actor holds a key of that level, of an end that they go by.
+    pub fn check_keys(&mut self, l: &[Person]) {
+        let mut bad = vec![];
+        for &p in l { let (w, v, now) = (&self.w, &self.views[p], self.views[p].now()); for (&f, &role) in &now.mine {
+            let Some(t) = w.behind[f].filter(|t| !now.pending.contains(t)) else { continue };
+            let ring = w.ring(p, v.held.keys().copied());
+            // (one who lies and is in may keep new keys to themselves until they are put out)
+            let ends = w.goes(v, t, f).0;
+            let lies = |g: Actor| w.behind[g].is_some_and(|t| w.goes(v, t, g).0.iter().any(|&e| w.line([e]).iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by))));
+            if now.mine.keys().any(|&g| lies(g)) { continue; }
+            // (nor is there a way where whoever held the keys is gone for good, of this actor or of one that leads to it: README.md, Faults found)
+            let lacks = |x: Person, g: Actor, role: Role| { let ring = w.ring(x, self.views[x].held.keys().copied()); w.behind[g].is_some_and(|t| !w.goes(v, t, g).0.iter().any(|&e| w.opens(&ring, g, e, role))) };
+            let stuck = |g: Actor, role: Role| lacks(p, g, role) && l.iter().all(|&x| lacks(x, g, role) || self.views[x].now().mine.get(&g).is_none_or(|&r| r < role.max(Role::Write)));
+            if now.mine.iter().any(|(&g, &role)| stuck(g, role) || self.stuck(l, g)) { continue; }
+            if !ends.iter().any(|&e| LEVELS.iter().filter(|&&l| l <= role).all(|&l| w.opens(&ring, f, e, l))) { bad.push(format!("keys: {p} has {role:?} behind {f}, and holds no key of it for that")); }
+        } }
         for x in bad { self.fault(x); }
     }
 
@@ -124,10 +292,11 @@ impl Game {
     /// These people tell each other all they hold until nobody has more to say.
     pub fn rest(&mut self, l: &[Person]) {
         for n in 0.. {
-            if n == 8 { self.fault("rest: never".into()); return; }
-            let all: Vec<Id> = l.iter().flat_map(|&p| self.views[p].held.keys().copied()).collect::<Set>().into_iter().collect();
+            if n == 6 { self.fault("rest: never".into()); return; }
             let mut moved = false;
             for &p in l {
+                // (after a complete pass: what the one before wrote is there)
+                let all: Vec<Id> = l.iter().flat_map(|&p| self.views[p].held.keys().copied()).collect::<Set>().into_iter().collect();
                 if all.iter().any(|c| !self.views[p].held.contains_key(c)) { self.hear(p, &all); moved = true; }
                 moved |= self.says(p);
             }
@@ -135,7 +304,15 @@ impl Game {
             if !moved { break; }
         }
         self.check_ends(l);
+        self.check_keys(l);
+        self.check_lost(l);
+        self.check_ended(l);
         self.check_kept(l);
+    }
+    /// (Asked as the vision has it, whatever rules are left out.)
+    fn had(&self, p: Person, c: Id, x: Id) -> bool {
+        let (v, now) = (&self.views[p], self.views[p].now());
+        v.held[&c] < v.held[&x] && v.held[&c] <= self.w.commits[x].ts || self.w.is_in(c, &now.things, &now.sides, &now.mine) == Some(true)
     }
     /// What somebody still in had in time of the honest counts, at all who have no fork to show for it.
     pub fn check_kept(&mut self, l: &[Person]) {
@@ -145,7 +322,7 @@ impl Game {
             let t = com.on;
             if w.is_next(c) || self.bad.contains(&com.by) || !matches!(com.kind, Kind::Text | Kind::Lower(..)) { continue; }
             let r = &now.things[t];
-            if now.pending.contains(&t) || now.role(t) < w.need(c) || !r.asks.get(&c).is_some_and(|l| !l.is_empty() && l.iter().all(|&s| self.may_say(p, c, s))) || !r.counts(c) { continue; }
+            if now.pending.contains(&t) || now.role(t) < w.need(c) || !r.asks.get(&c).is_some_and(|l| !l.is_empty() && l.iter().all(|&s| self.had(p, c, s))) || !r.counts(c) { continue; }
             for &q in l { if !self.views[q].now().pending.contains(&t) && !self.counts(q, c) && w.entries(&self.views[q], t).is_empty() { bad.push(format!("kept: {c}, had in time by {p}, does not count at {q}")); } }
         } }
         for x in bad { self.fault(x); }

@@ -22,6 +22,8 @@ pub enum Rule {
     Level,
     /// 2: what was had before a succession is kept, what comes after it is left out.
     Side,
+    /// 2: its sides are asked last, for what no reason settles.
+    Last,
     /// 2: a fork of commits by replaced keys is shown.
     Shown,
     /// 2: a snapshot takes in nothing unvouched that came after the date of a succession.
@@ -58,11 +60,20 @@ pub enum Rule {
     Replace,
     /// Keys: a node that holds the thing behind an actor pending replaces none of its keys.
     Pending,
+    /// Keys: a seed is sealed to no key that is due itself.
+    Sound,
     /// Keys: a seed is sealed to nobody whose own keys lead back to what it replaces.
     LeadsBack,
+    /// A thing read by itself is read with all that is behind the actors on it, and on these things, and so on.
+    Deep,
     /// Writers: signed with a key of each end held.
     Each,
 }
+
+pub const RULES: [Rule; 27] = {
+    use Rule::*;
+    [Line, Before, Level, Side, Last, Shown, Guard, Over, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Chain, Newcomer, Aside, Lasts, Replace, Pending, Sound, LeadsBack, Deep, Each]
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -184,6 +195,9 @@ impl World {
             _ => false,
         }
     }
+
+    /// Whether one of these sets has the same key of this level as one of those.
+    pub fn share(&self, a: &Set, b: &Set, level: Role) -> bool { a.iter().any(|&x| b.iter().any(|&y| self.key_of(x, level) == self.key_of(y, level))) }
 
     // ---- Names ----
     /// Whether `w` names `c`, by itself or by an earlier answer of its author's that it names.

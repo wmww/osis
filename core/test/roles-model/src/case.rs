@@ -37,6 +37,11 @@ pub struct Case {
     /// ground of their own.
     pub lists: BTreeSet<usize>,
     pub words: BTreeSet<usize>,
+    /// A node's sides are asked last, for what no reason settles: so which forks there are is a function of the acts alone
+    /// (issues/design-pass.md; actor-model). Else trust comes before what no side can hold, as spec/validity.md §1.5 has it.
+    pub sides_last: bool,
+    /// What a node has left out: it falls where no reason settles it, whatever else is still open below it.
+    pub outs: BTreeSet<usize>,
 }
 
 /// What is worked out by reasons alone: what surely stands, and what may.
@@ -168,6 +173,16 @@ impl Case {
         loop {
             let Known { low, high } = self.known(&fixed, &mut reads);
             let open: Vec<bool> = (0..n).map(|i| high[i] && !low[i]).collect();
+            if self.sides_last {
+                // what no side can hold falls, whatever it waits on: its own strike takes its ground, or it falls read as standing and read as fallen
+                let acts = (0..n).filter(|&r| open[r] && self.strikes[r] && self.needs[r].iter().flatten().any(|w| w.by.is_some()));
+                let fall: Vec<usize> = acts.filter(|&r| !self.stands(&|x| low[x] || x == r, &fixed)[r] || self.falls_either_way(r, &fixed, &mut reads)).collect();
+                if !fall.is_empty() {
+                    fall.iter().for_each(|&r| fixed[r] = Some(false));
+                    void.extend(fall);
+                    continue;
+                }
+            }
             let loops = self.loops(&low, &high, &open);
             let mut moved = false;
             for l in &loops {
@@ -180,6 +195,10 @@ impl Case {
                 }
                 // taken by its own strike alone
                 let mut taken: Vec<usize> = strikes.iter().copied().filter(|&r| !self.stands(&|x| low[x] || x == r, &fixed)[r]).collect();
+                let none = |reads: &mut u64| strikes.iter().copied().filter(|&r| self.falls_either_way(r, &fixed, reads)).collect::<Vec<usize>>();
+                if taken.is_empty() && self.sides_last {
+                    taken = none(&mut reads);
+                }
                 let of: Vec<usize> = strikes.iter().copied().filter(|&r| trusted(r)).collect();
                 let mut stand = if !taken.is_empty() || of.is_empty() {
                     vec![]
@@ -188,8 +207,8 @@ impl Case {
                 } else {
                     self.defends(&of, &low, &grounds(&low), &fixed)
                 };
-                if taken.is_empty() && stand.is_empty() {
-                    taken = strikes.iter().copied().filter(|&r| self.falls_either_way(r, &fixed, &mut reads)).collect();
+                if taken.is_empty() && stand.is_empty() && !self.sides_last {
+                    taken = none(&mut reads);
                 }
                 if taken.is_empty() && stand.is_empty() {
                     stand = strikes.iter().copied().filter(|&r| picks(r)).collect();
@@ -207,6 +226,12 @@ impl Case {
                     moved = true;
                 }
                 void.extend(taken);
+            }
+            if !moved {
+                for &x in self.outs.iter().filter(|&&x| open[x]) {
+                    fixed[x] = Some(false);
+                    moved = true;
+                }
             }
             if !moved {
                 return Settled { stands: low, open, loops, void, decided, reads };
