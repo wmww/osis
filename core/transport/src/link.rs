@@ -8,7 +8,7 @@ use crate::{Address, Connection, Error, Listener, Peer, PublicKey, Rank, RecvStr
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 /// Largest piece the reader pump hands over. A session reads its stream only when its consumer
@@ -128,12 +128,30 @@ impl Cut {
     }
 }
 
-/// Counts a connection's live sessions; decrements on drop.
-struct Live(Arc<AtomicUsize>);
+/// One of a connection's live sessions, counted until it drops.
+struct Live(watch::Sender<usize>);
+
+impl Live {
+    fn new(count: &watch::Sender<usize>) -> Live {
+        count.send_modify(|n| *n += 1);
+        Live(count.clone())
+    }
+}
 
 impl Drop for Live {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.0.send_modify(|n| *n -= 1);
+    }
+}
+
+/// Resolves once `live` has stood at none for `idle`.
+async fn unused(live: &watch::Sender<usize>, idle: Duration) {
+    let mut live = live.subscribe();
+    loop {
+        let _ = live.wait_for(|n| *n == 0).await;
+        if timeout(idle, live.changed()).await.is_err() {
+            return;
+        }
     }
 }
 
@@ -231,19 +249,16 @@ pub async fn serve<L: Listener>(mut l: L, idle: Duration, wait: Duration, out: m
 /// Hands each stream accepted connection `c`'s dialer opens to `out` as a session, as `serve`
 /// does for a listener's (a connection discovery hands up, `Found::Conn`).
 pub async fn serve_conn<C: Connection>(c: C, idle: Duration, wait: Duration, out: mpsc::Sender<Link>) {
-    let live = Arc::new(AtomicUsize::new(0));
+    let live = watch::Sender::new(0);
     loop {
-        match timeout(idle, c.accept_stream()).await {
-            Ok(Ok((send, recv))) => {
-                live.fetch_add(1, Ordering::AcqRel);
-                let link = session(&c, send, recv, None, Some(Live(live.clone())), wait);
-                if out.send(link).await.is_err() {
-                    break;
-                }
-            }
-            Ok(Err(_)) => break,
-            Err(_) if live.load(Ordering::Acquire) == 0 => break,
-            Err(_) => {}
+        let stream = tokio::select! {
+            s = c.accept_stream() => s,
+            () = unused(&live, idle) => break,
+        };
+        let Ok((send, recv)) = stream else { break };
+        let link = session(&c, send, recv, None, Some(Live::new(&live)), wait);
+        if out.send(link).await.is_err() {
+            break;
         }
     }
     c.close();
@@ -343,15 +358,68 @@ mod tests {
     // peer that takes none ends, its queue and its connection with it, dialed or served
     #[tokio::test]
     async fn a_dropped_link_to_a_deaf_peer_ends() {
-        let (wait, c, live) = (Duration::from_millis(20), Deaf::default(), Arc::new(AtomicUsize::new(1)));
-        let l = session(&c, DeafHalf, DeafHalf, Some(c.clone()), Some(Live(live.clone())), wait);
+        let (wait, c, live) = (Duration::from_millis(20), Deaf::default(), watch::Sender::new(0));
+        let l = session(&c, DeafHalf, DeafHalf, Some(c.clone()), Some(Live::new(&live)), wait);
         assert!(l.tx.send(vec![0; 3 * WRITE_CHUNK], usize::MAX));
         // the first piece is being written
         tokio::time::sleep(wait).await;
         drop(l);
         timeout(W, c.0.notified()).await.expect("the connection closes");
-        tokio::task::yield_now().await;
-        assert_eq!(live.load(Ordering::Acquire), 0, "its session over");
+        timeout(W, unused(&live, Duration::ZERO)).await.expect("its session over");
+    }
+
+    /// A connection whose dialer opens one session, which ends as `over` says, and keeps it open.
+    #[derive(Clone)]
+    struct OneSession(Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>, Arc<tokio::sync::Notify>);
+
+    struct Ends(Option<tokio::sync::oneshot::Receiver<()>>);
+
+    impl SendStream for Ends {
+        async fn write_all(&mut self, _: &[u8]) -> Result<(), Error> {
+            Ok(())
+        }
+        async fn finish(&mut self) -> Result<(), Error> {
+            let _ = self.0.take().unwrap().await;
+            Ok(())
+        }
+    }
+
+    impl Connection for OneSession {
+        type Send = Ends;
+        type Recv = DeafHalf;
+        fn peer_key(&self) -> PublicKey {
+            [0; 32]
+        }
+        async fn open_stream(&self) -> Result<(Ends, DeafHalf), Error> {
+            Err(Error::Closed)
+        }
+        async fn accept_stream(&self) -> Result<(Ends, DeafHalf), Error> {
+            let over = self.0.lock().unwrap().take();
+            match over {
+                Some(over) => Ok((Ends(Some(over)), DeafHalf)),
+                None => std::future::pending().await,
+            }
+        }
+        fn close(&self) {
+            self.1.notify_one();
+        }
+    }
+
+    // spec/sync-transport.md §5; notes/networking.md, Implementation (Closing): the serving side leaves its dialer the whole idle
+    // time after a session's end to read its last bytes, whenever in it the session ended
+    #[tokio::test]
+    async fn a_served_connection_stays_its_idle_time_after_a_session() {
+        let idle = Duration::from_millis(300);
+        let (end, over) = tokio::sync::oneshot::channel();
+        let c = OneSession(Arc::new(std::sync::Mutex::new(Some(over))), Arc::default());
+        let (out, mut sessions) = mpsc::channel(1);
+        tokio::spawn(serve_conn(c.clone(), idle, W, out));
+        drop(sessions.recv().await.unwrap());
+        tokio::time::sleep(idle * 2 / 3).await;
+        let ended = std::time::Instant::now();
+        end.send(()).unwrap();
+        timeout(W, c.1.notified()).await.expect("closed");
+        assert!(ended.elapsed() >= idle, "closed {:?} after the session", ended.elapsed());
     }
 
     // Driver policy: bytes the transport has not taken count against the cap; one run fits an empty queue
