@@ -373,6 +373,12 @@ impl Node {
         &self.read
     }
 
+    /// Tests only: what each module that keeps state per connection holds, as text.
+    #[doc(hidden)]
+    pub fn kept(&self) -> [(&'static str, String); 3] {
+        [("driver", format!("{:?}", self.driver)), ("opens", format!("{:?}", self.opens)), ("streams", format!("{:?}", self.streams))]
+    }
+
     /// Tests only: connection `c`'s session.
     #[doc(hidden)]
     pub fn session(&self, c: ConnId) -> Option<&Session> {

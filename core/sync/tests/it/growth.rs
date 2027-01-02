@@ -11,7 +11,7 @@ use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -1194,4 +1194,69 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
             assert_eq!(records(&mut w, i), things(&w, ks), "node {i}");
         }
     }
+}
+
+/// Each node of `shared` closed and opened.
+fn reopen(w: &mut World) {
+    for i in 0..3 {
+        w.power_off(i);
+        w.power_on(i);
+        w.run();
+    }
+}
+
+/// Each connection of `shared` ended and made again.
+fn reconnect(w: &mut World) {
+    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        w.cut(a, b);
+        w.advance(1_000);
+        w.run();
+    }
+    // as each node's owner takes them
+    (0..3).for_each(|i| drop(w.node_mut(i).node.port()));
+}
+
+// notes/growth.md, Tess's session rule: a node opened and closed, or a connection made and ended, with nothing written leaves
+// nothing in the store or in memory: the same after 8 opens and 2 connections of each and after
+// 24 and 12.
+#[test]
+fn sessions_that_write_nothing_leave_nothing() {
+    // a record keeps how its last 8 incarnations ended
+    const KEPT: usize = 8;
+    let mut w = history::shared(1);
+    let mut sides = None;
+    let mut after = |opens, connections| {
+        (0..opens).for_each(|_| reopen(&mut w));
+        // last, as what a node keeps of them in memory goes when it closes
+        (0..connections).for_each(|_| reconnect(&mut w));
+        // a node keeps more of a connection it dialed, and who did is drawn
+        let dialed = |w: &World| w.links_up().iter().map(|(i, c, j, _)| (*i, *j, c.accepted())).collect::<BTreeSet<_>>();
+        let first = sides.get_or_insert_with(|| dialed(&w)).clone();
+        while dialed(&w) != first {
+            reconnect(&mut w);
+        }
+        (0..3).map(|i| {
+            let node = &mut w.node_mut(i).node;
+            let engine: BTreeMap<_, _> = node.engine().standing().unwrap().into_iter().map(|(k, of)| (k, of.len())).collect();
+            // how many values, whatever their digits
+            let sync = node.kept().map(|(k, text)| (k, text.matches(',').count()));
+            (engine, sync, node.read().reads_held(), held(&mut w, i))
+        }).collect::<Vec<_>>()
+    };
+    let (few, many) = (after(KEPT, 2), after(2 * KEPT, 10));
+    for (i, (a, b)) in few.iter().zip(&many).enumerate() {
+        assert_eq!(a, b, "node {i}: the engine's values by kind, sync's by module, the reads followed, the rows and blobs");
+    }
+}
+
+/// By hand, for what that test cannot count: `MEM_N` sessions of each kind, the world left live at exit for `tools/memprof`
+/// (`memory::memory_per_commit_probe`). What grows is the crypto ledger's and the harness's `Net`.
+#[test]
+#[ignore = "by hand: tools/memprof probe"]
+fn memory_per_session_probe() {
+    let n: usize = std::env::var("MEM_N").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    let mut w = history::shared(1);
+    (0..n).for_each(|_| reopen(&mut w));
+    (0..n).for_each(|_| reconnect(&mut w));
+    std::mem::forget(w);
 }

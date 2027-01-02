@@ -412,8 +412,14 @@ impl StampKey {
 /// `read`. Clones of a container share them (a persistent container's clone is the same
 /// container at an earlier point: a mark, a view). Dropped with the container's last clone,
 /// after which nothing that read it holds.
-#[derive(Debug)]
 pub struct Stamps(Arc<Mutex<Table>>, Arc<Owners>);
+
+/// Its container shows what it holds: no stamp, one of a key removed among them, is a value.
+impl std::fmt::Debug for Stamps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stamps")
+    }
+}
 
 /// The clones of one container's stamps (`Stamps`), counted by the `Arc`.
 #[derive(Debug, Default)]
