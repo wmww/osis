@@ -131,15 +131,10 @@ pub(super) fn attach(f: &mut Fragment, set: &PageSet, p: Option<SeqPlace>) {
 }
 
 /// Attaches the stored placement of `set` where `m` missed it, and loads the rows of it that `m` names. `false`: every record
-/// is needed instead (none is stored, a row is damaged, or the sequence went on without the one attached).
+/// is needed instead (none is stored, or a row is damaged).
 pub(super) fn placed(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, f: &mut Fragment, m: &Missed) -> Result<bool> {
     if !m.place && m.blocks.is_empty() && m.chunks.is_empty() {
         return Ok(true);
-    }
-    if m.place && f.at_steps(&set.path).is_some_and(|s| s.seq_place_cached().is_some()) {
-        // counted: how often an operation on the pages loaded gives up and loads whole
-        drop(osis_base::costs::span("paged op whole: whole pass"));
-        return Ok(false);
     }
     let Some(mut p) = held(txn, tid, ak, set)? else { return Ok(false) };
     let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? else { return Ok(false) };
@@ -202,7 +197,7 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
 /// Lays out the placement of the paged sequence `set` (`c`, loaded whole) anew; the sequence
 /// keeps it cached, so the session's joins follow it.
 pub(super) fn write_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, c: &Fragment, shred: Shred) -> Result<()> {
-    if !set.whole {
+    if !set.loaded.whole() {
         return Err(Error::Corrupt("state sequence not loaded"));
     }
     let p = c.seq_place().ok_or(Error::Corrupt("state sequence"))?;
@@ -261,6 +256,19 @@ pub(super) fn place_whole(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
     }
     hold(f, set, p);
     Ok(())
+}
+
+/// Debug: how many rows the placement of `set` has stored, and how many it names (none: none is stored).
+#[cfg(debug_assertions)]
+pub(super) fn rows_kept(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &PageSet) -> Result<(usize, usize)> {
+    let (Some(top), Some(t)) = (set.stored().map(SeqPlace::top), txn.table(tid, ak, PLACE_TABLE)?) else { return Ok((0, 0)) };
+    let mut n = 0;
+    scan_table(txn, t, &set.prefix(), Some(&set.end()), |_, _| {
+        n += 1;
+        Ok(())
+    })?;
+    // the top, the chunk list and the first chunk; then the others, the stretches and the blocks
+    Ok((n, 3 + top.chunks.len() + set.stretches.len() + top.blocks.len()))
 }
 
 /// The work bound of paged runs (notes/engine-paged.md): their work, the latest's apart. Runs

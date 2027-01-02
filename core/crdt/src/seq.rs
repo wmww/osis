@@ -204,13 +204,13 @@ impl Seq {
         if let Some(l) = self.lin.get() {
             return l.clone();
         }
-        // over records held in part a whole pass is wrong: a miss of the placement, unless what
+        // over records held in part a whole pass is wrong, and never kept: a miss of the placement, unless what
         // else was missed may let the next run follow instead
         if let Some(p) = &self.part {
             p.of.miss(|m| m.place |= !m.any());
         }
         let l = Arc::new(Lin::build(&self.elems, self.text));
-        if self.elems.len() >= LIN_MIN {
+        if self.part.is_none() && self.elems.len() >= LIN_MIN {
             let _ = self.lin.set(l.clone());
         }
         l
@@ -226,9 +226,13 @@ impl Seq {
             let _ = self.lin.set(l);
         }
     }
-    /// Held in part from now on as the state's collection `id`, none of it loaded; or (`None`) whole.
-    pub(crate) fn set_part(&mut self, id: Option<u32>) {
-        self.part = id.map(|id| Box::new(Part::new(id)));
+    /// Held in part from now on as the state's collection `id`, none of it loaded.
+    pub(crate) fn set_part(&mut self, id: u32) {
+        self.part = Some(Box::new(Part::new(id)));
+    }
+    /// Held whole from now on, if every record was loaded: whether it is.
+    pub(crate) fn hold_whole(&mut self) -> bool {
+        crate::recs::hold_whole(&mut self.part)
     }
     /// Whose misses are noted of it, if it is held in part, and what is loaded.
     pub(crate) fn part_mut(&mut self) -> Option<&mut Part> {

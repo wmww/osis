@@ -417,3 +417,34 @@ fn an_account_of_many_things() {
         out
     });
 }
+
+// notes/engine-paged.md, Paged sequences: an edit of a text, made here or by another, costs the pages and placement rows it
+// touches, none of the text loaded before.
+#[test]
+fn edits_in_a_long_text() {
+    compare("a long text", 6_000, |n| {
+        let (mut nodes, t) = sharing(1, false, false);
+        let write = |p: &mut Peer, op| {
+            p.clock.advance(1_000);
+            let mut m = Mutation::new();
+            m.op(t, &TEXT, PathOp { path: vec![], op }).unwrap();
+            p.engine.commit(m).unwrap().unwrap()
+        };
+        write(&mut nodes[0], Op::Insert { at: 0, items: vec![s(&"lorem ipsum ".repeat(n / 12))] });
+        tell(&mut nodes);
+        let mut out = Vec::new();
+        let at = n / 2;
+        for (here, there, op) in [
+            ("an insert", "one received", Op::Insert { at, items: vec![s("new")] }),
+            ("a delete", "a delete received", Op::Delete { at, len: 9 }),
+            ("a move", "a move received", Op::Move { at, len: 9, to: at + 40 }),
+        ] {
+            nodes[..2].iter_mut().for_each(|p| p.engine.forget_cached(&t, &TEXT.name()));
+            let (c, made) = measured(&mut nodes[0], |p| write(p, op));
+            let pack = nodes[0].engine.package(&c).unwrap().unwrap();
+            let ((), took) = measured(&mut nodes[1], |p| _ = p.receive(&pack).unwrap());
+            out.extend([(here, Flat, made), (there, Flat, took)]);
+        }
+        out
+    });
+}

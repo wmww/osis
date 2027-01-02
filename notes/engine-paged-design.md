@@ -19,6 +19,8 @@ The two failed reads are the first kind one layer down (issues/core-structure.md
 - **What missed something is void.** The engine loads what was missed and runs the operation again (`pages::ask`), until nothing is. Nothing says beforehand what an operation will read.
 - **A miss nobody asked for is an error**: a look at a state held in part outside `asking` stops a debug build, and fails the transaction or read it happened in (`run::sound`), as a failed read of the store does. So a caller that forgets to ask gets no answer, never a wrong one.
 - **Loaded is said once it is**: a page as it is joined, a collection whole after its last page. A read of the store that fails midway leaves a state that is held in part and says so.
+- **That all of it is loaded is found, never said**: a page holds the range of its elements, so the pages are the whole where those reach from start to end (`pages::loaded`; `Part::reaches` in osis-crdt). A read that failed midway, and whoever forgets a page, leave it held in part. While it was a mark beside the pages, it was once set before they were read.
+- **Nothing made of a part is kept as of the whole**: a placement laid out over the records loaded is for the run that is void.
 - **What is loaded belongs to the copy that holds it**, and what was missed to the run under way. Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again.
 
 **Where it does not reach**, as the pages and not the operation are the subject:

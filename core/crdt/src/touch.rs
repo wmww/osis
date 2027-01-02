@@ -77,6 +77,18 @@ pub fn shapes(f: &Fragment) -> Vec<(Vec<Place>, crate::Encoding)> {
     out
 }
 
+/// Whether `f` moves a sequence element. Where one stood before is told by the whole sequence, not by the writes on it: other
+/// elements' moves decide whether its latest counted (spec/crdt.md §6.2).
+pub fn moves(f: &Fragment) -> bool {
+    struct Moves;
+    impl Sink for Moves {
+        fn put(&mut self, _: &[Place], kind: Kind, _: &Stamp) -> bool {
+            kind == Kind::Pos
+        }
+    }
+    walk(f, &mut Moves)
+}
+
 impl Fragment {
     /// The positions this fragment writes at, a keyed map record's by its key alone.
     pub fn places(&self) -> BTreeSet<Vec<Place>> {

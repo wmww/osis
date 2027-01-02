@@ -102,9 +102,9 @@ impl Fragment {
             crate::page_view::graft(self, path, Fragment::empty(enc).unwrap_or_default());
         }
         match self.at_steps_mut(path) {
-            Some(Fragment::Map(m)) => m.entries.set_part(Some(id)),
-            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.set_part(Some(id)),
-            Some(Fragment::Seq(s)) => s.set_part(Some(id)),
+            Some(Fragment::Map(m)) => m.entries.set_part(id),
+            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.set_part(id),
+            Some(Fragment::Seq(s)) => s.set_part(id),
             _ => {}
         }
     }
@@ -119,20 +119,23 @@ impl Fragment {
         }
     }
 
-    /// The collection at `path` is held whole now: where it holds nothing it goes, with what led to it alone.
-    pub fn hold_whole(&mut self, path: &[Step]) {
+    /// The collection at `path` is held whole from now on, where every record of it was loaded (`cover`), else nothing changes:
+    /// whether it is. Where it holds nothing it goes, with what led to it alone.
+    pub fn hold_whole(&mut self, path: &[Step]) -> bool {
         let Some((s, rest)) = path.split_first() else {
             return match self {
-                Fragment::Map(m) => m.entries.set_part(None),
-                Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.set_part(None),
-                Fragment::Seq(s) => s.set_part(None),
-                _ => {}
+                Fragment::Map(m) => m.entries.hold_whole(),
+                Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.hold_whole(),
+                Fragment::Seq(s) => s.hold_whole(),
+                _ => true,
             };
         };
-        let Some(f) = self.step_mut(s) else { return };
-        f.hold_whole(rest);
+        let Some(f) = self.step_mut(s) else { return true };
+        if !f.hold_whole(rest) {
+            return false;
+        }
         if !f.is_empty() {
-            return;
+            return true;
         }
         match (s, self) {
             (Step::Field(id), Fragment::Struct(x)) => _ = x.fields.remove(id),
@@ -147,6 +150,7 @@ impl Fragment {
             }
             _ => {}
         }
+        true
     }
 
     /// Whether nothing of it that is loaded holds a write.

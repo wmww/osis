@@ -16,7 +16,7 @@
 ## Paged sequences
 - A paged text or list keeps its placement in a table. It is exact when present. A write it cannot follow removes it, and it is laid out again at the transaction's end.
 - The stored table serves the first edit of a text not loaded: without it that one lays the text out whole.
-- **The work bound**: once the runs before the latest together looked at as many pages as the state has, or at as many rows of placements as about one whole pass does, the state is loaded whole. Work is counted, not runs, as edits far apart take many cheap ones.
+- **The work bound**: once the runs before the latest together looked at as many pages as the state has, or at as many rows of placements as about one whole pass does, the state is loaded whole. Work is counted, not runs, as edits far apart take many cheap ones. `counts::edits_in_a_long_text` holds an edit of a text, and one received, to what it touches.
 
 ## Streamed apply
 Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role parts are.

@@ -90,7 +90,7 @@ pub use codec::{LinkTree, PageAt, TreePlace, decode_delta, decode_snapshot, enco
 pub use error::Error;
 pub use fragment::{BagKind, Bag, CaseWrite, Eid, Elem, Encoding, Entry, Key, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
 pub use delta::{DeltaBuilder, out_of_profile};
-pub use touch::{present_at, shapes, touches};
+pub use touch::{moves, present_at, shapes, touches};
 pub use access::value_at;
 pub use ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values, remove, replace, reset_entries};
 pub use undo::{Undone, restores, tells_before, undo};
@@ -105,7 +105,7 @@ pub use recs::{DotRange, Missed, asking, of_loaded, unasked};
 pub use state::SlotRef;
 pub use seq::{Anchor, Seq, SeqContent, SeqElem};
 pub use seq_diff::changes;
-pub use seq_place::{PlaceBlock, PlaceDiff, PlaceRow, PlaceTop, SeqPlace};
+pub use seq_place::{PlaceBlock, PlaceDiff, PlaceRow, PlaceTop, PlacedElem, SeqPlace};
 pub use stamp::{CounterRange, Dot, Interner, SESSION_LEN, SESSION_NONCE_LEN, Session, Source, SourceKind, Stamp};
 pub use view::{AnyView, View};
 pub use wire::{Dec, Delta, DeltaCtx, DeltaKind, Enc, Fact, Facts, Frontiers, fact_source, MAX_RUN, NONCE_LEN, Snapshot};

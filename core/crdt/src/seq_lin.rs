@@ -274,7 +274,7 @@ impl Placement {
     }
 
     /// Every node in order with its depth.
-    fn iter_depth(&self) -> impl Iterator<Item = (&Row, i64)> + '_ {
+    pub(crate) fn iter_depth(&self) -> impl Iterator<Item = (&Row, i64)> + '_ {
         self.order.iter().flat_map(|b| self.block(*b).iter().map(|r| (r, r.depth + self.shift_of(*b))))
     }
 
@@ -997,6 +997,11 @@ impl Lin {
         self.p.part = None;
         self.at.part = None;
         true
+    }
+
+    /// Whether the node starting at `d` is on a cycle a demotion broke.
+    pub(crate) fn looped(&self, d: &Dot) -> bool {
+        self.cyc.contains(d)
     }
 
     /// The handle a partial placement notes its misses in.

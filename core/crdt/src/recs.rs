@@ -140,6 +140,12 @@ impl Part {
     }
     /// A miss of every record unless those in `[lo, hi)` (unbounded where `None`) are loaded.
     pub(crate) fn within(&self, lo: Option<&Dot>, hi: Option<&Dot>) {
+        if !self.reaches(lo, hi) {
+            self.of.miss(|m| m.all = true);
+        }
+    }
+    /// Whether the records in `[lo, hi)` are loaded.
+    pub(crate) fn reaches(&self, lo: Option<&Dot>, hi: Option<&Dot>) -> bool {
         let i = self.ranges.partition_point(|r| r.0.as_ref() <= lo).saturating_sub(1);
         let mut at = lo;
         for (a, b) in self.ranges.iter().skip(i) {
@@ -148,10 +154,10 @@ impl Part {
             }
             at = b.as_ref();
             if at.is_none() || hi.is_some() && at >= hi {
-                return;
+                return true;
             }
         }
-        self.of.miss(|m| m.all = true);
+        false
     }
     fn dot(&self, d: &Dot) {
         if !self.covers(d, d) {
@@ -174,6 +180,12 @@ impl Part {
             self.ranges.insert(i, r);
         }
     }
+}
+
+/// What is held in `part` is held whole from now on, if every record of it is loaded: whether it is.
+pub(crate) fn hold_whole(part: &mut Option<Box<Part>>) -> bool {
+    part.take_if(|p| p.reaches(None, None));
+    part.is_none()
 }
 
 /// What a record is found by: its dot, in a map with its key.
@@ -359,9 +371,13 @@ impl<K: Rec, V> Recs<K, V> {
     pub(crate) fn loaded(&self) -> &BTreeMap<K, V> {
         &self.held
     }
-    /// Held in part from now on as the state's collection `id`, none of it loaded; or (`None`) whole.
-    pub(crate) fn set_part(&mut self, id: Option<u32>) {
-        self.part = id.map(|id| Box::new(Part::new(id)));
+    /// Held in part from now on as the state's collection `id`, none of it loaded.
+    pub(crate) fn set_part(&mut self, id: u32) {
+        self.part = Some(Box::new(Part::new(id)));
+    }
+    /// Held whole from now on, if every record was loaded: whether it is.
+    pub(crate) fn hold_whole(&mut self) -> bool {
+        hold_whole(&mut self.part)
     }
     /// The records of `range`, and every record of `keys`, are loaded now.
     pub(crate) fn cover(&mut self, range: Option<DotRange>, keys: BTreeSet<Value>) {

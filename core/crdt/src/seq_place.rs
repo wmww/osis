@@ -30,6 +30,16 @@ pub struct PlaceRow {
     pub depth: i64,
 }
 
+/// An element as placed (`SeqPlace::order`): what its chosen edge names, and whether it is on a cycle that was broken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedElem {
+    pub dot: Dot,
+    pub shown: bool,
+    pub parent: Option<Dot>,
+    pub head: bool,
+    pub looped: bool,
+}
+
 /// A block of the stored form: arena id, rows, visible rows, least row depth (unshifted) and
 /// depth shift.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,9 +145,33 @@ impl SeqPlace {
     pub(crate) fn same(&self, o: &SeqPlace) -> bool {
         self.0.same(&o.0)
     }
-    /// Every element in order, deleted and content-less ones included, with its visibility (tests, checks).
-    pub fn order(&self) -> Vec<(Dot, bool)> {
-        self.0.p.iter().flat_map(|r| (0..r.span).map(move |i| (crate::seq_span::nth(&r.dot, i), r.shown))).collect()
+    /// Every element in order, deleted and content-less ones included, whatever rows hold them (tests, checks).
+    pub fn order(&self) -> Vec<PlacedElem> {
+        let rows = self.0.p.iter().flat_map(|r| {
+            let looped = self.0.looped(&r.dot);
+            (0..r.span).map(move |i| {
+                let dot = crate::seq_span::nth(&r.dot, i);
+                // a row's elements are a chain of creations, or stand side by side
+                match i.checked_sub(1).filter(|_| r.created) {
+                    Some(k) => PlacedElem { dot, shown: r.shown, parent: Some(crate::seq_span::nth(&r.dot, k)), head: false, looped },
+                    None => PlacedElem { dot, shown: r.shown, parent: r.parent.clone(), head: r.head, looped },
+                }
+            })
+        });
+        rows.collect()
+    }
+    /// Whether each row lies one deeper than the row its edge names, or at the top where it names none (checks): how deep that is
+    /// turns on where rows are cut.
+    pub fn nested(&self) -> bool {
+        let mut depth = std::collections::HashMap::new();
+        self.0.p.iter_depth().all(|(r, d)| {
+            depth.insert(crate::seq_span::nth(&r.dot, r.span - 1), d);
+            r.parent.as_ref().map_or(Some(0), |p| depth.get(p).map(|d| d + 1)) == Some(d)
+        })
+    }
+    /// The anchors naming no element (checks).
+    pub fn waiting(&self) -> Vec<Dot> {
+        self.top().waiting
     }
 }
 

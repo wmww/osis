@@ -8,10 +8,12 @@
 //! memory a state is loaded lazily: the skeleton first, then the pages a read, write or join
 //! asks for (`ask`), or all of them (`load_all`) where the whole state is needed.
 
+mod loaded;
 mod place;
 mod reset;
 mod stored;
 
+use loaded::Loaded;
 use place::{Place, Runs, attach, invalidate_placement, place_whole, placed, write_place, write_placement};
 pub use place::{rebuild_placement, unplaced};
 pub use reset::Reset;
@@ -61,10 +63,8 @@ struct PageSet {
     salt: [u8; 32],
     path: Vec<Step>,
     enc: Encoding,
-    /// Pages in the in-memory state: row key -> range.
-    loaded: BTreeMap<Vec<u8>, Range>,
-    /// Every page of the set is loaded.
-    whole: bool,
+    /// Pages in the in-memory state.
+    loaded: Loaded,
     /// The collections paged directly below its elements.
     below: Vec<At>,
     /// A sequence's stored placement.
@@ -83,7 +83,7 @@ struct PageSet {
 impl PageSet {
     /// A set with no page loaded and its placement not read.
     fn new(id: u32, salt: [u8; 32], path: Vec<Step>, enc: Encoding) -> PageSet {
-        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), whole: false, below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), pending: false, relay: false }
+        PageSet { id, salt, path, enc, loaded: Loaded::default(), below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), pending: false, relay: false }
     }
     fn prefix(&self) -> Vec<u8> {
         self.id.to_be_bytes().to_vec()
@@ -102,7 +102,7 @@ impl PageSet {
     /// The loaded page holding `d`, if any.
     fn loaded_page(&self, d: &Dot) -> Option<(&Vec<u8>, &Range)> {
         let k = self.row_key(Some(d));
-        let (pk, r) = self.loaded.range(..=k.clone()).next_back()?;
+        let (pk, r) = self.loaded.at_or_below(&k)?;
         r.1.as_ref().is_none_or(|hi| d < hi).then_some((pk, r))
     }
     /// A key just past `d`'s row key: the page holding `d` is the last row below it.
@@ -142,7 +142,6 @@ impl StatePages {
     fn unload(&mut self, f: &mut Fragment) {
         for set in self.sets.values_mut() {
             set.loaded.clear();
-            set.whole = false;
         }
         for set in self.outermost() {
             f.hold_part(&set.path, set.enc, set.id);
@@ -166,7 +165,7 @@ impl StatePages {
     }
     /// Whether every page is loaded.
     pub fn whole(&self) -> bool {
-        self.sets.values().all(|s| s.whole)
+        self.sets.values().all(|s| s.loaded.whole())
     }
 }
 
@@ -380,7 +379,7 @@ fn set_rows(txn: &mut Transaction<'_>, t: Table, set: &PageSet) -> Result<Vec<Ve
 
 /// Joins one page row into `f` and notes it loaded.
 fn join_row(f: &mut Fragment, set: &mut PageSet, bound: &mut Bound, key: Vec<u8>, row: &[u8]) -> Result<()> {
-    if set.loaded.contains_key(&key) {
+    if set.loaded.has(&key) {
         return Ok(());
     }
     // counted: scale tests read the number of pages loaded
@@ -390,7 +389,7 @@ fn join_row(f: &mut Fragment, set: &mut PageSet, bound: &mut Bound, key: Vec<u8>
         return Err(Error::Corrupt("state page key"));
     }
     // a page's records are the sequence's own, not a change its placement follows: detached
-    // while it joins, then attached again (any other cached placement of a sequence held in part goes)
+    // while it joins, then attached again
     let pl = f.at_steps_mut(&set.path).filter(|_| is_seq(set)).and_then(|x| {
         let c = x.seq_place_cached();
         x.set_seq_place(None);
@@ -400,8 +399,8 @@ fn join_row(f: &mut Fragment, set: &mut PageSet, bound: &mut Bound, key: Vec<u8>
     set.loaded.insert(key, range.clone());
     f.cover(&set.path, Some(range.clone()), BTreeSet::new());
     osis_crdt::of_loaded(|| f.join(Fragment::wrap(&set.path, p)));
-    if let Some(pl) = pl.filter(SeqPlace::is_partial) {
-        attach(f, set, Some(pl));
+    if pl.is_some() {
+        attach(f, set, pl);
     }
     for (path, enc, id) in &set.below {
         let here = |d: &Dot| range.0.as_ref().is_none_or(|lo| lo <= d) && range.1.as_ref().is_none_or(|hi| d < hi);
@@ -431,7 +430,7 @@ fn nested(idx: &StatePages) -> bool {
 
 /// Loads the page of `set` holding `d` (the last row at or below it).
 fn ensure_dot(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, d: &Dot) -> Result<()> {
-    if set.whole || set.loaded_page(d).is_some() {
+    if set.loaded.whole() || set.loaded_page(d).is_some() {
         return Ok(());
     }
     let (k, v) = row_below(txn, t, &set.past(d))?;
@@ -461,7 +460,7 @@ fn row_below(txn: &mut Transaction<'_>, t: Table, key: &[u8]) -> Result<(Vec<u8>
 /// Loads the pages of `set` holding the elements from `a` to `b` (dot order).
 fn ensure_span(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, a: &Dot, b: &Dot) -> Result<()> {
     ensure_dot(txn, t, set, bound, f, a)?;
-    if set.whole || b <= a {
+    if set.loaded.whole() || b <= a {
         return Ok(());
     }
     let (from, end) = (set.past(a), set.past(b));
@@ -470,17 +469,15 @@ fn ensure_span(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &m
 
 /// Loads every page of `set`.
 fn ensure_set(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment) -> Result<()> {
-    if set.whole {
+    if set.loaded.whole() {
         return Ok(());
     }
     let (start, end) = (set.prefix(), set.end());
     scan_table(txn, t, &start, Some(&end), |k, v| join_row(f, set, bound, k, &v))?;
-    if !set.loaded.contains_key(&start) {
-        return Err(Error::Corrupt("first state page missing"));
+    // (each by the pages themselves: what a read that failed midway left is held in part still)
+    if !set.loaded.close() || !f.hold_whole(&set.path) {
+        return Err(Error::Corrupt("a state page missing"));
     }
-    // (only now: where a read failed midway, the state is held in part still, and says so)
-    set.whole = true;
-    f.hold_whole(&set.path);
     if is_seq(set) {
         place_whole(txn, tid, ak, set, f)?;
     }
@@ -495,7 +492,7 @@ fn ensure_set(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut
 /// name others' keys, and so on: a hostile chain of them misses one more at each run.)
 pub fn ask<R>(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, asks: impl Fn(&Fragment) -> R) -> Result<R> {
     let t = table(txn, tid, ak)?;
-    let (mut looked, mut followed, mut most) = (Runs::default(), Runs::default(), None);
+    let (mut looked, mut followed, mut pages) = (Runs::default(), Runs::default(), None);
     loop {
         let (out, mut all) = osis_crdt::asking(|| asks(f));
         if !all.values().any(Missed::any) {
@@ -506,10 +503,12 @@ pub fn ask<R>(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePage
         }
         // counted: how often an operation runs again
         osis_base::costs::count("state asked again", 1);
-        let (pages, rows) = match most {
+        let pages = match pages {
             Some(x) => x,
-            None => *most.insert((txn.table_len(t)?, idx.sets.values().filter_map(|s| s.stored().map(SeqPlace::len)).sum::<usize>().max(1024))),
+            None => *pages.insert(txn.table_len(t)?),
         };
+        // (asked each time: a placement is read once a run missed it)
+        let rows = idx.sets.values().filter_map(|s| s.stored().map(SeqPlace::len)).sum::<usize>().max(1024);
         looked.next(idx.sets.values().filter(|s| !is_seq(s)).map(|s| s.loaded.len()).sum());
         followed.next(all.values().map(|m| m.work.max(1)).sum());
         if looked.past(usize::try_from(pages).unwrap_or(usize::MAX)) || followed.past(rows) {
@@ -547,7 +546,7 @@ fn supply(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut Pag
         let mut at = None;
         while more > 0 {
             let k = set.row_key(at.as_ref());
-            if !set.loaded.contains_key(&k) {
+            if !set.loaded.has(&k) {
                 let v = txn.table_get(t, &k)?.ok_or(Error::Corrupt("state page missing"))?;
                 join_row(f, set, bound, k.clone(), &v)?;
                 more -= 1;
@@ -596,14 +595,16 @@ fn row_dot(key: &[u8], at: usize) -> Result<Dot> {
 }
 
 /// Debug: a state `f` as stored and loaded whole reads by its indexes as by a whole pass: each
-/// paged sequence's stored placement gives its elements in order, and each key or value of a paged
+/// paged sequence's stored placement is that of a whole pass, and each key or value of a paged
 /// map or set has its index row.
 #[cfg(debug_assertions)]
 pub(crate) fn check_indexes(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment) -> Result<()> {
     for (p, set) in &idx.sets {
         let Some(c) = f.at_steps(p) else { continue };
         if is_seq(set) {
-            let order = |p: Option<SeqPlace>| p.map(|p| p.order());
+            let order = |p: Option<SeqPlace>| p.map(|p| (p.order(), p.nested(), p.waiting()));
+            let (is, want) = place::rows_kept(txn, tid, ak, set)?;
+            debug_assert!(is == want, "{tid:?} {ak:?} at {p:?}: {is} rows of its placement, which names {want}");
             debug_assert!(order(c.seq_place_cached()) == order(decode(&encode(c)?)?.seq_place()), "the stored placement of {tid:?} {ak:?} at {p:?} is no whole pass's");
         }
         for d in c.elem_dots(None, None).iter().filter(|_| is_keyed(set)) {
@@ -683,7 +684,9 @@ fn write_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet, 
     let dots = c.elem_dots(None, None);
     set.loaded.clear();
     write_pieces(txn, t, set, c, nested, &dots, per, &(None, None), Shred::No)?;
-    set.whole = true;
+    if !set.loaded.close() {
+        return Err(Error::Corrupt("a state page not written"));
+    }
     // the tables were created for this write
     index_keys(txn, kt, set, c, &mut dots.iter(), true)
 }
@@ -733,9 +736,7 @@ fn relink_prev(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, key: &[u8
     let ((lo, _), p) = parse_page_row(&v)?;
     let r = (lo, hi);
     txn.table_put(t, &pk, page_row(&r, &p)?, shred)?;
-    if let Some(x) = set.loaded.get_mut(&pk) {
-        *x = r;
-    }
+    set.loaded.relink(&pk, r);
     Ok(())
 }
 
@@ -752,7 +753,7 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
             let (Some(a), Some(b)) = (pair.first(), pair.last()) else { continue };
             let (Some((ka, _)), Some((kb, _))) = (set.loaded_page(a), set.loaded_page(b)) else { return Ok(false) };
             if ka <= kb {
-                dirty.extend(set.loaded.range(ka.clone()..=kb.clone()).map(|(k, r)| (k.clone(), r.clone())));
+                dirty.extend(set.loaded.between(ka, kb).map(|(k, r)| (k.clone(), r.clone())));
             }
         }
     } else {
@@ -836,7 +837,7 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
             let cur = c.seq_place_cached();
             let old = set.stored().cloned();
             let kept = match cur {
-                Some(cur) if old.is_some() || set.whole => write_place(txn, tid, ak, set, &cur, old.as_ref(), shred)?,
+                Some(cur) if old.is_some() || set.loaded.whole() => write_place(txn, tid, ak, set, &cur, old.as_ref(), shred)?,
                 _ => false,
             };
             if !kept {
@@ -861,7 +862,8 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
 fn check_written(txn: &mut Transaction<'_>, t: Table, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment, touch: &PagedTouch) -> Result<()> {
     for (p, set) in &idx.sets {
         let nested = idx.nested(p);
-        for (k, r) in &set.loaded {
+        debug_assert!(set.loaded.sound(), "{tid:?} {ak:?} at {p:?}: taken for whole with a page left out");
+        for (k, r) in set.loaded.iter() {
             let row = txn.table_get(t, k)?.ok_or(Error::Corrupt("state page"))?;
             let ((_, mut stored), empty) = (parse_page_row(&row)?, Fragment::empty(set.enc).unwrap_or_default());
             let mut now = osis_crdt::of_loaded(|| page(f.at_steps(p).unwrap_or(&empty), &nested, r))?;

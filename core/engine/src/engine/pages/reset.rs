@@ -156,7 +156,8 @@ pub(crate) fn join_reset(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
                     dots.extend(now);
                     dots.sort();
                     dots.dedup();
-                    set.loaded = BTreeMap::from([(key.clone(), r.clone())]);
+                    set.loaded.clear();
+                    set.loaded.insert(key.clone(), r.clone());
                     if !dots.is_empty() && !rewrite_set(txn, t, kt, set, c, &none, &dots, Shred::No)? {
                         // one element alone outgrew a page: written as it is, laid out again below
                         txn.table_put(t, &key, page_row(&r, &page(c, &none, &r)?)?, Shred::No)?;
