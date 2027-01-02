@@ -14,7 +14,7 @@
 //! `X unit tag id` which records hold rows about a unit, by tag: what leaves with it;
 //! `k tag len key unit id` which records hold a row with a key, about which units
 //! (`records_with_key`); `w id tag key` a module's row about the record as a whole (no unit,
-//! no index). A tag's rows all have a key, or none has one.
+//! no index). A tag's rows all have a key, or none has one. A row naming a unit is removed shredded.
 
 use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
@@ -259,10 +259,10 @@ impl Transaction<'_> {
     pub fn record_remove_row(&mut self, id: &RecordId, tag: u8, l: &Unit, key: &[u8]) -> Result<bool, Error> {
         let gone = self.record_drop(id, &row_key(id, tag, l, key), row_bytes)?;
         if gone && !key.is_empty() {
-            self.cat_remove(&[&with_row_prefix(l, tag, key)[..], id].concat(), Shred::No)?;
+            self.cat_remove(&[&with_row_prefix(l, tag, key)[..], id].concat(), Shred::Yes)?;
         }
         if gone && !self.cat_any(&[ROW, id, &[tag], &l.to_bytes()].concat())? {
-            self.cat_remove(&[&about_prefix(l, tag)[..], id].concat(), Shred::No)?;
+            self.cat_remove(&[&about_prefix(l, tag)[..], id].concat(), Shred::Yes)?;
         }
         Ok(gone)
     }
@@ -360,7 +360,7 @@ impl Transaction<'_> {
         self.cat_each(&[ROW, &id].concat(), |t, k, _| {
             let (tag, l, key) = row_parts(k.get(ROW.len() + 16..).unwrap_or_default())?;
             for p in BTreeSet::from([about_prefix(&l, tag), with_row_prefix(&l, tag, key)]) {
-                t.cat_remove(&[&p[..], &id].concat(), Shred::No)?;
+                t.cat_remove(&[&p[..], &id].concat(), Shred::Yes)?;
             }
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;

@@ -26,10 +26,8 @@
 //! drawn is the pager's `Meta::log_drawn`, memory only and carried in the transaction, so a
 //! suspended transaction may append.
 //!
-//! Rows hold positions and IDs only (a blob ID is no fingerprint and names a deleted blob's
-//! ciphertext in the blob area anyway, notes/local-store.md): an overwrite, and a subject's
-//! event replaced by its later one, shred nothing; a subject's removal (the sweep, `log_forget`)
-//! shreds.
+//! Rows hold positions and IDs only. Every row that names a unit is removed shredded, an event that a later
+//! one replaces among them: what `log_forget` removes later lies elsewhere, and would not reach it.
 
 use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
@@ -238,15 +236,15 @@ impl Transaction<'_> {
     }
 
     /// Removes the event at `pos` with what ages it. The caller handles the slot.
-    fn log_drop_event(&mut self, pos: u64, shred: Shred) -> Result<(), Error> {
+    fn log_drop_event(&mut self, pos: u64) -> Result<(), Error> {
         let key = pos_key(EVENT, pos);
         if let Some(v) = self.cat_get(&key)? {
             let e = decode_event(&v)?;
             if let NodeEvent::Deleted { at, .. } = e {
-                self.cat_remove(&deleted_key(at, pos), shred)?;
+                self.cat_remove(&deleted_key(at, pos), Shred::Yes)?;
             }
-            self.cat_remove(&by_sync_key(&e.unit(), pos), shred)?;
-            self.cat_remove(&key, shred)?;
+            self.cat_remove(&by_sync_key(&e.unit(), pos), Shred::Yes)?;
+            self.cat_remove(&key, Shred::Yes)?;
         }
         Ok(())
     }
@@ -255,12 +253,10 @@ impl Transaction<'_> {
     /// transaction, so it is durable exactly when the effect written beside it is.
     fn log_place(&mut self, slot: Vec<u8>, e: NodeEvent) -> Result<u64, Error> {
         let pos = self.log_advance()?;
-        // the subject's earlier event is replaced, not removed: it names what the new one does
         if let Some(v) = self.cat_get(&slot)? {
-            self.log_drop_event(pos_value(&v)?, Shred::No)?;
+            self.log_drop_event(pos_value(&v)?)?;
         }
-        // an overwrite keeps the slot's key: what it replaces is positions, so it shreds nothing
-        // (removals do)
+        // an overwrite keeps the slot's key and replaces a position alone: it shreds nothing
         self.cat_put_to(&slot, W::new().u64(pos).take(), Shred::No, false)?;
         self.cat_put_to(&pos_key(EVENT, pos), encode_event(&e), Shred::No, false)?;
         self.cat_put_to(&by_sync_key(&e.unit(), pos), Vec::new(), Shred::No, false)?;
@@ -285,7 +281,7 @@ impl Transaction<'_> {
     pub fn log_remove(&mut self, l: &Unit, b: &BlobId) -> Result<bool, Error> {
         let slot = entry_slot(l, b);
         let Some(v) = self.cat_get(&slot)? else { return Ok(false) };
-        self.log_drop_event(pos_value(&v)?, Shred::Yes)?;
+        self.log_drop_event(pos_value(&v)?)?;
         self.cat_remove(&slot, Shred::Yes)?;
         Ok(true)
     }
@@ -305,12 +301,12 @@ impl Transaction<'_> {
     /// it, which says nothing of the entries.
     pub fn log_forget(&mut self, l: Unit) -> Result<(), Error> {
         self.cat_each(&[ENTRY_SLOT, &l.to_bytes()].concat(), |t, k, v| {
-            t.log_drop_event(pos_value(&v)?, Shred::Yes)?;
+            t.log_drop_event(pos_value(&v)?)?;
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;
         let slot = began_slot(&l);
         if let Some(v) = self.cat_get(&slot)? {
-            self.log_drop_event(pos_value(&v)?, Shred::Yes)?;
+            self.log_drop_event(pos_value(&v)?)?;
             self.cat_remove(&slot, Shred::Yes)?;
         }
         Ok(())
@@ -333,7 +329,7 @@ impl Transaction<'_> {
             if let NodeEvent::Deleted { unit, blob, .. } = decode_event(&v)? {
                 self.cat_remove(&entry_slot(&unit, &blob), Shred::Yes)?;
             }
-            self.log_drop_event(pos, Shred::Yes)?;
+            self.log_drop_event(pos)?;
             if pos > self.log_horizon()? {
                 self.cat_put_to(HORIZON, pos.to_be_bytes().to_vec(), Shred::No, false)?;
             }

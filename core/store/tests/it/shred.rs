@@ -484,3 +484,37 @@ fn an_entry_moved_by_a_merge_is_erased_where_it_was() {
         }
     }
 }
+
+// spec/crypto.md, Deleted stays deleted; notes/sync-store.md: a unit a node stopped holding leaves its name neither in the peer
+// records nor in the log, the log's earlier events of it included
+#[test]
+fn a_unit_forgotten_leaves_its_name_nowhere() {
+    const GONE: [u8; 6] = [0x07, 0x37, 0x67, 0x97, 0xc7, 0xe7];
+    const IN_SHORT: u8 = 0xf7;
+    let unit = |n: u8| osis_blob::Unit::Kept(tid(n));
+    type Write = fn(&mut osis_store::Transaction<'_>, &osis_blob::Unit, &osis_store::RecordId);
+    type Forget = fn(&mut osis_store::Transaction<'_>, &osis_blob::Unit);
+    let cases: [(&str, Write, Forget); 3] = [
+        ("a row in a record", |t, u, r| t.record_put_row(r, b'm', u, b"", vec![1]).unwrap(), |t, u| t.records_forget_unit(u, b"").unwrap()),
+        ("a row with a key in a record", |t, u, r| t.record_put_row(r, b'k', u, &[0xff, u.to_bytes()[0]], vec![1]).unwrap(), |t, u| t.records_forget_unit(u, b"").unwrap()),
+        ("events", |t, u, _| _ = t.log_added(*u, BlobId([3; 32])).unwrap(), |t, u| t.log_forget(*u).unwrap()),
+    ];
+    for (what, write, forget) in cases {
+        let (dev, mut rng, mut s) = recorded();
+        let (r, short) = commit(&mut s, &mut rng, |t| (t.record_create([1; 32], &[1; 32]).unwrap(), t.record_create([2; 32], &[2; 32]).unwrap()));
+        for round in 0..4 {
+            commit(&mut s, &mut rng, |t| (0..240).filter(|n| n % 4 == round).for_each(|n| write(t, &unit(n), &r)));
+            commit(&mut s, &mut rng, |t| GONE.iter().for_each(|n| write(t, &unit(*n), &r)));
+            commit(&mut s, &mut rng, |t| write(t, &unit(IN_SHORT), &short));
+        }
+        for n in GONE {
+            assert!(recoverable(&mut s, &dev, &[n; 24]), "{what} of {n}: found while held");
+            commit(&mut s, &mut rng, |t| forget(t, &unit(n)));
+            assert!(!recoverable(&mut s, &dev, &[n; 24]), "{what} of {n}");
+        }
+        if what != "events" {
+            commit(&mut s, &mut rng, |t| assert!(t.record_remove(&short).unwrap()));
+            assert!(!recoverable(&mut s, &dev, &[IN_SHORT; 24]), "{what}, the record gone");
+        }
+    }
+}
