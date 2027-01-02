@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const SCHEME: &str = "quic";
+pub(crate) const SCHEME: &str = "quic";
 /// TLS ALPN protocol ID (spec/sync-transport.md §2).
-pub const ALPN: &[u8] = b"osis";
+pub(crate) const ALPN: &[u8] = b"osis";
 /// SNI sent by clients; not checked (the key is).
 pub(crate) const SNI_NAME: &str = "osis";
 // QUIC settings (all provisional):
@@ -31,9 +31,12 @@ pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// so a window need not hold a whole frame; these bound what a peer makes us buffer, and the
 /// send window (the connection window's size) what a peer that does not acknowledge makes us
 /// keep. A session is one stream, so the connection window is one stream's: streams of one
-/// connection share it. Resource bound against throughput (`link::CONN_MEMORY`): a session moves
-/// at most this per round trip; 0: nothing flows; unbounded: a peer makes us buffer without bound.
-pub const STREAM_WINDOW: u32 = 1 << 20;
+/// connection share it. Resource bound against throughput: a session moves at most this per round
+/// trip; 0: nothing flows; unbounded: a peer makes us buffer without bound. So a served connection holds
+/// at most `CONN_WINDOW` received and one read (`link::READ_CHUNK`) per stream the peer may open, and
+/// as much sent as the window (spec/sync-transport.md §5). A relayed one holds less: its bytes ride its
+/// registration's windows (`p2p::RELAY_STREAM_WINDOW`).
+pub(crate) const STREAM_WINDOW: u32 = 1 << 20;
 pub const CONN_WINDOW: u32 = STREAM_WINDOW;
 /// Concurrent bidirectional streams a peer may open.
 pub const MAX_STREAMS: u32 = 16;
@@ -273,24 +276,36 @@ impl quinn::ConnectionIdGenerator for AnyCids {
     }
 }
 
-/// Bounded per-connection memory: no uni streams or datagrams, and the peer may open `streams`
-/// bidi streams at once and send `stream_window` per stream, `conn_window` in all, unread.
-fn transport_config((streams, stream_window, conn_window): (u32, u32, u64)) -> Result<Arc<quinn::TransportConfig>, Error> {
+/// What a connection's peer may do before we accept or read: open `streams` bidirectional streams at once, and send
+/// `stream_window` bytes on each, `conn_window` in all.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub streams: u32,
+    pub stream_window: u32,
+    pub conn_window: u64,
+}
+
+impl Limits {
+    pub(crate) const SESSIONS: Limits = Limits { streams: MAX_STREAMS, stream_window: STREAM_WINDOW, conn_window: CONN_WINDOW as u64 };
+}
+
+/// Bounded per-connection memory: no uni streams or datagrams, and the peer within `limits`.
+fn transport_config(limits: Limits) -> Result<Arc<quinn::TransportConfig>, Error> {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(KEEP_ALIVE));
     t.max_idle_timeout(Some(IDLE_TIMEOUT.try_into().map_err(|_| Error::Io("idle timeout".into()))?));
     t.max_concurrent_uni_streams(0u32.into());
-    t.max_concurrent_bidi_streams(streams.into());
+    t.max_concurrent_bidi_streams(limits.streams.into());
     t.datagram_receive_buffer_size(None);
-    t.stream_receive_window(stream_window.into());
-    t.receive_window(quinn::VarInt::from_u64(conn_window).map_err(|_| Error::Io("window".into()))?);
+    t.stream_receive_window(limits.stream_window.into());
+    t.receive_window(quinn::VarInt::from_u64(limits.conn_window).map_err(|_| Error::Io("window".into()))?);
     // unacknowledged bytes kept for the peer: as much as it may make us buffer
-    t.send_window(conn_window);
+    t.send_window(limits.conn_window);
     Ok(Arc::new(t))
 }
 
 /// The port of a `quic://` URL that names none (spec/sync-transport.md §2).
-pub const DEFAULT_PORT: u16 = 4040;
+const DEFAULT_PORT: u16 = 4040;
 
 /// `url` with `:DEFAULT_PORT` appended when it is a `quic://` URL naming no port (one host,
 /// one address text); any other URL unchanged.
@@ -359,7 +374,7 @@ pub(crate) fn server_tls(me: Arc<CertifiedKey>, alpn: &[&[u8]]) -> Result<rustls
 
 /// quinn client settings over `client_tls`; the server may open streams and send within
 /// `limits` (`p2p::dialer_limits`).
-fn client_config(me: Arc<CertifiedKey>, verifier: Arc<dyn ServerCertVerifier>, alpn: &[&[u8]], limits: (u32, u32, u64)) -> Result<quinn::ClientConfig, Error> {
+fn client_config(me: Arc<CertifiedKey>, verifier: Arc<dyn ServerCertVerifier>, alpn: &[&[u8]], limits: Limits) -> Result<quinn::ClientConfig, Error> {
     let qc = quinn::crypto::rustls::QuicClientConfig::try_from(client_tls(me, verifier, alpn)?).map_err(|e| Error::Io(e.to_string()))?;
     let mut cfg = quinn::ClientConfig::new(Arc::new(qc));
     cfg.transport_config(transport_config(limits)?);
@@ -370,7 +385,7 @@ fn client_config(me: Arc<CertifiedKey>, verifier: Arc<dyn ServerCertVerifier>, a
 pub(crate) fn server_config(me: Arc<CertifiedKey>, alpn: &[&[u8]]) -> Result<quinn::ServerConfig, Error> {
     let qs = quinn::crypto::rustls::QuicServerConfig::try_from(server_tls(me, alpn)?).map_err(|e| Error::Io(e.to_string()))?;
     let mut sc = quinn::ServerConfig::with_crypto(Arc::new(qs));
-    sc.transport_config(transport_config((MAX_STREAMS, STREAM_WINDOW, u64::from(CONN_WINDOW)))?);
+    sc.transport_config(transport_config(Limits::SESSIONS)?);
     sc.max_incoming(MAX_INCOMING);
     Ok(sc)
 }
@@ -821,7 +836,7 @@ mod tests {
 
     /// A client handshake to `sa` from a fresh socket, the listener's key checked by `verifier`.
     async fn handshake(sa: SocketAddr, me: Arc<CertifiedKey>, verifier: Arc<dyn ServerCertVerifier>, alpn: &[u8]) -> Result<quinn::Connection, Error> {
-        let cfg = client_config(me, verifier, &[alpn], (MAX_STREAMS, STREAM_WINDOW, u64::from(CONN_WINDOW))).unwrap();
+        let cfg = client_config(me, verifier, &[alpn], Limits::SESSIONS).unwrap();
         endpoint().connect_with(cfg, sa, SNI_NAME).unwrap().await.map_err(handshake_err)
     }
 

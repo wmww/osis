@@ -214,7 +214,7 @@ impl crate::Osis {
             Wire::Driver { at, .. } => {
                 let Some((handle, rx, ended)) = driver else { return Ok(()) };
                 let lan = osis_transport::lan::LanConfig::default();
-                let multi = osis_transport::Multi { quic: osis_transport::Quic::new(), p2p: osis_transport::P2p::new(osis_transport::QuicUdp::new()).lan(lan), unix_dial: o.knobs.thin };
+                let multi = osis_transport::Multi { p2p: osis_transport::P2p::new(osis_transport::QuicUdp::new()).lan(lan), unix_dial: o.knobs.thin };
                 let clock: Arc<dyn Clock> = self.inner.clock.clone();
                 let links = TransportLinks::new(Arc::new(multi), clock);
                 let start = Start { listen: listen.then(|| (peer_urls(), secret)), discover: listen && o.net.as_ref().is_some_and(|n| n.lan) };

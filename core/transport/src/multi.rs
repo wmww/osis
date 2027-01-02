@@ -11,7 +11,6 @@ use crate::{Unix, UnixConn, UnixListener, UnixRecv, UnixSend};
 /// The transports a `Multi` dispatches to.
 #[derive(Clone)]
 pub struct Multi {
-    pub quic: Quic,
     pub p2p: P2p<QuicUdp>,
     /// `unix://` is dialed too: a local client of a node's socket (spec/sync-transport.md §6),
     /// which syncs nothing. Never on a node's own transports: an address another node published
@@ -20,17 +19,17 @@ pub struct Multi {
 }
 
 enum Pick<'a> {
-    Quic(&'a Quic),
+    Quic(Quic),
     P2p(&'a P2p<QuicUdp>),
-    Unix(&'a Unix),
+    Unix(Unix),
 }
 
 impl Multi {
     fn pick(&self, url: &str) -> Result<Pick<'_>, Error> {
         let scheme = url.split_once("://").map(|(s, _)| s).ok_or_else(|| Error::BadUrl(url.to_owned()))?;
         match scheme {
-            crate::quic::SCHEME => Ok(Pick::Quic(&self.quic)),
-            crate::unix::SCHEME => Ok(Pick::Unix(&Unix)),
+            crate::quic::SCHEME => Ok(Pick::Quic(Quic)),
+            crate::unix::SCHEME => Ok(Pick::Unix(Unix)),
             crate::PEER_SCHEME => Ok(Pick::P2p(&self.p2p)),
             _ => Err(Error::UnknownScheme(scheme.to_owned())),
         }
@@ -213,7 +212,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             let key = [5; 32];
-            let node = Multi { quic: Quic::new(), p2p: P2p::new(QuicUdp::new()), unix_dial: false };
+            let node = Multi { p2p: P2p::new(QuicUdp::new()), unix_dial: false };
             assert!(matches!(node.dial(&Address { url: "mem://b".into(), key }).await, Err(Error::UnknownScheme(_))));
             assert!(matches!(node.dial(&Address { url: "nothing".into(), key }).await, Err(Error::BadUrl(_))));
             // unix:// is listened on, never dialed by a node (a published address cannot reach a local socket)

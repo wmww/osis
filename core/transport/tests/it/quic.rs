@@ -200,8 +200,7 @@ fn quic_framed_session() {
 
 // spec/sync-transport.md §5 (served connections; by hand: loopback QUIC): what a dialer sends on sessions
 // the listener's consumer does not read stays in one connection window there
-// (`quic::CONN_WINDOW`, shared by the streams; links read only as asked), so a served connection
-// holds at most `link::CONN_MEMORY`; read again, the rest goes through
+// (`quic::CONN_WINDOW`, shared by the streams; links read only as asked); read again, the rest goes through
 #[test]
 #[ignore = "by hand: real sockets"]
 fn quic_unread_sessions_hold_one_window() {
@@ -242,7 +241,6 @@ fn quic_unread_sessions_hold_one_window() {
         let window = quic::CONN_WINDOW as usize;
         assert!(held >= window / 2, "flow stopped early: {held}");
         assert!(held <= window + STREAMS * PIECE, "{held} sent into a window of {window}");
-        assert!(window + quic::MAX_STREAMS as usize * link::READ_CHUNK <= link::CONN_MEMORY);
         // read again: the rest moves
         for _ in 0..STREAMS {
             let mut s = incoming.recv().await.unwrap();

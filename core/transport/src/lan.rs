@@ -14,7 +14,7 @@ use std::task::Poll;
 
 const MAGIC: &[u8; 10] = b"osis lan 4";
 /// Datagram length.
-pub const LEN: usize = 10 + 32 + 32 + 2;
+const LEN: usize = 10 + 32 + 32 + 2;
 /// The UDP port announcements go to.
 pub const PORT: u16 = 47_380;
 
@@ -24,23 +24,23 @@ pub fn broadcast(port: u16) -> SocketAddr {
 }
 
 /// The IPv6 link-local all-nodes address.
-pub const ALL_NODES: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
+pub(crate) const ALL_NODES: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
 
 /// Where IPv6 announcements are sent: the all-nodes address at `port`, no interface named
 /// (`Lan`'s `announce` sends it on every interface, `targets`).
-pub fn multicast(port: u16) -> SocketAddr {
+fn multicast(port: u16) -> SocketAddr {
     SocketAddr::new(IpAddr::V6(ALL_NODES), port)
 }
 
 /// The all-nodes address at `port` on the interface with index `scope`.
-pub fn multicast_on(port: u16, scope: u32) -> SocketAddr {
+fn multicast_on(port: u16, scope: u32) -> SocketAddr {
     SocketAddr::V6(SocketAddrV6::new(ALL_NODES, port, 0, scope))
 }
 
 /// Where an announcement to `to` goes: the all-nodes address with no interface named goes to it
 /// on each interface of `scopes` (spec/sync-transport.md §4: every link the machine is on), or out the
 /// default multicast interface when there is none; any other address as it is.
-pub fn targets(to: SocketAddr, scopes: &[u32]) -> Vec<SocketAddr> {
+fn targets(to: SocketAddr, scopes: &[u32]) -> Vec<SocketAddr> {
     match to {
         SocketAddr::V6(v) if *v.ip() == ALL_NODES && v.scope_id() == 0 && !scopes.is_empty() => scopes.iter().map(|s| multicast_on(v.port(), *s)).collect(),
         _ => vec![to],
@@ -50,7 +50,7 @@ pub fn targets(to: SocketAddr, scopes: &[u32]) -> Vec<SocketAddr> {
 /// The interfaces IPv6 announcements go out on, from the machine's IPv6 addresses with their
 /// interface indexes: the index of each interface with a link-local address, sorted, once each.
 /// Loopback has none.
-pub fn link_scopes(addrs: impl IntoIterator<Item = (Ipv6Addr, u32)>) -> Vec<u32> {
+fn link_scopes(addrs: impl IntoIterator<Item = (Ipv6Addr, u32)>) -> Vec<u32> {
     let mut out: Vec<u32> = addrs.into_iter().filter(|(ip, scope)| *scope != 0 && ip.segments().first().is_some_and(|f| f & 0xffc0 == 0xfe80)).map(|(_, scope)| scope).collect();
     out.sort_unstable();
     out.dedup();
@@ -60,14 +60,14 @@ pub fn link_scopes(addrs: impl IntoIterator<Item = (Ipv6Addr, u32)>) -> Vec<u32>
 /// The machine's interfaces for IPv6 announcements now: `link_scopes` over the kernel's IPv6
 /// address list (`/proc/net/if_inet6`, Linux and Android; elsewhere none, so announcements go
 /// out the default interface only).
-pub async fn v6_scopes() -> Vec<u32> {
+fn v6_scopes() -> Vec<u32> {
     let text = std::fs::read_to_string("/proc/net/if_inet6").unwrap_or_default();
     link_scopes(if_inet6(&text))
 }
 
 /// The addresses and interface indexes of `/proc/net/if_inet6` lines (32 hex digits of address,
 /// then the index in hex, then other fields); malformed lines are skipped.
-pub fn if_inet6(text: &str) -> Vec<(Ipv6Addr, u32)> {
+fn if_inet6(text: &str) -> Vec<(Ipv6Addr, u32)> {
     text.lines()
         .filter_map(|l| {
             let mut f = l.split_whitespace();
@@ -196,13 +196,13 @@ impl Joined {
 /// Announcements after the first in a join (minor: more ride out more loss; 0: one datagram,
 /// lost now and then; unbounded: announcing forever, which nothing needs, since every node
 /// answers every announcer).
-pub const JOIN_REPEATS: u32 = 3;
+const JOIN_REPEATS: u32 = 3;
 /// Milliseconds between a join's announcements (minor: its first seconds, spec/sync-transport.md
 /// §4; 0: a burst one loss event takes whole).
-pub const JOIN_GAP_MS: u64 = 1000;
+pub(crate) const JOIN_GAP_MS: u64 = 1000;
 /// Milliseconds the loop waits after answering or handing up one heard (pacing, spec/sync-transport.md §4;
 /// 0: a flood of announcements is a flood of dials; unbounded: one dial ever).
-pub const PACE_MS: u64 = 50;
+const PACE_MS: u64 = 50;
 
 /// How a node runs LAN discovery (`P2p::discover`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -376,7 +376,7 @@ impl LanSocket for Lan {
                 (SocketAddr::V6(_), Some(s)) => s,
                 (SocketAddr::V6(_), None) => return Err(Error::Unreachable("no IPv6 socket".into())),
             };
-            let scopes = if to == multicast(to.port()) { v6_scopes().await } else { Vec::new() };
+            let scopes = if to == multicast(to.port()) { v6_scopes() } else { Vec::new() };
             for sc in &scopes {
                 if let Some(v6) = &self.v6 {
                     let _ = v6.join_multicast_v6(&ALL_NODES, *sc);
@@ -482,11 +482,11 @@ async fn route_networks() -> (Option<IpAddr>, Option<IpAddr>) {
 /// How often `Lan::changed` looks at the routes' local addresses (minor: a change is seen this
 /// much later; 0: a busy loop; unbounded: no fresh LAN key per network, and registrations renew
 /// only at their relay connections' idle timeout).
-pub const ROUTE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+const ROUTE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What identifies the network of a local address: an IPv4 address itself, an IPv6 address's
 /// /64 prefix (its interface part may be a temporary address that rotates).
-pub fn network_of(ip: IpAddr) -> IpAddr {
+fn network_of(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(v) => {
@@ -498,7 +498,7 @@ pub fn network_of(ip: IpAddr) -> IpAddr {
 
 /// Whether `ip` may be reached from other networks: none of unspecified, multicast, IPv4
 /// broadcast, `is_local`, or IPv4 shared address space (100.64/10, carrier NAT). An IPv4-mapped address is the IPv4 one.
-pub fn is_global(ip: IpAddr) -> bool {
+pub(crate) fn is_global(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
     let shared = matches!(ip, IpAddr::V4(v) if is_shared(v));
     let broadcast = matches!(ip, IpAddr::V4(v) if v.is_broadcast());
@@ -507,7 +507,7 @@ pub fn is_global(ip: IpAddr) -> bool {
 
 /// Whether `ip` is of a network that is not the internet and may span more than one link: IPv4 private or shared
 /// (100.64/10), IPv6 unique-local. An IPv4-mapped address is the IPv4 one.
-pub fn is_private(ip: IpAddr) -> bool {
+pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => v.is_private() || is_shared(v),
         IpAddr::V6(v) => v.is_unique_local(),
@@ -521,7 +521,7 @@ fn is_shared(v: Ipv4Addr) -> bool {
 
 /// Whether `ip` can be a LAN neighbour's source address: loopback, private or link-local
 /// (IPv4), unique-local or link-local (IPv6).
-pub fn is_local(ip: IpAddr) -> bool {
+pub(crate) fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
         IpAddr::V6(v) => {
@@ -695,7 +695,7 @@ mod tests {
     async fn announce_v6_every_interface() {
         let rx = Lan::bind(0).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
-        let scopes = v6_scopes().await;
+        let scopes = v6_scopes();
         if !rx.has_v6() || scopes.is_empty() {
             return;
         }

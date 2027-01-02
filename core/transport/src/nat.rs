@@ -55,9 +55,9 @@ impl Nat {
 }
 
 /// Model constants (minor: they only shape test timing). A dial's packet is resent this often...
-pub const RESEND_MS: u64 = 100;
+const RESEND_MS: u64 = 100;
 /// ...until this long has passed: QUIC's idle timeout, which ends a silent handshake.
-pub const DIAL_MS: u64 = crate::quic::IDLE_TIMEOUT.as_secs() * 1000;
+const DIAL_MS: u64 = crate::quic::IDLE_TIMEOUT.as_secs() * 1000;
 
 /// The model's hosts, NATs and bound sockets.
 #[derive(Default)]
@@ -407,7 +407,7 @@ impl MemSock {
             Some(s) => s.public_key(),
             None => st.rng().bytes32(),
         };
-        let limit = [crate::quic::MAX_STREAMS as usize, crate::p2p::dialer_limits(alpn, own.is_some()).0 as usize];
+        let limit = [crate::quic::MAX_STREAMS as usize, crate::p2p::dialer_limits(alpn, own.is_some()).streams as usize];
         let (id, c) = st.new_conn(&self.net, [mine, theirs], limit);
         if let Some(e) = st.udp.socks.get_mut(&at) {
             e.queue.push_back((id, chosen, src));
@@ -425,8 +425,7 @@ impl Sock for MemSock {
     }
 
     async fn dial(&self, to: SocketAddr, key: PublicKey, own: Option<StaticSecret>, alpn: Alpn) -> Result<(MemConn, Alpn), Error> {
-        let give_up = DIAL_MS;
-        let end = self.net.now().saturating_add(give_up);
+        let end = self.net.now().saturating_add(DIAL_MS);
         loop {
             if let Some(c) = self.try_dial(to, key, own.as_ref(), alpn)? {
                 return Ok(c);

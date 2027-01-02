@@ -17,7 +17,7 @@ use tokio::net::{UnixListener as TokioListener, UnixStream};
 use tokio::sync::watch;
 
 /// URL scheme: `unix:///abs/path`.
-pub const SCHEME: &str = "unix";
+pub(crate) const SCHEME: &str = "unix";
 /// Bytes of a socket path, NUL excluded (`sun_path` is 108 bytes on Linux).
 pub const MAX_PATH: usize = 107;
 /// Wait before accepting again after an accept error (out of descriptors or memory: they
@@ -48,7 +48,7 @@ pub fn own_uid() -> Result<u32, Error> {
 }
 
 /// The path of a `unix://` URL: absolute, no NUL, at most `MAX_PATH` bytes.
-pub fn url_path(url: &str) -> Result<PathBuf, Error> {
+fn url_path(url: &str) -> Result<PathBuf, Error> {
     crate::check_url(url)?;
     let p = url.strip_prefix("unix://").ok_or_else(|| Error::BadUrl(url.to_owned()))?;
     if !p.starts_with('/') || p.contains('\0') || p.len() > MAX_PATH {

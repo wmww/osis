@@ -16,7 +16,7 @@
 //!   tells neither side the other's address. After the TLS handshake each side sends its own
 //!   observed address; the target punches and the dialer dials direct from the same socket.
 
-use crate::quic::{self, PinnedKey, ALPN, IDLE_TIMEOUT, SNI_NAME};
+use crate::quic::{self, Limits, PinnedKey, ALPN, IDLE_TIMEOUT, SNI_NAME};
 use crate::util::{lock, race, Bounded, Gate};
 use crate::lan::{Discovery, Found, Heard, Joined, LanConfig, LanSocket};
 use crate::{evict_for, ip_source, Address, Backoff, Connection, Error, ListenConfig, Listener, PublicKey, Rank, RecvStream, SendStream, Source, StaticSecret, Transport, RANK_DIRECT, RANK_LAN, RANK_RELAYED};
@@ -29,9 +29,9 @@ use std::task::{Context, Poll, Waker};
 use tokio::sync::mpsc;
 
 /// ALPN of relay connections (spec/sync-transport.md §3).
-pub const RELAY_ALPN: &[u8] = b"osis-relay";
+pub(crate) const RELAY_ALPN: &[u8] = b"osis-relay";
 /// ALPN of sessions with a LAN listener, the only one it serves (spec/sync-transport.md §3, §4).
-pub const LAN_ALPN: &[u8] = b"osis-lan";
+pub(crate) const LAN_ALPN: &[u8] = b"osis-lan";
 
 /// Relay stream kinds and answers (spec/sync-transport.md §3).
 const REGISTER: u8 = 1;
@@ -43,14 +43,14 @@ const BUSY: u8 = 3;
 
 /// Items of a `peer://` URL looked at (resource bound: a published URL cannot make a dialer
 /// start more attempts; past it items are ignored; 0 would dial nothing).
-pub const MAX_ITEMS: usize = 16;
+const MAX_ITEMS: usize = 16;
 /// Per-source relaying rate, bytes per second (resource bound, provisional: forwarding past it
 /// waits, so a source cannot take a relay's whole link; 0 is taken as 1; unbounded: one source
 /// can). A source's burst is one second of it.
-pub const RELAY_RATE: u64 = 1 << 20;
+const RELAY_RATE: u64 = 1 << 20;
 /// Relay connections at once (resource bound, provisional: past it the source holding the most
 /// gives one up, `evict_for`, or the newcomer is refused; 0: relays nothing).
-pub const RELAY_CONNS: usize = 1024;
+const RELAY_CONNS: usize = 1024;
 /// Bytes a relay reads before forwarding, per direction of a forwarded stream (minor: memory per
 /// stream against system calls per byte).
 const COPY_BUF: usize = 16 * 1024;
@@ -76,7 +76,7 @@ pub const REG_STREAMS: u32 = 2 * MAX_FORWARDED as u32;
 /// throughput: a relayed session moves at most this per round trip on the relay's hop; 0:
 /// nothing flows; unbounded: a relay makes its registrants buffer without bound). The
 /// connection window is `REG_STREAMS` times it, so no stream's unread bytes hold another's.
-pub const RELAY_STREAM_WINDOW: u32 = 64 * 1024;
+const RELAY_STREAM_WINDOW: u32 = 64 * 1024;
 /// The port a node's P2P listener takes when it is free, else any (minor: a fixed port keeps a
 /// node's socket address across restarts; 0: a new port per run).
 pub const PORT: u16 = 47381;
@@ -86,12 +86,11 @@ pub const PORT: u16 = 47381;
 /// connection dialed with a transport key: `REG_STREAMS`, each with its own `RELAY_STREAM_WINDOW`);
 /// one dialed ephemerally (a dial through the relay, which opens its one stream itself) lets
 /// the relay open none; otherwise as `quic://`.
-pub(crate) fn dialer_limits(alpn: Alpn, registers: bool) -> (u32, u32, u64) {
-    let quic = (quic::MAX_STREAMS, quic::STREAM_WINDOW, u64::from(quic::CONN_WINDOW));
+pub(crate) fn dialer_limits(alpn: Alpn, registers: bool) -> Limits {
     match alpn {
-        Alpn::Relay if registers => (REG_STREAMS, RELAY_STREAM_WINDOW, u64::from(REG_STREAMS) * u64::from(RELAY_STREAM_WINDOW)),
-        Alpn::Relay => (0, quic.1, quic.2),
-        Alpn::Osis | Alpn::Lan => quic,
+        Alpn::Relay if registers => Limits { streams: REG_STREAMS, stream_window: RELAY_STREAM_WINDOW, conn_window: u64::from(REG_STREAMS) * u64::from(RELAY_STREAM_WINDOW) },
+        Alpn::Relay => Limits { streams: 0, ..Limits::SESSIONS },
+        Alpn::Osis | Alpn::Lan => Limits::SESSIONS,
     }
 }
 
