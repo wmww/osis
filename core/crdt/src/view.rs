@@ -55,13 +55,13 @@ impl View for AsWas {
         Some(Cow::Borrowed(v))
     }
     fn field(&self, id: u64) -> Option<AsWas> {
-        AsWas::at(if let Some(Fragment::Struct(s)) = &self.0 { s.fields.get(&id) } else { None })
+        AsWas::at(if let Some(Fragment::Struct(s)) = &self.0 { crate::before::child(&s.fields, id) } else { None })
     }
     fn field_default(&self, _: u64) -> Option<Value> {
         None
     }
     fn case(&self, id: u64) -> Option<AsWas> {
-        AsWas::at(if let Some(Fragment::Enum(e)) = &self.0 { e.payloads.get(&id) } else { None })
+        AsWas::at(if let Some(Fragment::Enum(e)) = &self.0 { crate::before::child(&e.payloads, id) } else { None })
     }
     fn element(&self) -> Option<AsWas> {
         Some(AsWas(None))

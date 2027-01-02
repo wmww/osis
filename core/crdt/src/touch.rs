@@ -95,21 +95,3 @@ impl Fragment {
         written(self, true).into_iter().collect()
     }
 }
-
-/// Whether `f` is present (§4.3) at `path`, a path of struct fields and enum cases: `false`
-/// where nothing is there; `None` where a step meets another encoding (a `Slots` position, a
-/// conflicting write), which only the whole state answers.
-pub fn present_at(f: &Fragment, path: &[Place]) -> Option<bool> {
-    let mut f = f;
-    for p in path {
-        let next = match (f, p) {
-            (Fragment::Struct(x), Place::Field(id)) => x.fields.get(id),
-            (Fragment::Enum(x), Place::Case(id)) => x.payloads.get(id),
-            _ if f.is_empty() => return Some(false),
-            _ => return None,
-        };
-        let Some(n) = next else { return Some(false) };
-        f = n;
-    }
-    Some(f.present())
-}

@@ -545,7 +545,7 @@ impl Fragment {
     }
 
     /// Some write of this fragment by which it is present (§4.3) whatever a join of `x` takes, alone at its place.
-    fn witness(&self, x: &Fragment) -> Option<Fragment> {
+    pub(crate) fn witness(&self, x: &Fragment) -> Option<Fragment> {
         let none = Fragment::default();
         let child = |s: &BTreeMap<u64, Fragment>, d: Option<&BTreeMap<u64, Fragment>>| s.iter().find_map(|(k, f)| Some((*k, f.witness(d.and_then(|d| d.get(k)).unwrap_or(&none))?))).into_iter().collect();
         let of_elems = |s: &Recs<Dot, Elem>, d: Option<&Recs<Dot, Elem>>| {

@@ -234,3 +234,35 @@ fn an_element_reading_absent_has_no_index() {
     let d = build(&s, Writer::new(ts(9 << 16), node(2), 1), &[PathOp { path: vec![], op: Op::Delete { at: 0, len: 1 } }], &view).unwrap().0;
     assert_eq!(joined(&s, &d).read(), Some(Value::List(vec![])));
 }
+
+// §7, spec/history.md §14: a value written over one of another shape comes back when that is undone, also where one commit wrote into an entry
+// and beside it, and the other again when it is redone.
+#[test]
+fn a_value_of_another_shape_comes_back() {
+    use crate::testutil::wrote;
+    use crate::{AnyView, stamp::CounterRange};
+    let (x, k) = (|| Value::Str("x".into()), || Value::Str("k".into()));
+    let map = |v: Value| Value::Map([(k(), v)].into());
+    let shapes = [x(), Value::Set([x()].into()), Value::Enum(1, Some(Box::new(Value::Int(1)))), Value::List(vec![x()]), map(Value::Int(0))];
+    let set = |v: &Value| PathOp { path: vec![], op: Op::Set(v.clone()) };
+    let at = |op: Op| PathOp { path: vec![PathSeg::Key(k())], op };
+    for (was, new) in shapes.iter().flat_map(|a| shapes.iter().map(move |b| (a, b))) {
+        let inside = vec![at(Op::Set(new.clone())), at(Op::Put(new.clone()))];
+        for (was, ops) in [(was.clone(), vec![set(new)]), (map(was.clone()), vec![at(Op::Set(new.clone()))]), (map(was.clone()), inside)] {
+            let before = joined(&Fragment::default(), &wrote(&Fragment::default(), 1, 1, &[set(&was)], &AnyView));
+            let (d, range) = build(&before, Writer::new(ts(2 << 16), node(2), 1), &ops, &AnyView).unwrap_or((Fragment::default(), CounterRange { lo: 1, hi: 1 }));
+            let now = joined(&before, &d);
+            let back = |state: &Fragment, before: &Fragment, d: &Fragment, by: u8, range: CounterRange| {
+                let mut w = Writer::new(ts((range.hi + 2) << 16), node(3), range.hi);
+                let u = undo(&mut w, &Undone { delta: d, source: &node(by), range }, state, before).unwrap().unwrap_or_default();
+                (joined(state, &u), u, w.range())
+            };
+            let (undone, u, r) = back(&now, &before, &d, 2, range);
+            assert_eq!(undone.read(), Some(was.clone()), "{ops:?}");
+            // (issues/redo-of-two-writes-at-a-key.md)
+            if ops.len() == 1 {
+                assert_eq!(back(&undone, &now, &u, 3, r).0.read(), now.read(), "{ops:?} on {was:?}, redone");
+            }
+        }
+    }
+}

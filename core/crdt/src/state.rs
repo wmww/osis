@@ -978,7 +978,7 @@ impl Fragment {
             )),
             Fragment::Enum(s) => {
                 let id = s.case.as_ref()?.case;
-                Some(Value::Enum(id, s.payloads.get(&id).and_then(|f| f.read()).map(Box::new)))
+                Some(Value::Enum(id, crate::before::child(&s.payloads, id).and_then(|f| f.read()).map(Box::new)))
             }
             Fragment::Set(s) => {
                 // `collect` keeps the last of equal values, so backwards: of equal links, the lowest

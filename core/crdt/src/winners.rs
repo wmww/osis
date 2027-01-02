@@ -3,7 +3,6 @@
 //! from that set (spec/history.md §1).
 
 use crate::fragment::{Fragment, Key};
-use crate::seq::SeqContent;
 use crate::stamp::{Dot, Stamp};
 use crate::walk::{Sink, walk};
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,23 +204,6 @@ impl Fragment {
         let mut out = Held(Winners::default());
         walk(self, &mut out);
         out.0
-    }
-
-    /// Whether every element the fragment holds is found by its dot alone: structs, enums,
-    /// registers and sequences all the way down, no map (read by key), set or bag (by value)
-    /// nor a position in several encodings. A read of a part at such a fragment's positions
-    /// (`positions_at`) holds what any reader of those elements reads.
-    pub fn found_by_dot(&self) -> bool {
-        match self {
-            Fragment::Register(_) => true,
-            Fragment::Struct(s) => s.fields.values().all(Fragment::found_by_dot),
-            Fragment::Enum(e) => e.payloads.values().all(Fragment::found_by_dot),
-            Fragment::Seq(s) => s.elems().iter().all(|(_, e)| match &e.content {
-                SeqContent::Frag(x) => x.found_by_dot(),
-                _ => true,
-            }),
-            Fragment::Bag(_) | Fragment::Set(_) | Fragment::Map(_) | Fragment::Slots(_) => false,
-        }
     }
 
     /// How many write copies the fragment carries, winning or not: a sequence element's `prev`

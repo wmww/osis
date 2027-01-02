@@ -66,10 +66,22 @@ fn absent_before(o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>, up: b
     s.and_then(Fragment::read) == after.read()
 }
 
+/// Whether position `o`, which read in another encoding before (`b`), reads now (`s`) what the undone commit made it: what it
+/// wrote element by element hides all that read before (§7 Read).
+fn reshaped(o: &Fragment, s: Option<&Fragment>, b: Option<&Fragment>) -> bool {
+    let Some(b) = b.filter(|b| was_there(Some(b)) && b.chosen().encoding() != o.encoding()) else { return false };
+    let mut after = b.clone();
+    after.join(o.clone());
+    after.chosen().encoding() == o.encoding() && s.and_then(Fragment::read) == after.read()
+}
+
 /// Re-inserts the pre-reset value; `None` when there was none: the delta's other writes then
 /// get their own rules.
 fn undo_reset(w: &mut Writer, b: Option<&Fragment>) -> Result<Option<Fragment>, Error> {
-    before_read(w, b).zip(b).map(|(v, b)| replace(w, &AsWas::of(b), &v)).transpose()
+    let Some((v, b)) = before_read(w, b).zip(b) else { return Ok(None) };
+    // (a register's write resets by itself, §5.1)
+    let back = if b.chosen().encoding() == crate::Encoding::Register { create } else { replace };
+    back(w, &AsWas::of(b), &v).map(Some)
 }
 
 /// Undo of `o`, the delta at one position, against `s` there now and `b` there before; `up`:
@@ -79,6 +91,11 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
     let r = w.delta_stamp();
     if absent_before(o, s, b, up, root) {
         return remove(w, o.encoding()).map(Some);
+    }
+    if reshaped(o, s, b)
+        && let Some(f) = undo_reset(w, b)?
+    {
+        return Ok(Some(f));
     }
     let here = was_there(b);
     let slot = present_slot(s, o.encoding());
@@ -227,8 +244,9 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 // now and before, the key reads as the join of its live records; the undo goes
                 // into those now live, else into the records the edit wrote
                 let Some(&first) = ids.first() else { continue };
-                let live = cur.map(|c| c.live_ids(k)).unwrap_or_default();
-                let sub = cur.and_then(|c| entry_frag(c, first, k));
+                // (without those the commit made, which go)
+                let live: Vec<&Eid> = cur.map(|c| c.live_ids(k)).unwrap_or_default().into_iter().filter(|id| !u.made(&id.dot)).collect();
+                let sub = cur.and_then(|c| key_state(c, &live).or_else(|| c.record_frag(first).cloned()));
                 let pre = if let Some(Fragment::Map(p)) = &prev { entry_frag(p, first, k) } else { None };
                 let Some(c) = undo_at(w, u, &f, sub.as_ref(), pre.as_ref(), here, false)? else { continue };
                 match cur {
@@ -371,7 +389,7 @@ fn tells_at(u: &Undone, o: &Fragment, b: Option<&Fragment>) -> bool {
         (Fragment::Struct(x), Some(b @ Fragment::Struct(_))) => x.fields.iter().all(|(id, f)| tells_at(u, f, b.step(&Step::Field(*id)))),
         (Fragment::Enum(x), Some(b @ Fragment::Enum(_))) => x.case.is_none() && x.payloads.iter().all(|(id, f)| tells_at(u, f, b.step(&Step::Case(*id)))),
         (Fragment::Seq(x), Some(Fragment::Seq(b))) => crate::seq_span::expand(x.elems().clone()).iter().all(|(d, el)| {
-            el.created.is_some() && u.made(d) || crate::seq_span::find(b.elems(), d).is_some_and(|(_, e)| e.created.is_some())
+            el.created.is_some() && u.made(d) || b.holding(d).is_some_and(|e| e.created.is_some())
         }),
         _ => false,
     }

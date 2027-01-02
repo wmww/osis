@@ -39,6 +39,17 @@ impl Missed {
     pub fn any(&self) -> bool {
         *self != Missed { work: self.work, ..Missed::default() }
     }
+    fn add(&mut self, o: Missed) {
+        self.dots.extend(o.dots);
+        self.keys.extend(o.keys);
+        self.spans.extend(o.spans);
+        self.more |= o.more;
+        self.all |= o.all;
+        self.place |= o.place;
+        self.blocks.extend(o.blocks);
+        self.chunks.extend(o.chunks);
+        self.work += o.work;
+    }
 }
 
 thread_local! {
@@ -93,6 +104,16 @@ pub fn asking<R>(f: impl FnOnce() -> R) -> (R, BTreeMap<u32, Missed>) {
     let _before = Before(MISSED.replace(Some(BTreeMap::new())));
     let r = f();
     (r, MISSED.take().unwrap_or_default())
+}
+
+/// `asking` of the collections from `ids` on alone: what was missed of others is missed by whoever asks outside.
+pub fn asking_of<R>(ids: std::ops::RangeFrom<u32>, f: impl FnOnce() -> R) -> (R, BTreeMap<u32, Missed>) {
+    let (r, mut others) = asking(f);
+    let own = others.split_off(&ids.start);
+    for (id, m) in others {
+        if m.any() { Of(id).miss(|x| x.add(m)) } else { Of(id).worked(m.work) }
+    }
+    (r, own)
 }
 
 /// Whether anything was missed outside `asking` since the last call: an answer went out that took what is not loaded for what
@@ -435,7 +456,8 @@ impl<K: Rec, V> Recs<K, V> {
     }
     /// The first record `f` takes.
     pub(crate) fn find(&self, mut f: impl FnMut(&K, &V) -> bool) -> Option<(&K, &V)> {
-        let x = self.held.iter().find(|(k, v)| f(k, v));
+        // (a record not covered is known in part: another may take it)
+        let x = self.held.iter().find(|(k, v)| self.part.as_ref().is_none_or(|p| p.has(k.dot())) && f(k, v));
         if let (None, Some(p)) = (&x, &self.part) {
             // (once those missed already are loaded, it may be found)
             p.of.miss(|m| m.more |= !m.any());
@@ -470,7 +492,11 @@ impl<K: Rec, V> Recs<K, V> {
     }
     /// Held in part from now on as the state's collection `id`, none of it loaded.
     pub(crate) fn set_part(&mut self, id: u32) {
-        self.part = Some(Box::new(Part::new(id)));
+        self.hold_in(Part::new(id));
+    }
+    /// Held in part from now on, `part` of it loaded.
+    pub(crate) fn hold_in(&mut self, part: Part) {
+        self.part = Some(Box::new(part));
     }
     /// Held whole from now on, if every record was loaded: whether it is.
     pub(crate) fn hold_whole(&mut self) -> bool {

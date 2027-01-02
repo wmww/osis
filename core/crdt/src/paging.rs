@@ -4,6 +4,7 @@
 //! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
 use crate::fragment::{Bag, Eid, Encoding, Fragment, Map, Meta, Set, Struct};
+use crate::before::child;
 use crate::recs::DotRange;
 use crate::seq::Seq;
 use crate::state::SlotRef;
@@ -350,8 +351,8 @@ impl Fragment {
     /// leaf here).
     pub fn step(&self, s: &Step) -> Option<&Fragment> {
         match (s, self) {
-            (Step::Field(id), Fragment::Struct(x)) => x.fields.get(id),
-            (Step::Case(id), Fragment::Enum(x)) => x.payloads.get(id),
+            (Step::Field(id), Fragment::Struct(x)) => child(&x.fields, *id),
+            (Step::Case(id), Fragment::Enum(x)) => child(&x.payloads, *id),
             (Step::Entry(id), Fragment::Map(m)) => m.entries.get(id)?.frag.as_deref(),
             _ => None,
         }

@@ -229,8 +229,11 @@ fn beside_a_long_history() {
         let who = [1, 2].map(|i| nodes[i].engine.node_actor());
         let (c, write) = measured(&mut nodes[1], |p| add(p, t, "new"));
         let pk = nodes[1].engine.package(&c).unwrap().unwrap();
+        // (asked before, so that what each part writes is known)
+        nodes[1].engine.check_revertible(&c).unwrap();
+        let (_, asked) = measured(&mut nodes[1], |p| assert!(p.engine.check_revertible(&c).unwrap()));
         let p = &mut nodes[0];
-        let mut out = vec![("a write", Flat, write)];
+        let mut out = vec![("a write", Flat, write), ("whether it can be undone", Flat, asked)];
         let mut go = |what, grows, f: &mut dyn FnMut(&mut Peer)| out.push((what, grows, measured(p, f).1));
         go("its arrival", Flat, &mut |p| _ = p.receive(&pk).unwrap());
         go("one older than all arriving", Flat, &mut |p| _ = p.receive(&late).unwrap());

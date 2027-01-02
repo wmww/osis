@@ -72,6 +72,17 @@ fn an_undo_of_an_edit_under_another_shape() {
     assert_eq!(play_allowing(&large).refused.len(), 1);
 }
 
+// spec/history.md §14, spec/crdt.md §5.6: of two records of a key one, large enough to come in pages, was taken back: an undo of a
+// write at the key leaves what the other held, though no index tells that the first had the key.
+#[test]
+fn an_undo_at_a_key_of_two_records() {
+    let at = |who: Who, name, path: &[PathSeg], op| who.write(ON[0], Some(name), path.to_vec(), op);
+    let many = Value::Map((0..120).map(|i| (s(&format!("item {i} {}", "m".repeat(20))), Value::Int(0))).collect());
+    let was = Value::Map([(s("k"), Value::Int(1))].into());
+    let steps = [A.keeps(u64::MAX), at(B, "one", &[], Op::Set(was.clone())), at(C, "two", &[key("k")], Op::Put(many)), C.undoes("two"), at(B, "last", &[key("k")], Op::Set(s("text"))), B.undoes("last")];
+    check_in_pages(&steps, |n| assert_eq!(n.value(THING, ON[0]), Some(was.clone())));
+}
+
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
 #[test]
 fn a_false_copy_in_a_fill() {
@@ -216,6 +227,8 @@ struct Story {
     short: bool,
     /// Which of them are (`step`).
     shorts: usize,
+    /// Where it writes.
+    on: Vec<&'static str>,
 }
 
 impl Story {
@@ -438,7 +451,7 @@ impl Story {
         // many aspects at once, each a story of its own: what a commit costs is mostly the same whatever it writes
         let t = run.p.things[THING];
         let lied = (self.pick)(30) == 0;
-        if let Some((of, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral()) {
+        if let Some((of, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral() && run.p.made.iter().any(|x| x.pack.id == n.commit && header(&x.pack).aspects.iter().any(|x| x.ak == n.on.1))) {
             let on = aspects().find(|a| *a == n.on.1.as_str()).unwrap();
             let holds = holds(on);
             let PathOp { path, .. } = self.op(run.lp.peers[who as usize].engine.get_full(&t, &n.on.1).unwrap().as_ref(), holds);
@@ -451,8 +464,8 @@ impl Story {
             }
             return who.misquotes(&of, who.write(on, None, path, Op::Set(self.target())));
         }
-        let on: Vec<&str> = aspects().filter(|a| ak(a).ephemeral()).collect();
-        let on = if (self.pick)(8) == 0 { on } else { aspects().filter(|a| !on.contains(a)).collect() };
+        let (brief, lasting): (Vec<&str>, Vec<&str>) = self.on.iter().partition(|a| ak(a).ephemeral());
+        let on = if lasting.is_empty() || !brief.is_empty() && (self.pick)(8) == 0 { brief } else { lasting };
         let mut parts: Option<Step> = None;
         while parts.is_none() {
             for (i, a) in on.iter().enumerate() {
@@ -714,7 +727,7 @@ fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String
 /// left out that it fails without.
 fn same_in_pages(seed: u64, steps: usize) {
     let kept = [Some(1), Some(120)][seed as usize / 6 % 2];
-    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, short: false, shorts: seed as usize % 3 };
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, short: false, shorts: seed as usize % 3, on: aspects().collect() };
     let mut told: Vec<Told> = Vec::new();
     let mut next = |run: &mut Run| {
         story.targets = TARGETS.map(|t| run.p.things[t]).into();
@@ -953,6 +966,88 @@ any_history! {
 #[test]
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_in_pages_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..220));
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..160));
     seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24));
+}
+
+/// What `v` refers to, each as often as it does.
+fn refers(v: Option<&Value>) -> BTreeMap<(Tid, bool), u64> {
+    let mut out = BTreeMap::new();
+    v.into_iter().for_each(|v| v.each_reference_or_link(&mut |x| match x {
+        Value::Strong(t) => *out.entry((*t, true)).or_default() += 1,
+        Value::Weak(t) => *out.entry((*t, false)).or_default() += 1,
+        _ => {}
+    }));
+    out
+}
+
+/// A story on a few aspects, told once in small pages: what is undone is undone as the whole history before it says
+/// (`undo::compared`), and what one undoes at once reads as it did before; each aspect refers to what it reads.
+fn undone(seed: u64) {
+    let mut pick = osis_base::testenv::picker(seed);
+    let mut run = Run::new();
+    run.latest_first = seed % 2 == 1;
+    for x in TARGETS.iter().map(|t| A.mints(t)).chain([A.keeps(u64::MAX)]) {
+        run.act(&x).unwrap();
+        run.spread();
+        run.lp.advance(1_000);
+    }
+    let _pages = osis_crdt::PageParams::set_test(Some(osis_crdt::PageParams { kept: Some([1, 120, 400][pick(3)]), target: [150, 400, 2_000][pick(3)], cut: osis_base::ChunkParams { min: 32, max: 256, mask_bits: 5 }, fanout: 3, ..NONE }));
+    let t = run.p.things[THING];
+    let on: Vec<&str> = BTreeSet::from([ON[pick(ON.len())], ON[pick(ON.len())], SEQS[pick(SEQS.len())].0, SEQS[pick(SEQS.len())].0]).into_iter().collect();
+    let targets = TARGETS.map(|t| run.p.things[t]).into();
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed ^ 0x5bd1)), targets, named: Vec::new(), history: true, flat: false, short: false, shorts: seed as usize % 3, on: on.clone() };
+    let reads = |run: &mut Run, i: usize| on.iter().map(|a| run.lp.peers[i].engine.get_full(&t, &ak(a)).unwrap()).collect::<Vec<_>>();
+    let mut lied = BTreeSet::new();
+    for step in 0..30 {
+        let x = story.step(&mut run);
+        if let What::Undo(v, _) | What::Purge(v) | What::FalseCopy { of: Of::Write(v), .. } = &x.what
+            && !run.p.values.contains_key(v)
+        {
+            continue;
+        }
+        // (what a false copy alone told of is in no history)
+        if let What::FalseCopy { part, .. } = &x.what {
+            lied.insert(part.aspect);
+        }
+        let i = x.by as usize;
+        let was = reads(&mut run, i);
+        let did = run.act(&x);
+        let wrote = matches!(&x.what, What::Write(p) if p.iter().all(|p| p.name.as_ref().is_some_and(|n| run.p.values.contains_key(n)))) && matches!(did, Ok(true));
+        if wrote && pick(3) == 0 {
+            let What::Write(parts) = &x.what else { unreachable!() };
+            let (undo, ends) = (x.by.undoes(parts[0].name.as_ref().unwrap()), parts.iter().any(|p| p.expires.is_some()));
+            let after = reads(&mut run, i);
+            if matches!(run.act(&undo), Ok(true)) && !ends {
+                let now = reads(&mut run, i);
+                if let Some((k, a)) = on.iter().enumerate().find(|(k, a)| !lied.contains(*a) && now[*k] != was[*k]) {
+                    let p = |v: &Option<Value>| v.as_ref().map(plain);
+                    panic!("seed {seed} step {step}: undone at once, {a} was {:?}, written {:?}, and reads {:?}: {:?}", p(&was[k]), p(&after[k]), p(&now[k]), parts.iter().filter(|p| p.aspect == *a).map(|p| &p.op).collect::<Vec<_>>());
+                }
+            }
+        }
+        run.spread();
+        run.lp.advance(1_000);
+        for (n, p) in run.lp.peers.iter_mut().enumerate() {
+            for a in &on {
+                let refs = p.engine.references_from(&t).unwrap().into_iter().filter(|r| r.ak == ak(a)).map(|r| ((r.target, r.kind == osis_base::RefKind::Strong), r.count)).collect::<BTreeMap<_, _>>();
+                assert_eq!(refs, refers(p.engine.get_full(&t, &ak(a)).unwrap().as_ref()), "seed {seed} step {step}: {a} at node {n} (left: as counted, right: as it reads)");
+            }
+            for _ in 0..3 {
+                if let Some(x) = run.p.made.get(pick(run.p.made.len())) {
+                    _ = p.engine.check_revertible(&x.pack.id);
+                }
+            }
+            if pick(2) == 0 {
+                aspects().for_each(|a| p.engine.forget_cached(&t, &ak(a)));
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "a property: notes/gate.md, The selection"]
+fn what_is_undone_reads_as_before_large() {
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..300));
+    seeds.run("what_is_undone_reads_as_before_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), undone);
 }

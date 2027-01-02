@@ -202,7 +202,7 @@ impl Seq {
     }
     /// A record by which the sequence is present whatever a join of `x` takes (`Fragment::witness`): one `x` writes nothing of.
     pub(crate) fn witness(&self, x: Option<&Seq>) -> Option<Seq> {
-        let found = self.elems.iter().find(|(k, e)| any_written(&[((*k).clone(), (*e).clone())].into(), self.text) && x.is_none_or(|x| !crate::seq_span::overlaps(&x.elems, k, e.span.max(1))));
+        let found = self.known().find(|(k, e)| is_written(k, e, self.text) && x.is_none_or(|x| !crate::seq_span::overlaps(&x.elems, k, e.span.max(1))));
         if let (None, Some(p)) = (&found, &self.part) {
             p.of.miss(|m| m.more |= !m.any());
         }
@@ -238,7 +238,15 @@ impl Seq {
     }
     /// Held in part from now on as the state's collection `id`, none of it loaded.
     pub(crate) fn set_part(&mut self, id: u32) {
-        self.part = Some(Box::new(Part::new(id)));
+        self.hold_in(Part::new(id));
+    }
+    /// Held in part from now on, `part` of it loaded.
+    pub(crate) fn hold_in(&mut self, part: Part) {
+        self.part = Some(Box::new(part));
+    }
+    /// Its records that are loaded as all that write them are known: one not covered may be taken by another.
+    fn known(&self) -> impl Iterator<Item = (&Dot, &SeqElem)> {
+        self.elems.iter().filter(|(d, e)| self.part.as_ref().is_none_or(|p| p.reaches(Some(d), Some(&nth(d, e.span.max(1))))))
     }
     /// Held whole from now on, if every record was loaded: whether it is.
     pub(crate) fn hold_whole(&mut self) -> bool {
@@ -779,7 +787,7 @@ pub(crate) fn inner_max(s: &Seq, valued: bool) -> Option<Stamp> {
 /// in part (a placement held in part attached) are written if a visible element is placed (it
 /// has a creation or content that reads); else, if none loaded is, the lookup misses them all.
 pub(crate) fn has_written(s: &Seq) -> bool {
-    if any_written(&s.elems, s.text) {
+    if s.known().any(|(d, e)| is_written(d, e, s.text)) {
         return true;
     }
     let Some(p) = &s.part else { return false };
@@ -790,15 +798,13 @@ pub(crate) fn has_written(s: &Seq) -> bool {
     false
 }
 
-/// Whether a record holds a presence-counting write (`has_written` of the records loaded).
-fn any_written(m: &Elems, text: bool) -> bool {
-    m.iter().any(|(d, e)| {
-        let creation = e.creation_counts(text);
-        (creation && e.created.is_some())
-            || e.pos.iter().any(|p| creation || p.0.dot != *d)
-            || e.deleted.is_some()
-            || matches!(&e.content, SeqContent::Frag(f) if f.present() || f.reset().is_some())
-    })
+/// Whether record `e` of `d` holds a presence-counting write (`has_written`).
+fn is_written(d: &Dot, e: &SeqElem, text: bool) -> bool {
+    let creation = e.creation_counts(text);
+    (creation && e.created.is_some())
+        || e.pos.iter().any(|p| creation || p.0.dot != *d)
+        || e.deleted.is_some()
+        || matches!(&e.content, SeqContent::Frag(f) if f.present() || f.reset().is_some())
 }
 
 /// Whether any record exists (emptiness, §4.2). Records held in part (a placement held in part

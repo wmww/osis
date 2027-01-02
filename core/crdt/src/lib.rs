@@ -5,6 +5,7 @@
 
 mod access;
 mod delta;
+mod before;
 mod changes;
 mod codec;
 mod copies;
@@ -81,6 +82,7 @@ mod tests_undo;
 #[cfg(test)]
 mod tests_winners;
 
+pub use before::{BEFORE, Before};
 pub use changes::Changes;
 pub use winners::{Kind, Place, Winners, Won};
 pub use held::{BUCKET, Body, BodyWrites, Corrupt, Held, MemRows, Row, Rows};
@@ -90,7 +92,7 @@ pub use codec::{LinkTree, PageAt, TreePlace, decode_delta, decode_snapshot, enco
 pub use error::Error;
 pub use fragment::{BagKind, Bag, CaseWrite, Eid, Elem, Encoding, Entry, Key, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
 pub use delta::{DeltaBuilder, out_of_profile};
-pub use touch::{moves, present_at, shapes, touches};
+pub use touch::{moves, shapes, touches};
 pub use access::value_at;
 pub use ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values, remove, replace, reset_entries};
 pub use undo::{Undone, restores, tells_before, undo};
@@ -101,7 +103,7 @@ pub use page_join::Joined;
 pub use page_index::{PageIndex, Wanted};
 pub use page::{MemoryPages, PageError, PageParams, PageSink, PageSource, PageWalk, Paged, StoredPage, TestPages, Unpaged};
 pub use paging::{Paths, Step};
-pub use recs::{DotRange, Missed, asking, of_loaded, unasked};
+pub use recs::{DotRange, Missed, asking, asking_of, of_loaded, unasked};
 pub use state::SlotRef;
 pub use seq::{Anchor, Seq, SeqContent, SeqElem};
 pub use seq_diff::changes;

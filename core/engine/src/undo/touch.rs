@@ -1,6 +1,6 @@
 //! The undo index: per aspect, which held parts write each position (`osis_crdt::touches`), so
 //! the state before a commit is joined from the parts writing the undone delta's positions
-//! (`undo::kept_before`) and a restoring undo finds the aspect's parts not fetched yet without
+//! (`undo::before`) and a restoring undo finds the aspect's parts not fetched yet without
 //! walking its history (`undo::history_tells`). Derived from held bodies, built for an aspect at
 //! its first undo check and kept up to date from there: every change of a commit's `Meta`
 //! (`Core::put_meta`, `take_meta`) marks the commit due on the indexed aspects it lists, and the
@@ -9,7 +9,7 @@
 //! (`Core::rollback_to`) and when it outgrows `TOUCHES_MAX`.
 //!
 //! What it gives (release build): whether a commit can be undone, asked again after each edit, takes 0.2 ms;
-//! joining every kept part instead (`undo::kept_join`) takes 8 / 216 / 1,450 ms in a text of 100 / 1,000 / 4,000
+//! joining every kept part instead (`undo::joined`) takes 8 / 216 / 1,450 ms in a text of 100 / 1,000 / 4,000
 //! commits kept, 1 / 34 / 110 ms in a map. So it is felt from some hundreds of commits on.
 
 use crate::engine::{Core, Tx};
@@ -41,7 +41,7 @@ struct Aspect {
     /// Held parts per position they write.
     by_pos: BTreeMap<Pos, BTreeSet<Place>>,
     /// The encodings each composite position is written in, by any part filed since the index was begun.
-    shapes: BTreeMap<Pos, BTreeSet<osis_crdt::Encoding>>,
+    shapes: BTreeMap<Pos, BTreeMap<osis_crdt::Encoding, BTreeSet<Place>>>,
     /// What each indexed part was filed under.
     of_part: HashMap<CommitId, (Ts, Vec<Pos>)>,
     /// Parts to read again: their commit's `Meta` changed.
@@ -99,7 +99,7 @@ impl Touches {
         let Some(a) = self.aspects.get_mut(k) else { return };
         for (p, e) in osis_crdt::shapes(f) {
             let size = approx(&p);
-            if a.shapes.entry(p).or_default().insert(e) {
+            if a.shapes.entry(p).or_default().entry(e).or_default().insert(place) {
                 self.bytes = self.bytes.saturating_add(size);
             }
         }
@@ -169,14 +169,17 @@ fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<bool> {
     Ok(true)
 }
 
-/// The indexed parts of `(tid, ak)` an undo of a delta writing `need` reads (`ensure` first):
-/// those writing each position, the composites' own writes above it, and every snapshot. A map
-/// record keyed `k` reads every record of `k`, each with its dot's.
-pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTreeSet<Place> {
+/// The indexed parts of `(tid, ak)` that write at the positions `known` names (`ensure` first):
+/// those writing each position, the composites' own writes above it or there in another encoding, which may hide it, and every
+/// snapshot. A map record keyed `k` names every record of `k`, each with its dot's.
+pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, known: &osis_crdt::Before) -> BTreeSet<Place> {
     let mut out = BTreeSet::new();
     let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return out };
     out.extend(a.snaps.iter().copied());
-    for p in need {
+    for (p, e) in osis_crdt::shapes(known.at()) {
+        out.extend(a.shapes.get(&p).into_iter().flatten().filter(|x| *x.0 != e).flat_map(|x| x.1).copied());
+    }
+    for p in &known.places() {
         for up in (0..p.len()).filter_map(|i| p.get(..i)) {
             out.extend(a.by_pos.get(up).into_iter().flatten().copied());
         }
@@ -197,19 +200,6 @@ pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTree
         }
     }
     out
-}
-
-/// Whether a filed part may write a position `delta` writes at or below in another encoding than it does (`ensure` first): what was
-/// read there depends on all that is written below it. What a snapshot or a part in pages writes is read with the candidates.
-pub(crate) fn mixed(core: &Core, tid: &Tid, ak: &Ak, delta: &osis_crdt::Fragment) -> bool {
-    let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return true };
-    osis_crdt::shapes(delta).iter().any(|(p, e)| a.shapes.get(p).is_some_and(|x| x.iter().any(|x| x != e)))
-}
-
-/// The indexed parts of `(tid, ak)` writing at or below `p`.
-pub(crate) fn inside(core: &Core, tid: &Tid, ak: &Ak, p: &[osis_crdt::Place]) -> BTreeSet<Place> {
-    let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return BTreeSet::new() };
-    below(&a.by_pos, p).flat_map(|(_, s)| s.iter().copied()).chain(a.snaps.iter().copied()).collect()
 }
 
 /// Whether a delta of `(tid, ak)` in history, stamped from `since` on and ordered before `at` is not
