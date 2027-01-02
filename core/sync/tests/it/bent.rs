@@ -87,7 +87,8 @@ fn a_revoked_writer_that_goes_on_gets_nowhere() {
 #[ignore = "property"]
 fn one_that_goes_on_plain() {
     let of = |n: &u64| PARTS[*n as usize];
-    let seeds: Vec<u64> = (0..PARTS.len() as u64).collect();
+    // (but the one that is a default test)
+    let seeds: Vec<u64> = (0..PARTS.len() as u64).filter(|n| PARTS[*n as usize] != Part::Node(osis_base::Role::Write)).collect();
     osis_base::testenv::run_seeds("one_that_goes_on_plain", &seeds, false, |n| format!("{:?}", of(&n)), |n| World::bent(of(&n), &GOES_ON));
 }
 

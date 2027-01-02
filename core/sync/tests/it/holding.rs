@@ -1,9 +1,9 @@
 //! Holding across nodes (spec/sync-set.md §1-§3): what a strong and a role each do once sync carries them. Each on a
 //! fixture copy; the closure's own rules are engine `closure::`.
 
-use crate::harness::{World, actor_of, contacts, grant, fixture_with, siblings};
+use crate::harness::strong_in;
+use crate::harness::{World, actor_of, contacts, fixture_with, grant, hold, siblings};
 use osis_base::{ActorId, Ak, Role, Tid, Value};
-use osis_crdt::{Op, PathOp};
 use osis_engine::Mutation;
 use osis_engine::sync::{Holding, Unit};
 use osis_schema::core_types as ct;
@@ -14,19 +14,19 @@ fn ak() -> Ak {
 
 /// A thing node `i` mints with the actor of `of` as admin (its account's when `None`), held from home, value `v`.
 fn make(w: &mut World, i: usize, of: Option<Tid>, v: &str) -> Tid {
-    let home = w.node(i).account.unwrap().home;
+    let home = w.home(i);
     make_from(w, i, of, home, v)
 }
 
 fn make_from(w: &mut World, i: usize, of: Option<Tid>, from: Tid, v: &str) -> Tid {
     let v = v.to_owned();
-    let admin = of.map_or(w.node(i).account.unwrap().actor, |t| actor_of(w, i, t));
+    let admin = of.map_or(w.actor(i), |t| actor_of(w, i, t));
     w.write(i, |e| {
         // a commit is by one actor: the strong first, by whoever writes `from`, then the thing by its mint admin
         let mut m = Mutation::new();
         let record = e.thing_record(admin, None);
         let t = record.tid();
-        m.op(from, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, from, t, true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.create(record);
@@ -49,8 +49,8 @@ fn granted() -> (World, (Tid, ActorId)) {
     fixture_with("holding granted", || {
         let mut w = contacts();
         let t = make(&mut w, 0, None, "hi");
-        let bob = w.node(1).account.unwrap().actor;
-        w.told(0, t, bob, &grant(Role::Read)).unwrap();
+        let bob = w.actor(1);
+        w.told(0, t, bob, Role::Read);
         w.run();
         (w, (t, bob))
     })
@@ -61,25 +61,13 @@ fn granted() -> (World, (Tid, ActorId)) {
 fn alice_reads_t0() -> (World, (ActorId, ActorId, Tid)) {
     fixture_with("holding alice reads t0", || {
         let mut w = siblings();
-        let (alice, bob) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
+        let (alice, bob) = (w.actor(0), w.actor(1));
         let t0 = make_actor(&mut w, 1, None, "t0");
-        w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-        strong(&mut w, 0, None, t0, true);
+        w.told(1, t0, alice, Role::Read);
+        hold(&mut w, 0, t0);
         w.run();
         (w, (alice, bob, t0))
     })
-}
-
-/// Node `i` adds (`on`) or removes a strong from `from` (its account when `None`) to `t`;
-/// the write's NotHeld strongs.
-fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
-    let from = from.unwrap_or_else(|| w.node(i).account.unwrap().home);
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let v = Value::Strong(t);
-        m.op(from, &ct::HOLDS, PathOp { path: vec![], op: if on { Op::Add(v) } else { Op::Remove(v) } }).unwrap();
-        e.commit(m).unwrap();
-    });
 }
 
 /// Node `i` lowers the record grant of `of`'s actor on `t` to `to` (revokes it at `None`), leaving `t`
@@ -114,10 +102,10 @@ fn a_node_roots_strongs_reach_no_other_node() {
         let mut m = Mutation::new();
         let x = e.new_thing(&mut m, e.node_actor());
         m.set(x, &ak(), &Value::Str("mine".into())).unwrap();
-        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
+        strong_in(&mut m, n, x, true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
-        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
+        strong_in(&mut m, n, y, true).unwrap();
         (x, e.commit(m).unwrap().unwrap())
     });
     w.run();
@@ -133,8 +121,8 @@ fn a_node_roots_strongs_reach_no_other_node() {
 fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, ActorId) {
     let t0 = if of_t0 { make_actor(w, 0, None, "v1") } else { make(w, 0, None, "v1") };
     let t1 = make(w, 0, of_t0.then_some(t0), "v2");
-    strong(w, 0, Some(t0), t1, true);
-    (t0, t1, w.node(1).account.unwrap().actor)
+    w.strong(0, t0, t1, true);
+    (t0, t1, w.actor(1))
 }
 
 // spec/sync-judgement.md §6 (Lowered to sync): Alice,
@@ -146,13 +134,13 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     let mut w = contacts();
     w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
-    w.told(0, t1, bob, &grant(Role::Read)).unwrap();
+    w.told(0, t1, bob, Role::Read);
     w.run();
     lower_record_grant(&mut w, 0, t1, t0, Some(Role::Sync));
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None);
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept));
-    strong(&mut w, 1, None, t1, true);
+    hold(&mut w, 1, t1);
     w.run();
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob holds it later and reads");
 }
@@ -165,8 +153,8 @@ fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
     let mut w = contacts();
     w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
-    w.told(0, t1, bob, &grant(Role::Read)).unwrap();
-    strong(&mut w, 1, None, t1, true);
+    w.told(0, t1, bob, Role::Read);
+    hold(&mut w, 1, t1);
     w.run();
     w.partition(0, 1);
     lower_record_grant(&mut w, 0, t1, t0, None);
@@ -184,7 +172,7 @@ fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
 /// derived) and revokes T0's record grant on it.
 fn unlinked_t2(w: &mut World, t0: Tid, alice: ActorId) -> Tid {
     let t2 = make_in(w, 2, t0, "t2");
-    w.told(2, t2, alice, &grant(Role::Sync)).unwrap();
+    w.told(2, t2, alice, Role::Sync);
     lower_record_grant(w, 2, t2, t0, None);
     t2
 }
@@ -197,17 +185,17 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: ActorId) -> Tid {
 fn a_reader_revoked_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
     w.expect_lost(0);
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let t0 = make_actor(&mut w, 2, None, "t0");
-    w.told(2, t0, alice, &grant(Role::Read)).unwrap();
+    w.told(2, t0, alice, Role::Read);
     w.run();
-    strong(&mut w, 0, None, t0, true);
+    hold(&mut w, 0, t0);
     let t1 = make_in(&mut w, 1, t0, "t1");
-    strong(&mut w, 0, None, t1, true);
+    hold(&mut w, 0, t1);
     w.run();
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1 through T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice, new: None, retain: None })).unwrap();
-    w.told(2, t1, alice, &grant(Role::Sync)).unwrap();
+    w.lower(1, t0, alice, None);
+    w.told(2, t1, alice, Role::Sync);
     w.run();
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
@@ -222,13 +210,13 @@ fn make_in(w: &mut World, i: usize, of: Tid, v: &str) -> Tid {
 /// `also` written on `x` in the same commit: the thing and the commit.
 fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeBy) -> (Tid, osis_base::CommitId) {
     let v = v.to_owned();
-    let d = w.node(1).account.unwrap().home;
+    let d = w.home(1);
     let admin = actor_of(w, 1, admin);
     w.write(1, |e| {
         let mut m = Mutation::new();
         let record = e.thing_record(admin, None);
         let y = record.tid();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
+        strong_in(&mut m, d, y, true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.create(record);
@@ -248,11 +236,11 @@ fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeB
 #[test]
 fn a_section_of_a_thing_not_held_stays_sealed() {
     let mut w = contacts();
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let t0 = make_actor(&mut w, 1, None, "t0");
     let x = make_in(&mut w, 1, t0, "x");
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t0, true);
+    w.told(1, t0, alice, Role::Read);
+    hold(&mut w, 0, t0);
     w.run();
     let (y, c) = make_beside(&mut w, t0, "y", x, osis_base::PurgeBy::Writer);
     w.run();
@@ -281,22 +269,22 @@ fn a_section_of_a_thing_not_held_stays_sealed() {
 fn a_thing_made_beside_its_strong_opens_once_held() {
     for held_first in [true, false] {
         let mut w = contacts();
-        let alice = w.node(0).account.unwrap().actor;
+        let alice = w.actor(0);
         let t0 = make_actor(&mut w, 1, None, "t0");
-        w.told(1, t0, alice, &grant(Role::Read)).unwrap();
+        w.told(1, t0, alice, Role::Read);
         if held_first {
-            strong(&mut w, 0, None, t0, true);
+            hold(&mut w, 0, t0);
             w.run();
         }
         let y = make_in(&mut w, 1, t0, "y");
         let (z, _) = make_beside(&mut w, t0, "z", y, osis_base::PurgeBy::Admin);
         if !held_first {
-            strong(&mut w, 0, None, t0, true);
+            hold(&mut w, 0, t0);
         }
         w.run();
         assert_eq!(value(&mut w, 0, &y), Some(Value::Str("x2".into())), "held first {held_first}: Alice reads Y");
         assert_eq!(value(&mut w, 0, &z), None, "held first {held_first}: Z is not held");
-        strong(&mut w, 1, Some(t0), z, true);
+        w.strong(1, t0, z, true);
         w.run();
         assert_eq!(value(&mut w, 0, &z), Some(Value::Str("z".into())), "held first {held_first}: Alice reads Z");
     }
@@ -311,18 +299,16 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
 // alone, takes Y -> X and reads X again from the store.
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
-    let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
-    w.cap = crate::harness::WIDE_CAP;
+    let (mut w, t, s) = crate::harness::history::three(Role::Write, 2);
     // node 1 keeps T in a blind store: its kept unit carries T's readable closure
-    let s = Unit::Kept(s);
     let actor = actor_of(&mut w, 0, t);
     // in one commit with its strong, so that what is left of the commit is judged on
-    let me = w.node(0).account.unwrap().actor;
+    let me = w.actor(0);
     let x = w.write(0, |e| {
         let mut m = Mutation::new();
         let x = m.create(e.thing_record(me, None));
         m.set(x, &ak(), &Value::Str("x".into())).unwrap();
-        m.op(t, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
+        strong_in(&mut m, t, x, true).unwrap();
         e.commit(m).unwrap();
         x
     });
@@ -337,9 +323,9 @@ fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
     assert!(of_x(&mut w) > 0, "X's value under S at node 1");
     w.partition(0, 2);
     w.partition(1, 2);
-    strong(&mut w, 2, Some(y), x, true);
+    w.strong(2, y, x, true);
     w.power_off(2);
-    strong(&mut w, 0, Some(t), x, false);
+    w.strong(0, t, x, false);
     // the release waits a pass, the delete of what it covered another (spec/commits.md §4
     // Acts on a verdict), each ending at `PASS_WAIT_MS` with node 2 away
     w.advance(2 * (osis_proto::limits::PASS_WAIT_MS + 1));
@@ -406,31 +392,26 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
 }
 
 // spec/permissions.md §1.3, spec/sync-set.md §2: Bob's node 1 makes T0 and grants Alice read on it; his node 2
-// mints T2 with admin T0, grants Alice sync on T2, untold, and revokes T0's record grant (`to` None) or lowers it to
-// sync. Only then does Alice hold T0, whose unit carries T2's minting: she reads T0, and none of T2.
-fn later_reader_reads_nothing(to: Option<Role>) {
+// mints T2 with admin T0, grants Alice sync on T2, untold, and revokes T0's record grant. Only then does Alice hold T0, whose unit carries T2's minting: she reads T0, and none of T2.
+#[test]
+fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
     let mut w = siblings();
     for i in 0..3 {
         w.expect_lost(i);
     }
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let t0 = make_actor(&mut w, 1, None, "t0");
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
+    w.told(1, t0, alice, Role::Read);
     w.run();
     let t2 = make_in(&mut w, 2, t0, "t2");
     w.write(2, |e| e.grant(&t2, alice, &grant(Role::Sync))).unwrap();
-    lower_record_grant(&mut w, 2, t2, t0, to);
+    lower_record_grant(&mut w, 2, t2, t0, None);
     w.run();
-    strong(&mut w, 0, None, t0, true);
+    hold(&mut w, 0, t0);
     w.run();
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "to {to:?}: Alice reads T0");
-    assert_eq!(value(&mut w, 0, &t2), None, "to {to:?}: Alice reads T2 no more");
-    assert!(!holds_value(&mut w, 0, &t2), "to {to:?}: Alice holds T2's value");
-}
-
-#[test]
-fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
-    later_reader_reads_nothing(None);
+    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
+    assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
+    assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
 }
 
 // spec/sync-set.md §2 (Kept units at readers: a blind store's naming founds the unit at a reader on a
@@ -443,10 +424,10 @@ fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
 fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     let mut w = contacts();
     w.expect_lost(1);
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let t0 = make_actor(&mut w, 1, None, "t0");
-    w.told(1, t0, alice, &grant(Role::Sync)).unwrap();
-    strong(&mut w, 0, None, t0, true);
+    w.told(1, t0, alice, Role::Sync);
+    hold(&mut w, 0, t0);
     w.run();
     let t = make_in(&mut w, 1, t0, "t");
     w.write(1, |e| e.grant(&t, alice, &grant(Role::Read))).unwrap();
@@ -454,7 +435,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     w.run();
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "Bob keeps T in a blind store");
     assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
+    w.told(1, t0, alice, Role::Read);
     w.run();
     assert!(w.store(0).syncs().contains_key(&Unit::Kept(t)), "T's kept unit founded at Alice");
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
@@ -473,10 +454,10 @@ fn chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
     let (mut w, (_, bob, t0)) = alice_reads_t0();
     let t1 = make_in(&mut w, 1, t0, "t1");
     if key1 {
-        w.told(1, t1, bob, &grant(Role::Admin)).unwrap();
+        w.told(1, t1, bob, Role::Admin);
     }
     let t2 = make_in(&mut w, 1, t1, "t2");
-    w.told(1, t2, bob, &grant(Role::Admin)).unwrap();
+    w.told(1, t2, bob, Role::Admin);
     w.run();
     (w, (t0, t1, t2))
 }
@@ -511,7 +492,7 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
     for to in [Some(Role::Sync), None] {
         let (mut w, t0, t1, t2) = chain_of_three(true);
         w.expect_lost(0);
-        strong(&mut w, 0, None, t2, true);
+        hold(&mut w, 0, t2);
         w.run();
         assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())));
         lower_record_grant(&mut w, 1, t2, t1, to);
@@ -533,11 +514,11 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     let (mut w, (t, bob)) = granted();
     w.expect_lost(1);
-    strong(&mut w, 1, None, t, true);
+    hold(&mut w, 1, t);
     w.run();
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
     assert!(holds_value(&mut w, 1, &t));
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
+    w.lower(0, t, bob, Some(Role::Sync));
     w.run();
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
@@ -559,20 +540,20 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
 #[test]
 fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     let mut w = contacts();
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let t = make(&mut w, 1, None, "bob");
-    w.told(1, t, alice, &grant(Role::Write)).unwrap();
-    strong(&mut w, 0, None, t, true);
+    w.told(1, t, alice, Role::Write);
+    hold(&mut w, 0, t);
     w.run();
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
     // both before the node sends anything
-    let a0 = w.node(0).account.unwrap().home;
+    let a0 = w.home(0);
     w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak(), &Value::Str("alice".into())).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
-        m.op(a0, &ct::HOLDS, PathOp { path: vec![], op: Op::Remove(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, a0, t, false).unwrap();
         e.commit(m).unwrap();
     });
     w.run();
@@ -587,19 +568,19 @@ fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     let mut w = siblings();
     w.expect_lost(0);
     let t0 = make(&mut w, 1, None, "v1");
-    let alice = w.node(0).account.unwrap().actor;
+    let alice = w.actor(0);
     let k = make(&mut w, 1, None, "k");
     let k = actor_of(&mut w, 1, k);
     for h in [alice, k] {
-        w.told(1, t0, h, &grant(Role::Read)).unwrap();
+        w.told(1, t0, h, Role::Read);
     }
-    strong(&mut w, 0, None, t0, true);
+    hold(&mut w, 0, t0);
     w.run();
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
     w.partition(0, 1);
     w.partition(0, 2);
     for (i, h) in [(2, alice), (1, k)] {
-        w.write(i, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: h, new: None, retain: None })).unwrap();
+        w.lower(i, t0, h, None);
         w.flush();
     }
     w.heal();

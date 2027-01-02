@@ -145,7 +145,7 @@ fn sets(w: &mut World, x: &mut Story, i: usize, t: Tid, v: &str) {
 }
 
 fn lowers(w: &mut World, i: usize, t: Tid, who: ActorId) {
-    w.write(i, |e| e.lower(&t, &Lowering { actor: who, new: None, retain: None })).unwrap();
+    w.lower(i, t, who, None);
 }
 
 /// The story up to where the hostile node, revoked where its part says so, is still away and has not heard.
@@ -175,7 +175,7 @@ fn scene(part: Part) -> (World, Story) {
         let me = w.engine(ALICE).node_actor();
         x.ear.did(ALICE, Act::Thing(a, me));
     }
-    let eve = w.node(EVE).account.unwrap().actor;
+    let eve = w.actor(EVE);
     let gives = match part {
         Part::Writer | Part::Member => Some(Role::Write),
         Part::Store => Some(Role::Sync),
@@ -185,8 +185,8 @@ fn scene(part: Part) -> (World, Story) {
     let twin = matches!(part, Part::Node(_)).then_some(Role::Sync);
     for (i, role) in [(FRIEND, Some(Role::Write)), (STORE, Some(Role::Sync)), (EVE, gives), (TWIN, twin)] {
         if let Some(role) = role {
-            let to = w.node(i).account.unwrap().actor;
-            w.told(ALICE, t, to, &grant(role)).unwrap();
+            let to = w.actor(i);
+            w.told(ALICE, t, to, role);
             hold(&mut w, i, t);
         }
     }
@@ -246,7 +246,7 @@ impl World {
         let mut honest: BTreeSet<ActorId> = HONEST.iter().map(|i| self.node(*i).account.unwrap().actor).collect();
         honest.extend([ALICE, BOB].map(|i| self.engine(i).node_actor()));
         let mine = self.engine(EVE).node_actor();
-        let twin = self.node(TWIN).account.unwrap().actor;
+        let twin = self.actor(TWIN);
         let roles = self.roles_at(EVE);
         let (own, others): (Vec<_>, Vec<_>) = roles.into_iter().partition(|b| b.header.author() == mine);
         let mut made = Vec::new();

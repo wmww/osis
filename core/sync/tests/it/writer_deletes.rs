@@ -4,9 +4,9 @@
 //! unread, node 2 a writer).
 use crate::harness::Step::*;
 use crate::harness::lies::Lie;
-use crate::harness::history::{Gives, Grantee, three};
+use crate::harness::history::{Grantee, three};
 use crate::harness::{World, play};
-use osis_base::{Ak, BlobId, CommitId, PurgeBy, Tid, Value};
+use osis_base::{Ak, BlobId, CommitId, PurgeBy, Role, Tid, Value};
 use osis_blob::{DeleteItem, Unit};
 use osis_engine::Mutation;
 use osis_proto::Code;
@@ -54,13 +54,12 @@ fn held(w: &World, s: &Unit, b: &BlobId) -> bool {
 // holds.
 #[test]
 fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
-    let (mut w, t, s) = three(Gives::Writes, 2);
-    let s = Unit::Kept(s);
+    let (mut w, t, s) = three(Role::Write, 2);
     let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);
     w.run();
     let b = entry(&mut w, 2, &s, &c);
     let old = item(&mut w, 2, &s, b).expect("node 2 writes thing 0");
-    play(&mut w, &[Lower(0, 0, Grantee::Node(2), Gives::Reads), Run]);
+    play(&mut w, &[Lower(0, 0, Grantee::Node(2), Role::Read), Run]);
     assert!(item(&mut w, 2, &s, b).is_none(), "node 2 signs no delete");
     assert_eq!(take(&mut w, &s, old), Code::REFUSED);
     assert!(held(&w, &s, &b), "the blob stays");
@@ -75,7 +74,7 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
 #[test]
 fn a_delete_is_taken_by_whom_it_is_said_to_alone() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Grant(0, 0, 2, Role::Sync), Run]);
     let t = w.history.things[0].0;
     let s = Unit::Kept(t);
     let c = write(&mut w, 0, t, "u:a.0", PurgeBy::AuthorOrAdmin);

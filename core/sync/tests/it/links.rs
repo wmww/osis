@@ -1,8 +1,9 @@
 //! A link's first contact over real connections (spec/links.md §2 First contact):
 //! the redeemer dials the sharer node by the link's peers, shows the link's actor there, and joins the target.
 
+use crate::harness::strong_in;
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, world_of};
+use crate::harness::history::world_of;
 use crate::harness::{World, contacts, fixture, fixture_with, grant, play, two_nodes};
 use osis_base::Role;
 use osis_blob::{ShareLink, Unit};
@@ -83,7 +84,7 @@ fn a_link_text_never_moves_another_things_unit() {
 #[test]
 fn an_ended_link_is_not_redeemed() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Run]);
     let link = w.make_link(0, w.history.things[0].0, Role::Read);
     w.write(0, |e| e.end_link(&actor(&link))).unwrap();
     w.run();
@@ -97,7 +98,7 @@ fn an_ended_link_is_not_redeemed() {
 #[test]
 fn a_link_is_redeemed_for_the_thing_named_last() {
     let mut w = contacts();
-    let (home, me) = (w.node(1).account.unwrap().home, w.node(1).account.unwrap().actor);
+    let (home, me) = (w.home(1), w.actor(1));
     // F, the actor of a thing of node 1's, has a role on T; node 1's own actor has none
     let [m, theirs] = [0, 1].map(|_| w.write(1, |e| {
         let mut x = osis_engine::Mutation::new();
@@ -108,9 +109,9 @@ fn a_link_is_redeemed_for_the_thing_named_last() {
     }));
     let f = w.write(1, |e| e.make_actor(&m)).unwrap().0;
     w.write(1, |e| e.grant(&theirs, f, &grant(Role::Admin))).unwrap();
-    w.write(1, |e| e.lower(&theirs, &osis_engine::flows::Lowering { actor: me, new: None, retain: None })).unwrap();
+    w.lower(1, theirs, me, None);
     assert_eq!(w.engine(1).writes_as(&theirs), Some(f));
-    let (h0, a0) = (w.node(0).account.unwrap().home, w.node(0).account.unwrap().actor);
+    let (h0, a0) = (w.home(0), w.actor(0));
     let t = w.write(0, |e| {
         let mut x = osis_engine::Mutation::new();
         let t = x.create(e.thing_record(a0, None));
@@ -190,7 +191,7 @@ fn a_redeem_whose_key_has_not_come_waits_and_joins_once_it_does() {
     assert!(w.redeeming(1, &link), "waiting");
     w.power_off(1);
     w.power_on(1);
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     while !w.engine(1).grants(&link.target).contains_key(&a1) && w.step_or_wake() {}
     assert!(w.engine(1).grants(&link.target).contains_key(&a1), "joined once the key came");
     assert!(w.now().0 - start.0 < osis_sync::types::FOLLOW_LINK_MS, "within the follow time");
@@ -220,7 +221,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     w.advance(FOLLOW_LINK_MS - 60_000);
     w.heal();
     // one input at a time, so node 0 is cut off right after node 1 writes the join
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     while !w.engine(1).grants(&link.target).contains_key(&a1) && w.step_or_wake() {}
     w.partition(0, 1);
     assert!(w.engine(1).role_on(&link.target).is_some(), "joined within the follow time");
@@ -243,7 +244,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 #[test]
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
-    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor);
+    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.home(0), w.actor(1));
     let peers = w.own_hints(0, p0).unwrap();
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
@@ -284,16 +285,16 @@ fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     w.power_on(1);
     w.run();
     assert!(hinted(&w), "kept across a restart");
-    let joiner = w.node(1).account.unwrap().actor;
-    w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: joiner, new: None, retain: None })).unwrap();
+    let joiner = w.actor(1);
+    w.lower(0, link.target, joiner, None);
     w.run();
-    assert!(!w.engine(1).grants(&link.target).contains_key(&w.node(1).account.unwrap().actor), "node 1's account left");
+    assert!(!w.engine(1).grants(&link.target).contains_key(&w.actor(1)), "node 1's account left");
     assert!(hinted(&w), "kept while its strong names the target");
     // the redeem's strongs, in the account's `holds.0`, go
-    let account = w.node(1).account.unwrap().home;
+    let account = w.home(1);
     w.write(1, |e| {
         let mut m = osis_engine::Mutation::new();
-        m.op(account, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(osis_base::Value::Strong(link.target)) })?;
+        strong_in(&mut m, account, link.target, false)?;
         e.commit(m)
     })
     .unwrap();
@@ -384,13 +385,13 @@ fn a_link_is_redeemed_at_a_node_keeping_its_target_unread() {
     use crate::harness::history::value_ak;
     use crate::harness::script::*;
     let mut w = world_of(0, 3, 3);
-    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Role::Sync), Run]);
     let t = w.history.things[0].0;
-    let store = w.node(1).account.unwrap().actor;
+    let store = w.actor(1);
     let name = w.engine(1).names().into_iter().find(|x| x.0 == store).unwrap().1;
     let mut peers = w.own_hints(0, t).unwrap();
     peers.extend(osis_blob::link_peers(name, w.node(1).key.0, &w.net.items(1), &[]));
-    let home = w.node(0).account.unwrap().home;
+    let home = w.home(0);
     let spec = osis_engine::flows::LinkSpec { target: t, role: Role::Read, until: None, peers, single_use: false };
     let link = w.write(0, |e| e.create_link(&home, &spec)).unwrap().0;
     w.run();
@@ -409,7 +410,7 @@ fn a_link_is_redeemed_at_a_node_keeping_its_target_unread() {
 #[test]
 fn a_link_ends_at_its_end_date() {
     let mut w = three_nodes();
-    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor);
+    let (p0, a0, a1) = (w.node(0).account.unwrap().profile, w.home(0), w.actor(1));
     let peers = w.own_hints(0, p0).unwrap();
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: Some(until), peers, single_use: false };
@@ -460,7 +461,7 @@ fn race() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     w.expect(|i, k| [1, 2].contains(&i) && k.kind == osis_schema::core_types::NotificationKind::OwnWriteInvalid);
     w.pair(0);
     w.run();
-    let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor, w.node(2).account.unwrap().actor);
+    let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.home(0), w.actor(1), w.actor(2));
     let peers = w.own_hints(0, p0).unwrap();
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     w.partition(1, 2);

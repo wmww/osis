@@ -1,34 +1,17 @@
 //! Role commits and key units between nodes: what a store and a reader take of them (spec/sync-store.md §3, §6,
 //! spec/sync-judgement.md §2). What is judged by them: osis-engine's tests.
 
-use crate::harness::history::{Gives, three, value_ak, world_of};
+use crate::harness::history::{three, value_ak};
 use crate::harness::lies::Lie;
-use crate::harness::{World, grant, hold, make};
-use osis_base::{BlobId, CommitId, PurgeBy, Role, Tid, Value};
+use crate::harness::{World, grant};
+use osis_base::{BlobId, CommitId, PurgeBy, Role, Value};
 use osis_engine::Mutation;
-use osis_engine::flows::Lowering;
 use osis_engine::sync::Unit;
 
 /// The blobs of `c` that node `i` has entries of under `s`.
 fn blobs(w: &mut World, i: usize, s: &Unit, c: &CommitId) -> Vec<BlobId> {
     let all = w.store(i).entries(s).unwrap();
     all.into_iter().map(|e| e.blob).filter(|b| w.engine(i).blob_commit(b) == Some(*c)).collect()
-}
-
-/// T of node 0's, which node 1 reads and node 2 keeps in a blind store.
-fn held_three_ways() -> (World, Tid) {
-    let mut w = world_of(0, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
-    let t = make(&mut w, 0);
-    for (i, role) in [(1, Role::Read), (2, Role::Sync)] {
-        let a = w.node(i).account.unwrap().actor;
-        w.told(0, t, a, &grant(role)).unwrap();
-        w.run();
-        hold(&mut w, i, t);
-    }
-    w.run();
-    assert!(w.engine(1).closure_holds(&t) && w.store(2).holding(&Unit::Kept(t)).is_some());
-    (w, t)
 }
 
 /// Whether node `i` has an entry of `b` under S.
@@ -40,7 +23,7 @@ fn has(w: &World, i: usize, s: &Unit, b: &BlobId) -> bool {
 // and the pieces of a list go with their role commit, unstamped, to a reader and to a blind store.
 #[test]
 fn a_role_commit_brings_its_pages_and_its_list() {
-    let (mut w, m) = held_three_ways();
+    let (mut w, m, _) = three(Role::Read, 1);
     let grants: Vec<_> = (1..=254).map(|n| (osis_base::ActorId::from_bytes([n; 32]), Some(grant(Role::Sync)))).collect();
     let paged = w.write(0, |e| e.sign_role(&m, None, &grants, &[])).unwrap().unwrap();
     w.run();
@@ -57,14 +40,14 @@ fn a_role_commit_brings_its_pages_and_its_list() {
     }
 }
 
-// spec/sync-store.md §3 Taken on their own signature: node 1 logs in the key unit of node 0's actor what nobody here can
+// spec/sync-store.md §3 Taken on their own signature: node 2 logs in the key unit of node 0's actor what nobody here can
 // read: a wrap of a suite to come, and bytes under one of today's. Neither the actor's own node nor the blind store keeps
 // or passes on either. A role commit a build cannot read is as never received by reader and store, and taken once a newer
 // one starts.
 #[test]
 fn what_nobody_can_read_enters_no_key_unit() {
-    let (mut w, t) = held_three_ways();
-    let m = w.node(0).account.unwrap().actor;
+    let (mut w, t, _) = three(Role::Read, 1);
+    let m = w.actor(0);
     let s = Unit::Keys(m);
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let junk: Vec<BlobId> = [99, 1].into_iter().map(|suite| {
@@ -74,14 +57,14 @@ fn what_nobody_can_read_enters_no_key_unit() {
         wrap[0] = suite;
         let blob = osis_blob::blob_id(&bytes);
         let e = osis_sync::types::Entry { blob, wrap: osis_blob::Wrap::Open(wrap), stamp: None, class: osis_blob::Class::Durable, expires: None, own: true };
-        assert_eq!(w.store(1).clone().log(&s, e, Some(bytes)).unwrap(), osis_proto::Code::OK);
+        assert_eq!(w.store(2).clone().log(&s, e, Some(bytes)).unwrap(), osis_proto::Code::OK);
         blob
     }).collect();
-    w.write(1, |_| ());
+    w.write(2, |_| ());
     w.run();
     for b in &junk {
-        assert!(has(&w, 1, &s, b), "control: node 1 shows it");
-        assert_eq!([0, 2].map(|i| has(&w, i, &s, b)), [false; 2]);
+        assert!(has(&w, 2, &s, b), "control: node 2 shows it");
+        assert_eq!([0, 1].map(|i| has(&w, i, &s, b)), [false; 2]);
     }
     [1, 2].into_iter().for_each(|i| w.partition(0, i));
     let c = w.write(0, |e| e.sign_role(&t, None, &[(osis_base::ActorId::from_bytes([8; 32]), Some(grant(Role::Sync)))], &[])).unwrap().unwrap();
@@ -111,9 +94,8 @@ fn what_nobody_can_read_enters_no_key_unit() {
 #[test]
 fn a_purge_request_is_content_to_a_store() {
     // alone, or beside so much that its header's list goes by link
-    for (open, many) in [(false, 0u32), (true, 0), (true, 3_000)] {
-        let (mut w, t, _) = three(Gives::Writes, 2);
-        let s = Unit::Kept(t);
+    for (open, many) in [(false, false), (true, false), (true, true)] {
+        let (mut w, t, s) = three(Role::Write, 2);
         let old = w.write(2, |e| {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("old".into())).unwrap().purge_by(t, &value_ak(), PurgeBy::AuthorOrAdmin).unwrap();
@@ -122,16 +104,16 @@ fn a_purge_request_is_content_to_a_store() {
         w.run();
         w.partition(0, 2);
         w.partition(1, 2);
-        let bob = w.node(2).account.unwrap().actor;
-        w.write(0, |e| e.lower(&t, &Lowering { actor: bob, new: Some(grant(Role::Read)), retain: None })).unwrap();
+        let bob = w.actor(2);
+        w.lower(0, t, bob, Some(Role::Read));
         w.run();
         w.power_off(0);
         let c = w.write(2, |e| {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("junk".into())).unwrap();
             m.purge_commit(old, t, value_ak());
-            for n in 0..many {
-                m.set(t, &osis_base::Ak::new(format!("u:a{n}.0")).unwrap(), &Value::Int(1)).unwrap();
+            if many {
+                crate::harness::listed_by_link(&mut m, t);
             }
             e.commit(m).unwrap().unwrap()
         });
@@ -154,8 +136,7 @@ fn a_purge_request_is_content_to_a_store() {
 // still shows it does not bring again.
 #[test]
 fn a_store_keeps_one_blob_of_a_role_commit_whose_keys_are_spent() {
-    let (mut w, t, _) = three(Gives::Reads, 2);
-    let s = Unit::Kept(t);
+    let (mut w, t, s) = three(Role::Read, 2);
     let before = w.engine(0).commit_ids();
     w.write(0, |e| e.rotate_now(&t)).unwrap();
     let first = *w.engine(0).commit_ids().iter().find(|c| !before.contains(c)).unwrap();

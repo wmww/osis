@@ -5,19 +5,18 @@
 //! write itself (its store deleting them, as a deleter holding a cover node 0 lacks would).
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, world_of};
+use crate::harness::history::world_of;
 use crate::harness::lies::Lie;
 use crate::harness::{World, fixture_with, play};
 use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
-use osis_engine::flows::Lowering;
 
 /// Thing 0 kept in a blind store at node 1, its value written by node 0 and held at node 1.
 fn setup() -> (World, Tid, Unit, CommitId) {
     let (mut w, (t, s, c)) = fixture_with("again setup", || {
         let mut w = world_of(0, 2, 2);
-        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+        play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Run]);
         let t = w.history.things[0].0;
         let s = Unit::Kept(t);
         let c = w.set_value(0, t, "v").unwrap();
@@ -136,7 +135,7 @@ fn a_revoke_after_a_restart_logs_again_once_more() {
     restart(&mut w, 0);
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 1, "a restart is no change of ground");
-    w.write(0, |e| e.lower(&t, &Lowering { actor: x, new: None, retain: None })).unwrap();
+    w.lower(0, t, x, None);
     w.run();
     assert_eq!(encryptions(&mut w, &c), before + 2, "the roles moved: logged again once more");
     assert!(!at_store(&mut w, &s, &c).is_empty(), "node 1 holds the write again");

@@ -11,26 +11,6 @@ use osis_engine::{Engine, Mutation};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The role a history grants.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Gives {
-    /// Sync: the actor's nodes keep the thing in a blind store.
-    Syncs,
-    Reads,
-    Writes,
-}
-
-impl Gives {
-    pub fn role(self) -> Role {
-        match self {
-            Gives::Syncs => Role::Sync,
-            Gives::Reads => Role::Read,
-            Gives::Writes => Role::Write,
-        }
-    }
-
-}
-
 /// Who a grant names: node j's account, thing k (thing k's readers hold the role through it),
 /// or the public (spec/permissions.md §1.2: every party reads by it, at most read).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -213,13 +193,13 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
 
 /// Node `i` gives actor `h` role `g` on thing `k`, telling nobody: the actor's nodes enter `k`
 /// only by references they already follow.
-fn give(w: &mut World, i: usize, k: usize, h: Grantee, g: Gives) -> Result<String, String> {
+fn give(w: &mut World, i: usize, k: usize, h: Grantee, g: Role) -> Result<String, String> {
     let (Some(t), Some(actor)) = (thing(w, k), grantee(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
-    w.grants(i, t, actor, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
+    w.grants(i, t, actor, &grant(g)).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` lowers actor `h` on thing `k` to `g`, or revokes it (`None`).
-fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Result<String, String> {
+fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Role>) -> Result<String, String> {
     let (Some(t), Some(actor)) = (thing(w, k), grantee(w, i, h)) else { return Ok("skipped: no such thing or actor".into()) };
     // the lowered actor's nodes, and those reading through it, lose read on t (through a thing,
     // on what it holds roles on too) and writes the lowering left out fall
@@ -229,7 +209,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Res
         let on = |x: &osis_base::Weak| chain || x.0 == t;
         [N::LostAccess, N::OwnWriteInvalid].contains(&k.kind) && k.things.iter().any(on)
     });
-    let new = g.map(|g| grant(g.role()));
+    let new = g.map(|g| grant(g));
     w.write(i, |e| e.lower(&t, &Lowering { actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
@@ -259,31 +239,30 @@ pub fn reads(e: &mut Engine, t: &Tid) -> Reads {
     Reads { value, roles }
 }
 
-/// `world_of(0, 3, 3)` where node 0 makes thing 0 and grants node 1's account sync (it keeps the thing
-/// unread) and node 2's `gives`, then runs `runs` times; built once per process (`fixture_with`).
-/// The world, the thing and its unit.
-pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::Tid) {
-    let (w, (t, s)) = super::fixture_with(&format!("three {gives:?} {runs}"), || {
+/// `world_of(0, 3, 3)` where node 0 makes thing 0 and grants node 1's account sync (it keeps the thing in a blind store)
+/// and node 2's `gives`, then runs `runs` times; built once per process (`fixture_with`). The world, the thing and its
+/// kept unit.
+pub fn three(gives: Role, runs: usize) -> (World, Tid, Unit) {
+    let (w, t) = super::fixture_with(&format!("three {gives:?} {runs}"), || {
         let mut w = world_of(0, 3, 3);
-        let mut steps = vec![Step::New(0), Step::Grant(0, 0, 1, Gives::Syncs), Step::Grant(0, 0, 2, gives)];
+        let mut steps = vec![Step::New(0), Step::Grant(0, 0, 1, Role::Sync), Step::Grant(0, 0, 2, gives)];
         steps.extend(std::iter::repeat_n(Step::Run, runs));
         super::play(&mut w, &steps);
         let t = w.history.things[0].0;
-        let s = t;
-        (w, (t, s))
+        (w, t)
     });
-    (w, t, s)
+    (w, t, Unit::Kept(t))
 }
 
-/// `three(Gives::Reads, 1)` with `n` things, each kept in a blind store by node 1 and read by node 2, quiet,
+/// `three(Role::Read, 1)` with `n` things, each kept in a blind store by node 1 and read by node 2, quiet,
 /// each pair reconnected once since (those past the first made on the world of one, after its
 /// reconnects); built once per process per `n` (`fixture`). The first reconnect after first contact
 /// proves other things than the record names (the contact links' keys), so it tests every credential
 /// again (spec/sync-opens.md §3): an idle reconnect comes after it.
 pub fn shared(n: usize) -> World {
     super::fixture(&format!("shared {n}"), || {
-        let mut w = if n == 1 { three(Gives::Reads, 1).0 } else { shared(1) };
-        let mut steps: Vec<Step> = (w.history.things.len()..n).flat_map(|k| [Step::New(0), Step::Grant(0, k, 1, Gives::Syncs), Step::Grant(0, k, 2, Gives::Reads)]).collect();
+        let mut w = if n == 1 { three(Role::Read, 1).0 } else { shared(1) };
+        let mut steps: Vec<Step> = (w.history.things.len()..n).flat_map(|k| [Step::New(0), Step::Grant(0, k, 1, Role::Sync), Step::Grant(0, k, 2, Role::Read)]).collect();
         if n > 1 {
             steps.push(Step::Run);
         }
@@ -297,13 +276,11 @@ pub fn shared(n: usize) -> World {
 /// contact (`introduce`), then a node paired to each account in turn (`World::pair`), quiet.
 /// Nodes find each other only as the product does: whom each dials is `Engine::dial_peers` (contacts' dial
 /// lists). Drawn per seed (IDs, keys and tie-breaks); built once per (seed, shape) per process and copied.
-/// Its setup has its own delivery cap (`RULE_CAP` per node); a test's count starts after it.
 pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
     osis_base::copying::cached(
         &format!("history world {seed} {accounts} {nodes}"),
         || {
             let mut w = World::new(seed);
-            w.cap = super::RULE_CAP * nodes as u64;
             for _ in 0..accounts {
                 w.add_node();
             }
@@ -313,7 +290,6 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
                 w.pair(j % accounts.max(1));
             }
             w.run();
-            w.cap = super::RULE_CAP;
             w
         },
         |w: &mut World| w.copy(),

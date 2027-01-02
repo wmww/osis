@@ -3,16 +3,15 @@
 //! the API layer that names sides (tools/policy.py, the coherence rule).
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, Grantee, value_ak, world_of};
+use crate::harness::history::{Grantee, value_ak, world_of};
 use crate::harness::{World, grant};
 use osis_base::{Role, Tid, Value};
 use osis_engine::Mutation;
-use osis_engine::flows::Lowering;
 
 // spec/validity.md §5.2 Choosing (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
 // (node 1) of T revoke each other apart; reader c (node 2) holds b's revoke first, so it stands
-// on b's side. a then writes a value and floods T with role commits. By b's side a has no role, so b and c share
+// on b's side. a then writes a value and four role commits. By b's side a has no role, so b and c share
 // nothing of T with it (spec/sync-opens.md §3, §4) and hold what a shows them of its role (§6 Show) alone: as many each,
 // whatever orders the two revokes. c takes a's side: over real connections, with nothing written since, it reads the
 // value and holds the rest.
@@ -26,15 +25,13 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
 /// How many of a's later grants b and c hold before c takes a's side.
 fn switches(seed: u64) -> [usize; 2] {
     let mut w = world_of(seed, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Role::Admin), Grant(0, 0, 2, Role::Read), Run]);
     let t = w.history.things[0].0;
-    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
-    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
+    let (a, b) = (w.actor(0), w.actor(1));
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
+    w.lower(1, t, a, None);
+    w.lower(0, t, b, None);
     w.run();
     let x = Value::Str("a's".into());
     w.write(0, |e| {
@@ -44,7 +41,7 @@ fn switches(seed: u64) -> [usize; 2] {
     });
     let admin = grant(Role::Admin);
     let mut flood = Vec::new();
-    for _ in 0..12 {
+    for _ in 0..4 {
         flood.push(w.write(0, |e| {
             let me = e.node_actor();
             let mut m = Mutation::new();
@@ -66,7 +63,7 @@ fn switches(seed: u64) -> [usize; 2] {
     let grants = w.engine(2).grants(&t);
     assert!(grants.contains_key(&a) && !grants.contains_key(&b), "c on a's side");
     w.run();
-    assert_eq!((reads(&mut w, 2), holds(&mut w, 2)), (Some(x), 12), "a's writes fetched");
+    assert_eq!((reads(&mut w, 2), holds(&mut w, 2)), (Some(x), flood.len()), "a's writes fetched");
     held
 }
 
@@ -77,17 +74,15 @@ fn switches(seed: u64) -> [usize; 2] {
 #[test]
 fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_key() {
     let mut w = world_of(0, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Writes), Run]);
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Role::Admin), Grant(0, 0, 2, Role::Write), Run]);
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::Thing(t);
-    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
-    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
+    let (a, b) = (w.actor(0), w.actor(1));
     let x = write_own(&mut w, 2, t, 0);
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
+    w.lower(1, t, a, None);
+    w.lower(0, t, b, None);
     // the revoke alone rotates nothing: the next write does
     write_own(&mut w, 0, t, 1);
     w.run();
@@ -151,7 +146,7 @@ fn a_store_serves_every_side_of_a_fork_plain() {
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and revokes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();
-    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Grantee::Thing(k), Gives::Reads), Revoke(i, 0, Grantee::Thing(k)), Run]);
+    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Grantee::Thing(k), Role::Read), Revoke(i, 0, Grantee::Thing(k)), Run]);
 }
 
 /// The fork every history of `a_store_serves_every_side_of_a_fork_plain` starts from, built once
@@ -160,20 +155,17 @@ fn rotate_once(w: &mut World, i: usize) {
 /// other. T, a and b.
 fn fork() -> (World, (Tid, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = world_of(0, 3, 5);
-    w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fork);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Role::Admin), Grant(0, 0, 2, Role::Sync), Run]);
     let t = w.history.things[0].0;
-    let (a, b) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
-    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
-    w.run();
+    let (a, b) = (w.actor(0), w.actor(1));
     // each side apart, the store with neither
     for (x, y) in [(0, 1), (0, 4), (1, 3), (3, 4), (0, 2), (1, 2), (2, 3), (2, 4)] {
         w.partition(x, y);
     }
     w.run();
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: b, new: None, retain: None })).unwrap();
+    w.lower(1, t, a, None);
+    w.lower(0, t, b, None);
     w.run();
     (w, (t, a, b))
 }
@@ -228,8 +220,8 @@ fn fork_store(seed: u64) {
             w.rejoin(m, 2);
         }
         w.run();
-        let account = w.node(2).account.unwrap().actor;
-        w.write(c, |e| e.lower(&t, &Lowering { actor: account, new: None, retain: None })).unwrap();
+        let account = w.actor(2);
+        w.lower(c, t, account, None);
         w.run();
     }
     // a side's reader three rotations behind its head

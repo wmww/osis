@@ -7,7 +7,7 @@
 //! fails without its rule, and each judgement scenario from the old sync's issues one.
 
 use osis_base::memo::Stamped;
-use osis_base::{BlobId, CommitId, Tid, Time};
+use osis_base::{BlobId, CommitId, Role, Tid, Time};
 use osis_blob::{Stamp, Unit};
 use osis_engine::sync::{RecordId, Bodies, BodyFacts, BodyId, Entry as Body, Form, Loss, PieceLink, Strip};
 use osis_sync::Result;
@@ -1954,15 +1954,15 @@ fn a_delivery_judges_what_it_moved_at_n_and_10n_bodies() {
 /// each run to quiet: through the product's sync over the real engine.
 fn judged_per_event(n: usize) -> [u64; 2] {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
+    use crate::harness::history::world_of;
     let mut w = world_of(0, 2, 2);
-    let mut steps = vec![New(0), Grant(0, 0, 1, Gives::Reads), New(0), New(0), New(0), Run];
+    let mut steps = vec![New(0), Grant(0, 0, 1, Role::Read), New(0), New(0), New(0), Run];
     steps.extend((0..n).flat_map(|_| [Write(0, 1), Write(0, 2), Write(0, 3), Run]));
     for s in &steps {
         crate::harness::step(&mut w, s);
     }
     osis_base::costs::take();
-    for s in [Write(0, 0), Run, Grant(0, 0, 1, Gives::Writes), Run] {
+    for s in [Write(0, 0), Run, Grant(0, 0, 1, Role::Write), Run] {
         crate::harness::step(&mut w, &s);
     }
     taken(["read: judged", "read: toward"])
@@ -1974,11 +1974,11 @@ fn judged_per_event(n: usize) -> [u64; 2] {
 /// to quiet.
 fn judged_per_round(rounds: usize) -> Vec<[u64; 2]> {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
+    use crate::harness::history::world_of;
     let mut w = world_of(0, 2, 2);
     osis_base::costs::take();
     (0..rounds).map(|k| {
-        for s in &[New(0), Write(0, k), Grant(0, k, 1, Gives::Reads), Run] {
+        for s in &[New(0), Write(0, k), Grant(0, k, 1, Role::Read), Run] {
             crate::harness::step(&mut w, s);
         }
         taken(["read: judged", "read: judged unchanged"])
@@ -2582,7 +2582,6 @@ type Start = (Commits, BTreeSet<(Unit, BlobId)>, Commits);
 /// entries, certificate blobs too, per unit read).
 fn starts(n: usize) -> Vec<Start> {
     let mut w = crate::harness::history::shared(n);
-    w.cap = crate::harness::WIDE_CAP;
     let bodies = |w: &mut crate::harness::World, i: usize| -> BTreeSet<(Unit, BlobId)> {
         let mut out = BTreeSet::new();
         for (s, _) in w.store(i).syncs().into_iter().filter(|(_, h)| *h == osis_engine::sync::Holding::Read) {

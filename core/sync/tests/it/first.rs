@@ -3,9 +3,9 @@
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, world_of};
+use crate::harness::history::world_of;
 use crate::harness::{Fetches, World, fixture, fixture_with, play};
-use osis_base::BlobId;
+use osis_base::{BlobId, Role};
 use osis_engine::sync::Holding;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -21,7 +21,7 @@ fn closure(n: usize) -> World {
         let mut w = if n == N { world_of(0, 3, 3) } else { closure(N) };
         let mut steps = Vec::new();
         if n == N {
-            steps.extend([New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Syncs)]);
+            steps.extend([New(0), Rotate(0, 0), Grant(0, 0, 1, Role::Sync)]);
         }
         for k in w.history.things.len().max(1)..=n {
             steps.extend([NewIn(0, 0), Rotate(0, k)]);
@@ -67,7 +67,7 @@ fn first(w: &mut World) -> Cost {
     let (d, frames) = (w.deliveries, w.net.frames.clone());
     w.net.count_fetched = true;
     w.net.fetched.clear();
-    play(w, &[Grant(0, 0, 2, Gives::Reads), Run]);
+    play(w, &[Grant(0, 0, 2, Role::Read), Run]);
     // once quiet, neither has an entry the other lacks of a unit both sync
     let [mine, theirs] = [0, 2].map(|i| w.store(i).syncs().into_iter().map(|x| x.0).collect::<BTreeSet<_>>());
     for s in mine.intersection(&theirs) {
@@ -202,7 +202,7 @@ fn cut_off() -> (World, osis_base::Tid) {
 /// from it too, before its first sync of S ends: its log of node 2's bodies under S waits for a
 /// complete pass, which waits for node 1, recorded holding S. S.
 fn named_then_cut(w: &mut World, t: osis_base::Tid) -> osis_engine::sync::Unit {
-    play(w, &[Partition(0, 1), Grant(2, 0, 1, Gives::Syncs), Run]);
+    play(w, &[Partition(0, 1), Grant(2, 0, 1, Role::Sync), Run]);
     w.rejoin(0, 1);
     let s = osis_engine::sync::Unit::Kept(t);
     let mut steps = 0;

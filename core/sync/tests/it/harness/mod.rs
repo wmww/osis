@@ -21,8 +21,9 @@ pub mod lies;
 mod quiet;
 pub mod trace;
 
+pub(crate) use history::strong_in;
 use lies::{Lie, Liar};
-use osis_base::{ActorId, Clock, ManualClock, Tid, Time};
+use osis_base::{ActorId, Clock, ManualClock, Role, Tid, Time};
 use osis_crypto::{Rng, SeededRng};
 use osis_engine::Engine;
 use osis_proto::FrameDecoder;
@@ -45,15 +46,9 @@ pub fn writer(n: u8) -> osis_crypto::ActingSecrets {
     osis_crypto::ActingSecrets::new(ActorId::from_bytes([n; 32]), [key(n).clone()]).unwrap()
 }
 
-/// Deliveries one `run` may make before it panics as a storm, unless a test sets its own
-/// (`World::cap`). The rule-test layer's cap (notes/sync-test-harness.md, What a world offers).
-pub const RULE_CAP: u64 = 2_000;
-
-/// The cap a rule test sets (`World::cap`) whose runs carry more than `RULE_CAP` allows: a node
-/// away for hours and redialed, four nodes reconciling after a split, a store moved. About 2.5x
-/// the most such a test makes in one run (3,920). At 0 every such test storms; at infinity a
-/// storm in one hangs the test instead of failing it in seconds.
-pub const WIDE_CAP: u64 = 10_000;
+/// Deliveries one `run` may make before it panics as a storm, unless a test sets its own (`World::cap`): about 2.5x the most
+/// one makes. At 0 every test storms; at infinity a storm hangs the test instead of failing it in seconds.
+pub const CAP: u64 = 10_000;
 
 /// Own commits the nodes of a world may write in one `run` with its clock standing (no wake
 /// fired between them) before it panics as a storm: duties undoing each other, writing without
@@ -605,7 +600,7 @@ impl World {
             delivered_all: BTreeMap::new(),
             instant: (Time(0), 0),
             write_cap: WRITE_CAP,
-            cap: RULE_CAP,
+            cap: CAP,
             horizon_ms: HORIZON_MS,
             trace: false,
             seen: Vec::new(),
@@ -779,10 +774,14 @@ impl World {
     }
 
     /// `grants`, then the grantee is told (`tell`), as one handed a locator is (core tells no grantee).
-    pub fn told(&mut self, i: usize, t: Tid, actor: ActorId, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-        let done = self.grants(i, t, actor, grant)?;
+    pub fn told(&mut self, i: usize, t: Tid, actor: ActorId, role: osis_base::Role) {
+        self.grants(i, t, actor, &grant(role)).unwrap();
         self.tell(i, t, actor);
-        Ok(done)
+    }
+
+    /// Node `i` gives node `j`'s account `role` on `t` and tells it.
+    pub fn share(&mut self, i: usize, t: Tid, j: usize, role: osis_base::Role) {
+        self.told(i, t, self.actor(j), role);
     }
 
     /// Node `i` tells `actor` of its role on `t`: each node acting for `actor` (or whose own
@@ -1010,6 +1009,38 @@ impl World {
             m.set(t, &history::value_ak(), &osis_base::Value::Str(v.into())).unwrap();
             e.commit(m).unwrap()
         })
+    }
+
+    /// Node `i`'s read of thing `t`'s value (`history::value_ak`); none of one it does not hold.
+    pub fn value(&mut self, i: usize, t: Tid) -> Option<String> {
+        match self.engine(i).get(&t, &history::value_ak()) {
+            Ok(Some(osis_base::Value::Str(x))) => Some(x.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Node `i` adds (`on`) or removes a strong from `from` to `t`.
+    pub fn strong(&mut self, i: usize, from: Tid, t: Tid, on: bool) {
+        self.write(i, |e| {
+            let mut m = osis_engine::Mutation::new();
+            strong_in(&mut m, from, t, on).unwrap();
+            e.commit(m).unwrap();
+        });
+    }
+
+    /// Node `i` lowers `actor` on `t` to `to`, or revokes it.
+    pub fn lower(&mut self, i: usize, t: Tid, actor: ActorId, to: Option<osis_base::Role>) {
+        self.write(i, |e| e.lower(&t, &osis_engine::flows::Lowering { actor, new: to.map(grant), retain: None })).unwrap();
+    }
+
+    /// The home of node `i`'s account.
+    pub fn home(&self, i: usize) -> Tid {
+        self.node(i).account.unwrap().home
+    }
+
+    /// The actor of node `i`'s account.
+    pub fn actor(&self, i: usize) -> ActorId {
+        self.node(i).account.unwrap().actor
     }
 
     /// Runs `f` on node `i`'s engine, then tells the node it wrote (or, when the write crashed
@@ -1611,18 +1642,18 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<Account> {
     let root = e.root();
     let mut m = osis_engine::Mutation::new();
     let thing = e.new_thing(&mut m, e.node_actor());
-    history::strong_in(&mut m, root, thing, true)?;
+    strong_in(&mut m, root, thing, true)?;
     m.set(root, &ct::SETTINGS, &osis_base::Weak(thing))?;
     e.commit(m)?;
     let actor = e.make_actor(&thing)?.0;
     let record = e.thing_record(actor, None);
     let mut m = osis_engine::Mutation::new();
-    history::strong_in(&mut m, thing, record.tid(), true)?;
+    strong_in(&mut m, thing, record.tid(), true)?;
     e.commit(m)?;
     let mut m = osis_engine::Mutation::new();
     let home = m.create(record);
     let profile = e.new_thing(&mut m, actor);
-    history::strong_in(&mut m, home, profile, true)?;
+    strong_in(&mut m, home, profile, true)?;
     e.commit(m)?;
     e.publish_dial_on(&[thing, profile])?;
     Ok(Account { thing, actor, home, profile })
@@ -1643,18 +1674,20 @@ pub fn make(w: &mut World, i: usize) -> Tid {
 /// Mints a thing in `m` with `of`'s actor, held from its home.
 pub fn mint(e: &mut Engine, m: &mut osis_engine::Mutation, of: &Account) -> Tid {
     let t = m.create(e.thing_record(of.actor, None));
-    history::strong_in(m, of.home, t, true).expect("holds.0 takes a strong");
+    strong_in(m, of.home, t, true).expect("holds.0 takes a strong");
     t
+}
+
+/// Writes aspects of `t` with names so long that the commit's list of them goes by link.
+pub fn listed_by_link(m: &mut osis_engine::Mutation, t: Tid) {
+    for n in 0..=osis_base::format::CHUNK_THRESHOLD / 1_000 {
+        m.set(t, &osis_base::Ak::new(format!("u:a{n:0>1000}.0")).unwrap(), &osis_base::Value::Int(1)).unwrap();
+    }
 }
 
 /// Node `i` holds `t` from home.
 pub fn hold(w: &mut World, i: usize, t: Tid) {
-    let home = w.node(i).account.unwrap().home;
-    w.write(i, |e| {
-        let mut m = osis_engine::Mutation::new();
-        history::strong_in(&mut m, home, t, true).unwrap();
-        e.commit(m).unwrap();
-    });
+    w.strong(i, w.home(i), t, true);
 }
 
 /// The actor of thing `t`, whose admin node `i` acts as.
@@ -1731,9 +1764,9 @@ pub enum Step {
     New(usize),
     NewIn(usize, usize),
     Write(usize, usize),
-    Give(usize, usize, history::Grantee, history::Gives),
-    Grant(usize, usize, usize, history::Gives),
-    Lower(usize, usize, history::Grantee, history::Gives),
+    Give(usize, usize, history::Grantee, Role),
+    Grant(usize, usize, usize, Role),
+    Lower(usize, usize, history::Grantee, Role),
     Revoke(usize, usize, history::Grantee),
     Rotate(usize, usize),
     Strong(usize, Option<usize>, usize),
@@ -1747,7 +1780,6 @@ pub enum Step {
 pub mod script {
     pub use super::DiskFault::*;
     pub use super::Step::*;
-    pub use super::history::Gives::*;
     pub use super::history::Grantee;
     pub use super::lies::Lie::*;
 }

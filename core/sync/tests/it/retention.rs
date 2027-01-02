@@ -3,43 +3,36 @@
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
 //! syncs it (kept in a blind store), node 2's reads.
 
+use crate::harness::strong_in;
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, value_ak, world_of};
-use crate::harness::{World, fixture_with, play};
+use crate::harness::history::{three, value_ak, world_of};
+use crate::harness::{World, play};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{BlobId, CommitId, Tid, Value};
+use osis_base::{BlobId, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
 const HOUR_MS: u64 = 3_600_000;
 
 /// Thing 0 with its value kept an hour after replaced, written ("one", returned), replaced and
-/// covered by node 0's snapshot, synced. Built once per process (`fixture_with`).
-/// S the thing's kept unit (node 1 keeps it in a blind store).
+/// covered by node 0's snapshot, synced. S is its kept unit (node 1 keeps it in a blind store).
 fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
-    let (w, (t, s, one)) = fixture_with("retention covered in history", || {
-        let mut w = world_of(0, 3, 3);
-        // `run` looks a minute ahead, never to the keep bound: only `advance` passes it
-        w.horizon_ms = 60_000;
-        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
-        let t = w.history.things[0].0;
-        let s = osis_engine::sync::Unit::Kept(t);
-        let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR_MS)), ..Default::default() })].into_iter().collect();
-        let set = |w: &mut World, v: &str| w.set_value(0, t, v).unwrap();
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &ct::RETENTION, &keep).unwrap();
-            e.commit(m).unwrap();
-        });
-        w.run();
-        let one = set(&mut w, "one");
-        w.run();
-        w.advance(10);
-        set(&mut w, "two");
-        w.write(0, |e| e.snapshot(&t, &value_ak())).unwrap().expect("a snapshot");
-        w.run();
-        (w, (t, s, one))
+    let (mut w, t, s) = three(Role::Read, 1);
+    // `run` looks a minute ahead, never to the keep bound: only `advance` passes it
+    w.horizon_ms = 60_000;
+    let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(HOUR_MS)), ..Default::default() })].into_iter().collect();
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &keep).unwrap();
+        e.commit(m).unwrap();
     });
+    w.run();
+    let one = w.set_value(0, t, "one").unwrap();
+    w.run();
+    w.advance(10);
+    w.set_value(0, t, "two");
+    w.write(0, |e| e.snapshot(&t, &value_ak())).unwrap().expect("a snapshot");
+    w.run();
     (w, t, s, one)
 }
 
@@ -49,48 +42,26 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 }
 
 // promise: body-leaves-for-a-reason
-// spec/history.md §4 (keep bounds): before a body leaves history it leaves a node only by purge
-// request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
-// a snapshot covering it, is still held at the writer, a reader and the node keeping S in a blind store
-// half an hour on.
+// spec/history.md §4 (Keep bounds, unread delete margin), spec/sync-judgement.md §4 (covered and dropped), spec/sync.md §2: a replaced
+// value kept an hour, under a snapshot covering it, is held everywhere while it is in history: compaction drops nothing of it. Past the
+// hour the writer and the reader, whose own entries follow the keep bound alone, drop theirs, and delete nothing at the node keeping S in
+// a blind store before `MAX_DRIFT` more. Then it goes there too, by time alone: no later write moves it.
 #[test]
-fn a_covered_body_in_history_stays_everywhere() {
+fn a_covered_body_stays_through_history_and_leaves_by_time_alone() {
     let (mut w, t, s, one) = covered_in_history();
+    let held = |w: &mut World| [0, 1, 2].map(|i| !entries_of(w, i, &s, &one).is_empty());
     w.advance(HOUR_MS / 2);
     w.run();
     for i in [0, 2] {
         assert!(w.engine(i).body_not_dropped(&one, &t, &value_ak()), "node {i} dropped a body in history");
     }
-    assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "node 1 lost a body in history");
-}
-
-// spec/history.md §4 (unread delete margin): nodes that may purge a body do not delete it at a peer keeping
-// it unread before `MAX_DRIFT` past its leaving history, on their clock. Past the hour (out of
-// history) and within the margin, node 1 still holds it, while the writer and the reader, whose
-// own entries follow the keep bound alone, dropped theirs.
-#[test]
-fn a_body_out_of_history_stays_at_a_node_keeping_it_in_a_blind_store_for_the_margin() {
-    let (mut w, _, s, one) = covered_in_history();
-    w.advance(HOUR_MS + MAX_DRIFT_MS / 2);
+    assert!(held(&mut w)[1], "node 1 lost a body in history");
+    w.advance(HOUR_MS / 2 + MAX_DRIFT_MS / 2);
     w.run();
-    for i in [0, 2] {
-        assert!(entries_of(&mut w, i, &s, &one).is_empty(), "node {i}: its entry outlived the keep bound");
-    }
-    assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "deleted at node 1 within MAX_DRIFT of leaving history");
-}
-
-// promise: body-leaves-for-a-reason
-// spec/history.md §4 (Keep bounds; Covered), spec/sync-judgement.md §4 (covered and dropped), spec/sync.md §2:
-// a covered body leaves the stores once out of history and past the margin, by time alone: no
-// later write moves it.
-#[test]
-fn a_covered_body_leaves_by_time_alone() {
-    let (mut w, _, s, one) = covered_in_history();
-    w.advance(HOUR_MS + MAX_DRIFT_MS + 60_000);
+    assert_eq!(held(&mut w), [false, true, false], "out of history, within the margin");
+    w.advance(MAX_DRIFT_MS / 2 + 60_000);
     w.run();
-    for i in 0..3 {
-        assert!(entries_of(&mut w, i, &s, &one).is_empty(), "node {i} still holds the covered body's entry");
-    }
+    assert_eq!(held(&mut w), [false; 3], "past the margin");
 }
 
 // spec/history.md §12 (Judged at the end of the pass; The passes): a peer that never stops
@@ -103,7 +74,7 @@ fn a_covered_body_leaves_by_time_alone() {
 #[test]
 fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Read), Run]);
     let thing = w.history.things[0].0;
     let mut n = 0u64;
     let mut chat = |w: &mut World| {
@@ -123,18 +94,24 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
         w.step_or_wake();
     };
     // node 1 holds the keys of its author, or it would wait for them
-    let me = w.node(0).account.unwrap().actor;
+    let me = w.actor(0);
     let (t, pk) = w.write(0, |e| {
         let mut m = Mutation::new();
         let t = e.new_thing(&mut m, me);
         let c = e.commit(m).unwrap().unwrap();
         (t, e.package(&c).unwrap().unwrap())
     });
+    let takes = |w: &mut World| {
+        let mono = w.engine(1).mono();
+        !w.node(1).node.streams().clone().deliveries(mono).is_empty()
+    };
     for _ in 0..30 {
         chat(&mut w);
+        if takes(&mut w) {
+            break;
+        }
     }
-    let mono = w.engine(1).mono();
-    assert!(!w.node(1).node.streams().clone().deliveries(mono).is_empty(), "control: node 1 takes a delivery");
+    assert!(takes(&mut w), "control: node 1 takes a delivery");
     w.write(1, |e| {
         let p = e.open_pass();
         e.ingest(&pk.bytes, pk.blobs).unwrap();
@@ -158,11 +135,8 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
 // reader that was away takes what is left, reads what the ended one had replaced, and misses nothing.
 #[test]
 fn a_blind_store_deletes_each_delta_at_its_own_time() {
-    let mut w = world_of(0, 3, 3);
+    let (mut w, t, s) = three(Role::Read, 1);
     w.horizon_ms = 60_000;
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
-    let t = w.history.things[0].0;
-    let s = osis_engine::sync::Unit::Kept(t);
     let lasting = osis_base::Ak::new("u:lasting.0").unwrap();
     let text = |v: &str| osis_base::Value::Str(v.into());
     let before = w.engine(2).get(&t, &value_ak()).unwrap();
@@ -201,7 +175,7 @@ fn a_purge_reaches_one_away_for_long() {
     w.record = true;
     (0..3).for_each(|_| _ = w.add_node());
     crate::harness::history::introduce(&mut w);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Grant(0, 0, 2, Role::Read), Run]);
     let t = w.history.things[0].0;
     let ak = osis_base::Ak::new("u:named_mark_51c.0").unwrap();
     let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
@@ -245,7 +219,7 @@ fn a_purge_reaches_one_granted_without_history() {
     w.record = true;
     (0..3).for_each(|_| _ = w.add_node());
     crate::harness::history::introduce(&mut w);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Write), Run]);
     let t = w.history.things[0].0;
     let other = osis_base::Ak::new("u:other.0").unwrap();
     let c = w.write(0, |e| {
@@ -256,7 +230,7 @@ fn a_purge_reaches_one_granted_without_history() {
     w.run();
     w.partition(0, 1);
     w.partition(1, 2);
-    let to = w.node(2).account.unwrap().actor;
+    let to = w.actor(2);
     w.grants_with(0, t, to, &crate::harness::grant(osis_base::Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, to);
     w.run();
@@ -290,7 +264,7 @@ fn a_purge_reaches_one_granted_without_history() {
 /// Node 0 mints a thing and writes "secret" there, which any writer may purge, and grants node 2 write without history, node 1 read. The thing and the write.
 fn written_then_granted_without_history() -> (World, Tid, CommitId) {
     let mut w = world_of(0, 3, 3);
-    let of = [0, 1, 2].map(|i| w.node(i).account.unwrap().actor);
+    let of = [0, 1, 2].map(|i| w.actor(i));
     let home = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
@@ -303,7 +277,7 @@ fn written_then_granted_without_history() -> (World, Tid, CommitId) {
         m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
         e.commit(m).unwrap().unwrap()
     });
-    w.told(0, t, of[1], &crate::harness::grant(osis_base::Role::Read)).unwrap();
+    w.told(0, t, of[1], osis_base::Role::Read);
     w.grants_with(0, t, of[2], &crate::harness::grant(osis_base::Role::Write), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, of[2]);
     w.run();
@@ -311,24 +285,6 @@ fn written_then_granted_without_history() -> (World, Tid, CommitId) {
     w.run();
     assert_eq!([1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [(); 2].map(|_| Some(Value::Str("secret".into()))), "control: they read it");
     (w, t, c)
-}
-
-// spec/history.md §8 Without the header, spec/keys.md §11: a writer granted without history purges what it was given in a
-// snapshot, everywhere: naming the whole aspect, as it never held the header that tells which one write that is.
-#[test]
-fn one_granted_without_history_purges_what_it_was_given() {
-    let (mut w, t, c) = written_then_granted_without_history();
-    w.write(2, |e| {
-        let mut m = Mutation::new();
-        m.purge_commit(c, t, value_ak());
-        let r = e.commit(m);
-        assert!(matches!(r, Err(osis_engine::Error::UnknownCommit(x)) if x == c), "{r:?}");
-        let mut m = Mutation::new();
-        m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: value_ak() });
-        e.commit(m).unwrap().unwrap()
-    });
-    w.run();
-    assert_eq!([0, 1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [None, None, None]);
 }
 
 /// Node `i` writes `v` on `t`.
@@ -347,12 +303,18 @@ fn read(w: &mut World, t: Tid) -> [Option<Value>; 3] {
 }
 
 // spec/permissions.md §2.1: whoever is granted write may write, purge what it was given and mint under the thing,
-// though it was given nothing from before: not the commit that made the thing, minted beside the strong to it.
+// though it was given nothing from before: not the commit that made the thing, minted beside the strong to it. What it was given in a
+// snapshot it purges naming the whole aspect, as it never held the header that tells which write that is (spec/history.md §8 Without the
+// header, spec/keys.md §11).
 #[test]
 fn one_granted_write_without_history_writes_purges_and_mints() {
     let (mut w, t, c) = written_then_granted_without_history();
     assert!(!w.engine(2).holds_commit(&c), "control: it was given no write from before");
     w.write(2, |e| {
+        let mut m = Mutation::new();
+        m.purge_commit(c, t, value_ak());
+        let r = e.commit(m);
+        assert!(matches!(r, Err(osis_engine::Error::UnknownCommit(x)) if x == c), "{r:?}");
         let mut m = Mutation::new();
         m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: value_ak() });
         e.commit(m).unwrap().unwrap()
@@ -369,7 +331,7 @@ fn one_granted_write_without_history_writes_purges_and_mints() {
         // a commit is by one actor: the strong as itself, the thing as its admin
         let mut m = Mutation::new();
         let record = e.thing_record(f, None);
-        m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(record.tid())) }).unwrap();
+        strong_in(&mut m, t, record.tid(), true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         let x = m.create(record);
@@ -417,8 +379,8 @@ fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
 #[test]
 fn a_thing_ends_at_its_time_for_one_granted_without_history() {
     let mut w = world_of(0, 3, 3);
-    let of = [0, 2].map(|i| w.node(i).account.unwrap().actor);
-    let home = w.node(0).account.unwrap().home;
+    let of = [0, 2].map(|i| w.actor(i));
+    let home = w.home(0);
     let t = w.write(0, |e| {
         let at = osis_base::Time(e.wall().0 + 2 * osis_base::format::ROLE_KEEP_MS);
         let mut m = Mutation::new();
@@ -450,7 +412,7 @@ fn a_thing_ends_at_its_time_for_one_granted_without_history() {
 #[test]
 fn a_purged_write_kept_for_good_is_listed_by_a_node_that_came_after() {
     let mut w = world_of(0, 3, 3);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Run]);
     let t = w.history.things[0].0;
     let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
     w.write(0, |e| {
@@ -466,10 +428,28 @@ fn a_purged_write_kept_for_good_is_listed_by_a_node_that_came_after() {
         e.commit(m).unwrap()
     });
     w.run();
-    play(&mut w, &[Grant(0, 0, 2, Gives::Reads)]);
+    play(&mut w, &[Grant(0, 0, 2, Role::Read)]);
     w.partition(0, 2);
     w.run();
     let listed = |w: &mut World, i: usize| w.engine(i).holds_commit(&c);
     assert_eq!([0, 2].map(|i| listed(&mut w, i)), [true; 2]);
     assert_ne!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())));
+}
+
+// spec/history.md §11 (Destruction: a request destroying a thing is a commit carrying a purge request, kept and logged as any): past the
+// purge's floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S in a blind store and still holds t, keeps the request under S,
+// and node 2, away for all of it, learns the destruction from S once back.
+#[test]
+fn a_node_away_past_the_floor_learns_the_destruction() {
+    let (mut w, t, s) = three(Role::Write, 2);
+    w.power_off(2);
+    let q = w.write(0, |e| e.destroy(&t)).unwrap().commits[0];
+    w.run();
+    w.jump(osis_base::format::ROLE_KEEP_MS + 60_000);
+    let request = w.engine(0).commit_blobs(&q).unwrap();
+    assert!(w.store(1).entries(&s).unwrap().iter().any(|e| request.contains(&e.blob)), "node 1 keeps the request past the floor");
+    assert!(w.engine(1).closure_holds(&t), "node 1 keeps t");
+    w.power_on(2);
+    w.run();
+    assert!(!w.engine(2).knows(&t) && !w.engine(2).has_content(&t).unwrap() && w.engine(2).grants(&t).is_empty());
 }

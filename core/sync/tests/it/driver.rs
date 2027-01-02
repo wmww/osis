@@ -82,7 +82,7 @@ fn a_configured_name_is_looked_for_at_its_address() {
     assert_eq!(w.dials(0).state(&w.node(1).key.0), Some(State::Idle));
     assert_eq!(w.node(0).node.shown_by(&name), None, "a stranger");
     let mut w = contacts();
-    let f = w.node(1).account.unwrap().actor;
+    let f = w.actor(1);
     let name = w.engine(1).names().into_iter().find(|x| x.0 == f).unwrap().1;
     assert_eq!(w.node(0).node.shown_by(&name), Some(f));
     // and after a restart, that one away
@@ -355,11 +355,11 @@ fn a_failed_write_closes_the_node() {
 // restarted, for good).
 #[test]
 fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
-    use crate::harness::history::{Gives, three, value_ak};
+    use crate::harness::history::{three, value_ak};
     use osis_base::{Ak, Value};
     use osis_engine::{Mutation, Reason};
     use osis_schema::core_types::NotificationKind;
-    let (mut w, t, _) = three(Gives::Reads, 1);
+    let (mut w, t, _) = three(Role::Read, 1);
     w.expect(|_, k| k.kind == osis_schema::core_types::NotificationKind::Fault);
     let write = |w: &mut World, ak: Ak, v: &str| w.write(0, |e| {
         let mut m = Mutation::new();
@@ -379,7 +379,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     assert!(told, "reported");
 }
 
-/// `three(Gives::Reads, 1)` with a write at node 0 of `v` under `ak`: the commit.
+/// `three(Role::Read, 1)` with a write at node 0 of `v` under `ak`: the commit.
 fn write_at_0(w: &mut World, t: Tid, ak: &str, v: &str) -> osis_base::CommitId {
     use osis_base::{Ak, Value};
     w.write(0, |e| {
@@ -399,8 +399,8 @@ fn at_2(w: &mut World, t: Tid, ak: &str) -> Option<osis_base::Value> {
 // open, and what is written after reaches it.
 #[test]
 fn a_malformed_frame_closes_its_connection_alone() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, _) = three(Gives::Reads, 1);
+    use crate::harness::history::three;
+    let (mut w, t, _) = three(Role::Read, 1);
     let conns = w.links_of(2);
     let (conn, _) = conns[0];
     w.deliver(2, Input::Bytes { conn, bytes: vec![0xff; 64] });
@@ -419,8 +419,8 @@ fn a_malformed_frame_closes_its_connection_alone() {
 // closed the node, and every step after it, at each open).
 #[test]
 fn a_refused_entry_is_set_aside_and_sync_goes_on() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, _) = three(Gives::Reads, 1);
+    use crate::harness::history::three;
+    let (mut w, t, _) = three(Role::Read, 1);
     let c = write_at_0(&mut w, t, "u:v.0", "refused");
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     w.engine(2).core.faults.open_fault = blobs.iter().copied().collect();

@@ -2,49 +2,22 @@
 //! node holding the thing nothing a random tid would not tell it: not whether the node holds it,
 //! nor any of its activity. Nor whether another actor of the node's knows it.
 
+use crate::harness::Step::*;
 use crate::harness::history::world_of;
-use crate::harness::{Account, World, grant};
-use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
-use osis_crdt::{Op, PathOp};
-use osis_engine::Mutation;
+use crate::harness::{World, grant, play};
+use osis_base::{BlobId, CommitId, Role, Tid};
 use osis_engine::sync::Holding;
 use osis_proto::limits::{NO_RECORD_ID, REPLY_BUDGET, TOP_BIT};
 use osis_proto::{Flow, FrameDecoder, Hello, Msg, Pull, encode_frame};
-use osis_schema::core_types as ct;
 use osis_sync::{ConnId, Input, NodeKey, Out};
 
-/// A thing node 0 mints with its account as admin and holds, written twice; node 1's account
-/// granted sync on it, held there kept in a blind store. Its unit.
+/// A thing of node 0's, written twice, which node 1 keeps in a blind store.
 fn held() -> (World, Tid) {
     let mut w = world_of(0, 2, 2);
-    let Account { actor: d, home, .. } = w.node(0).account.unwrap();
-    let ak = Ak::new("x:v.0").unwrap();
-    let t = w.write(0, |e| {
-        let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, d);
-        m.set(t, &ak, &Value::Int(1)).unwrap();
-        m.op(home, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    });
-    let Account { actor: carol, home: theirs, .. } = w.node(1).account.unwrap();
-    w.told(0, t, carol, &grant(Role::Sync)).unwrap();
-    w.run();
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(theirs, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak, &Value::Int(2)).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    let s = t;
-    assert_eq!(w.store(1).holding(&osis_blob::Unit::Kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
-    (w, s)
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Run, Write(0, 0), Run]);
+    let t = w.history.things[0].0;
+    assert_eq!(w.store(1).holding(&osis_blob::Unit::Kept(t)), Some(Holding::Kept), "node 1 keeps T in a blind store");
+    (w, t)
 }
 
 /// A dialer played by hand, on a connection of its own to node `to`.
@@ -175,9 +148,9 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
 #[test]
 fn an_actor_known_to_another_of_the_nodes_is_known_to_none() {
     let mut w = crate::harness::contacts();
-    let theirs = w.node(1).account.unwrap().actor;
+    let theirs = w.actor(1);
     let (known, unknown) = (w.engine(1).shows(&theirs).unwrap(), crate::harness::writer(7));
-    let (root, account) = (w.engine(0).node_actor(), w.node(0).account.unwrap().actor);
+    let (root, account) = (w.engine(0).node_actor(), w.actor(0));
     let names = w.engine(0).names();
     let key = w.node(0).key.0;
     let mut n = 0;

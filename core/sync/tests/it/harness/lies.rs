@@ -45,7 +45,7 @@ pub enum Lie {
     Echoes,
     /// Sends whatever one peer sends it to the others, as its own.
     Repeats,
-    /// Gives, deletes, asks and shows whatever it does again for the next thing it knows.
+    /// Role, deletes, asks and shows whatever it does again for the next thing it knows.
     Elsewhere,
     /// Gives each entry with this of the entry before.
     Crosses(Of),

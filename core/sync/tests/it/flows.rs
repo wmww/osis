@@ -4,7 +4,6 @@
 use crate::harness::{World, grant};
 use osis_base::{Role, Value};
 use osis_engine::Mutation;
-use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 // spec/sync-opens.md §6 Telling: node 0 revokes node 2 from t and writes. Node 2 shares t with node 0 and
@@ -12,10 +11,10 @@ use osis_engine::flows::Lowering;
 // node 2 goes quiet.
 #[test]
 fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, _) = three(Gives::Reads, 1);
+    use crate::harness::history::three;
+    let (mut w, t, _) = three(Role::Read, 1);
     w.expect_lost(2);
-    let a2 = w.node(2).account.unwrap().actor;
+    let a2 = w.actor(2);
     w.write(0, |e| {
         e.lower(&t, &Lowering { actor: a2, new: None, retain: None })?;
         let mut m = Mutation::new();
@@ -33,11 +32,10 @@ fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
 // do not sort in that order (asserted), so logging in ID order fails this.
 #[test]
 fn a_revoke_is_logged_before_what_was_written_after_it() {
-    use crate::harness::history::{Gives, three};
-    let (mut w, t, s) = three(Gives::Reads, 1);
+    use crate::harness::history::three;
+    let (mut w, t, s) = three(Role::Read, 1);
     w.expect_lost(2);
-    let s = Unit::Kept(s);
-    let a2 = w.node(2).account.unwrap().actor;
+    let a2 = w.actor(2);
     let made: Vec<osis_base::CommitId> = w.write(0, |e| {
         let write = |e: &mut osis_engine::Engine, i: usize| {
             let mut m = Mutation::new();
@@ -88,7 +86,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     let before: Vec<(String, osis_base::CommitId)> = w.history.values.clone().into_iter().collect();
     assert_eq!(before.len(), 2, "two writes before the grant");
     let now = w.engine(0).get(&t, &value_ak()).unwrap().expect("a current value");
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     w.grants_with(0, t, a1, &grant(Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, a1);
     w.run();

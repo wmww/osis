@@ -1,6 +1,7 @@
 //! What a node writes to its disk (notes/sync-driver.md, The step: one step, one commit), counted and never
 //! timed: each commit of its store file and each write of the file's root (`osis_store::Faults::writes`).
 
+use crate::harness::strong_in;
 use crate::harness::{DiskFault, World, fixture_with};
 use osis_base::{Role, Tid, Value};
 use osis_blob::ShareLink;
@@ -34,7 +35,7 @@ fn join(n: usize) -> (u64, u64) {
 }
 
 fn joined(w: &mut World, link: &ShareLink) {
-    let me = w.node(1).account.unwrap().actor;
+    let me = w.actor(1);
     for i in [0, 1] {
         assert!(w.engine(i).grants(&link.target).contains_key(&me), "node {i}: joined");
     }
@@ -118,7 +119,6 @@ const LET_GO: u64 = 20;
 fn holding(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
     fixture_with(&format!("writes holding {alone} {n} {paired}"), || {
         let mut w = World::new(0);
-        w.cap = crate::harness::WIDE_CAP;
         w.write_cap = u64::MAX;
         w.add_node();
         let me = w.node(0).account.unwrap();
@@ -152,11 +152,6 @@ fn bound(w: &mut World, i: usize, most: u64) {
     w.node_mut(i).node.set_config(cfg);
 }
 
-/// `me` holds `t` no more.
-fn let_go(m: &mut Mutation, me: Tid, t: Tid) {
-    m.op(me, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
-}
-
 /// A `holding`, as node 0 lets go of its first `n`: written, node 0 not stepped since. The others.
 fn letting_go(n: usize, (mut w, things): (World, Vec<Tid>)) -> (World, Vec<Tid>) {
     w.write_cap = u64::MAX;
@@ -164,7 +159,7 @@ fn letting_go(n: usize, (mut w, things): (World, Vec<Tid>)) -> (World, Vec<Tid>)
     let me = w.node(0).account.unwrap();
     let mut m = Mutation::new();
     for t in &things[..n] {
-        let_go(&mut m, me.home, *t);
+        strong_in(&mut m, me.home, *t, false).unwrap();
     }
     w.engine(0).commit(m).unwrap();
     let rest = things[n..].to_vec();
@@ -287,7 +282,7 @@ fn one_change_costs_the_same_whatever_is_held() {
                         m.set(t, &v, &Value::Int(1)).unwrap();
                     }
                     "grant" => return drop(e.grant(&t, osis_base::ActorId::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
-                    _ => let_go(&mut m, me.home, t),
+                    _ => strong_in(&mut m, me.home, t, false).unwrap(),
                 }
                 e.commit(m).unwrap();
             });

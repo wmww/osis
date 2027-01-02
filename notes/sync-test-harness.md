@@ -14,12 +14,12 @@ A test pays only for the changes it makes to a world someone already built. Ever
 The sync core does no I/O (`Node::handle(Input) -> Vec<Out>`); `trait Links` carries its outputs. The product's `TransportLinks` runs over osis-transport. The harness's `NodeLinks` runs over `Net`, a queue of real encoded frames between nodes that each have a public address (NAT and relays are osis-transport's to test). Only a few loopback tests run the async driver.
 
 ## What a world offers
-- Accounts: a node of `add_node` has an account, its actor, home and profile (`Account`); `make(w, i)` mints a thing with the actor, held from home, and `told(i, t, actor, grant)` grants it and hands the grantee a locator.
-- Fixtures (`fixture`): `two_nodes`, `contacts`, `siblings`, each built once per process by the product's own flows and copied. Two live copies of one fixture in a test are refused, as they would reuse nonces.
-- Nodes: `add_node`, `pair(i)` (`pair_at` a role), `add_bare_node`; `write(i, f)`, `engine(i)`, `status(i)`, `store(i)`.
+- Accounts: a node of `add_node` has an account, its actor, home and profile (`Account`, `actor(i)`, `home(i)`); `make(w, i)` mints a thing with the actor, held from home, and `hold(w, i, t)` holds another's. `share(i, t, j, role)` grants it to node j's account and hands it a locator (`told`: to any actor), `lower(i, t, actor, to)` lowers or revokes.
+- Fixtures (`fixture`): `two_nodes`, `contacts`, `siblings`, `history::three` (a thing kept in a blind store and read or written by a third), each built once per process by the product's own flows and copied. Two live copies of one fixture in a test are refused, as they would reuse nonces.
+- Nodes: `add_node`, `pair(i)` (`pair_at` a role), `add_bare_node`; `write(i, f)`, `set_value(i, t, v)` and `value(i, t)`, `engine(i)`, `status(i)`, `store(i)`.
 - Faults: `partition`, `cut`, `heal`, `power_off`, `skew`, `sever` (what was on its way is lost), `net.delay_ms`, `net.mute`, `disk_fault`. A failed durable write closes the node, which opens again at once.
 - Time: `run` delivers until nothing is due within `horizon_ms` (an hour). `flush` delivers only what is due now: use it for a rule that acts at once. `advance(ms)` is for tests about time.
-- Caps: `RULE_CAP` and `WIDE_CAP` bound one run's deliveries, `WRITE_CAP` what nodes write while the clock stands, `ROUND_CAP` the rounds per step. A hand world may raise `w.cap`.
+- Caps: `CAP` bounds one run's deliveries, `WRITE_CAP` what nodes write while the clock stands, `ROUND_CAP` the rounds per step. A hand world may raise `w.cap`.
 - Each `run` ends with quiet checks (`harness/quiet.rs`): every body that must be held reaches each caught-up reader.
 - A test of one node's duty silences the others sharing it (`Lie::Omits`), or the first to act hides whether this one would.
 

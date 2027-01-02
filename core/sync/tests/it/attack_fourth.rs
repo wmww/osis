@@ -23,7 +23,6 @@ fn has(w: &mut World, i: usize, t: Tid, v: &str) -> bool {
 /// blind store.
 fn town() -> (World, Tid) {
     let mut w = World::new(0);
-    w.cap = WIDE_CAP;
     w.expect(|_, _| true);
     w.add_node();
     w.run();
@@ -44,8 +43,8 @@ fn town() -> (World, Tid) {
     w.run();
     let t = make(&mut w, 0);
     for (i, r) in [(4, Role::Write), (6, Role::Read), (7, Role::Sync)] {
-        let a = w.node(i).account.unwrap().actor;
-        w.told(0, t, a, &grant(r)).unwrap();
+        let a = w.actor(i);
+        w.told(0, t, a, r);
         w.run();
         hold(&mut w, i, t);
     }

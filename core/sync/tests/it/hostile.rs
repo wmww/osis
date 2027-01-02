@@ -2,9 +2,8 @@
 //! what it lies about.
 
 use crate::harness::{World, actor_of, grant, hold, make};
-use osis_base::{Ak, Role, Tid, Value};
+use osis_base::{Ak, Role, Value};
 use osis_engine::Mutation;
-use osis_engine::flows::Lowering;
 
 // spec/sync-store.md §4 Judged: a store takes a stamp only by keys current there. Bob (node 1), behind M's actor, writes T
 // as that while Dan (node 3), who keeps T in a blind store, is away; Carol (node 2), a reader, takes it from him alone,
@@ -14,7 +13,6 @@ use osis_engine::flows::Lowering;
 #[test]
 fn a_store_refuses_the_stamp_of_one_revoked() {
     let mut w = World::new(0);
-    w.cap = crate::harness::RULE_CAP * 5;
     w.expect_lost(1);
     for _ in 0..4 {
         w.add_node();
@@ -22,10 +20,10 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
     w.run();
     let [m, t] = [0; 2].map(|_| make(&mut w, 0));
     let f = actor_of(&mut w, 0, m);
-    gives(&mut w, 0, m, 1, Role::Write);
+    w.share(0, m, 1, Role::Write);
     w.grants(0, t, f, &grant(Role::Write)).unwrap();
-    gives(&mut w, 0, t, 2, Role::Read);
-    gives(&mut w, 0, t, 3, Role::Sync);
+    w.share(0, t, 2, Role::Read);
+    w.share(0, t, 3, Role::Sync);
     w.run();
     for (i, x) in [(1, m), (1, t), (2, t), (3, t)] {
         hold(&mut w, i, x);
@@ -52,8 +50,8 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
     w.run();
     assert!(w.engine(3).may_stamp(&t, &by), "control: Dan takes them before");
     w.partition(1, 2);
-    let bob = w.node(1).account.unwrap().actor;
-    w.write(0, |e| e.lower(&m, &Lowering { actor: bob, new: None, retain: None })).unwrap();
+    let bob = w.actor(1);
+    w.lower(0, m, bob, None);
     // or she would stamp the write for Dan herself
     w.lies(0, &[crate::harness::lies::Lie::Omits(crate::harness::lies::Of::Content)]);
     w.rejoin(0, 3);
@@ -67,10 +65,4 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
     let blobs = w.engine(2).commit_blobs(&body).unwrap();
     assert!(blobs.iter().any(|b| w.store(2).entry(&s, b).unwrap().and_then(|e| e.stamp).is_some_and(|st| *st.by == by)), "Carol shows it with Bob's stamp alone");
     assert!(!blobs.iter().any(|b| w.store(3).entry(&s, b).unwrap().is_some()), "Dan takes no stamp of Bob's");
-}
-
-/// `World::told` by node `i` on `t` of node `j`'s account.
-pub(super) fn gives(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
-    let a = w.node(j).account.unwrap().actor;
-    w.told(i, t, a, &grant(role)).unwrap();
 }

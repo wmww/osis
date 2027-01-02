@@ -38,7 +38,6 @@ mod attack_fourth;
 mod attack_more;
 mod bare;
 mod bent;
-mod destruction;
 mod driver;
 mod ephemeral;
 

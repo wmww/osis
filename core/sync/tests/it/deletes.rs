@@ -6,28 +6,21 @@
 //! `blob_gone`, `strip_of`, `blob_loses`); these are the
 //! end-to-end arms.
 
+use crate::harness::strong_in;
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, three as three_of, value_ak, world_of};
-use crate::harness::{World, grant, fixture_with, play};
+use crate::harness::history::{three, value_ak, world_of};
+use crate::harness::{World, fixture_with, hold, make, play};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::{Ak, BlobId, CommitId, PurgeBy, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
 use osis_schema::core_types as ct;
 
-/// Node 0 admin, node 1 keeping S in a blind store, node 2 a writer (`history::three`, shared); S the kept unit.
-fn three() -> (World, Tid, Unit) {
-    let (mut w, t, s) = three_of(Gives::Writes, 2);
-    w.cap = crate::harness::WIDE_CAP;
-    (w, t, Unit::Kept(s))
-}
-
 /// `three` with node 3 a second writer, built once per process (`fixture_with`).
 pub(crate) fn four() -> (World, Tid, Unit) {
     let (w, (t, s)) = fixture_with("deletes four", || {
         let mut w = world_of(0, 4, 4);
-        w.cap = crate::harness::WIDE_CAP;
-        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Grant(0, 0, 3, Gives::Writes), Run]);
+        play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Grant(0, 0, 2, Role::Write), Grant(0, 0, 3, Role::Write), Run]);
         let t = w.history.things[0].0;
         let s = t;
         (w, (t, s))
@@ -74,7 +67,7 @@ fn gone_at_unread(w: &mut World, s: &Unit, held: &[BlobId]) -> bool {
 // entry is deleted there by the writer's head write key, and stays deleted across restarts.
 #[test]
 fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_in_a_blind_store() {
-    let (mut w, t, s) = three();
+    let (mut w, t, s) = three(Role::Write, 2);
     let other = Ak::new("u:n.0").unwrap();
     let c = w.write(2, |e| {
         let mut m = Mutation::new();
@@ -129,7 +122,7 @@ fn a_writer_deletes_only_what_it_may_purge() {
 /// the commit and node 1's entries of it; built once per process (`fixture_with`).
 fn written() -> (World, Tid, Unit, CommitId, Vec<BlobId>) {
     let (w, (t, s, c, held)) = fixture_with("deletes written", || {
-        let (mut w, t, s) = three();
+        let (mut w, t, s) = three(Role::Write, 2);
         let c = write(&mut w, 2, t, &value_ak(), PurgeBy::AuthorOrAdmin);
         w.run();
         let held = at_unread(&mut w, 2, &s, &c);
@@ -181,7 +174,7 @@ fn an_owed_delete_survives_the_purgers_restart() {
 #[test]
 fn a_source_coming_back_judges_only_what_is_owed_there() {
     let toward = |n: usize| {
-        let (mut w, t, _) = three();
+        let (mut w, t, _) = three(Role::Write, 2);
         for i in 0..n {
             write(&mut w, 2, t, &Ak::new(format!("u:n.{i}")).unwrap(), PurgeBy::Writer);
         }
@@ -219,7 +212,7 @@ fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
 // and the purged one reads as if never written.
 #[test]
 fn a_purge_of_one_part_rewrites_the_blob_everywhere() {
-    let (mut w, t, s) = three();
+    let (mut w, t, s) = three(Role::Write, 2);
     // what the purged write replaced: the read once it is gone (spec/crdt.md §4.7)
     let before = w.engine(0).get(&t, &value_ak()).unwrap();
     let c = two_parts(&mut w, t, "a");
@@ -446,53 +439,29 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
 // covered, not missing, and reads the value. Fails if a snapshot lists only what occurs in it.
 #[test]
 fn a_reader_counts_a_stripped_part_covered_by_its_covers_cover() {
-    covers_cover(true);
-}
-
-/// The two tests above: the minting commit's value under purge on replace or not.
-fn covers_cover(purge_on_replace: bool) {
     let mut w = crate::harness::siblings();
     let a0 = w.node(0).account.unwrap();
     let d = w.node(1).account.unwrap();
     let (t, c) = w.write(1, |e| {
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(d.actor, None));
-        if purge_on_replace {
-            let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
-            m.set(t, &ct::RETENTION, &x).unwrap();
-        }
+        let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
+        m.set(t, &ct::RETENTION, &x).unwrap();
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
-        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, d.home, t, true).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
     w.set_value(1, t, "v1");
     w.run();
-    w.told(2, t, a0.actor, &grant(Role::Read)).unwrap();
+    w.told(2, t, a0.actor, Role::Read);
     w.set_value(2, t, "v2");
     w.set_value(1, t, "v3");
-    let d = w.node(0).account.unwrap();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap()
-    });
+    hold(&mut w, 0, t);
     w.run();
     let s = Unit::Thing(t);
     assert!(w.engine(0).holds_commit(&c), "the reader holds the minting commit");
     assert!(!w.engine(0).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert!(w.engine(0).get(&t, &value_ak()).unwrap().is_some(), "the reader reads the value");
-}
-
-/// A thing node 0 mints with its account as admin, held there.
-fn make_held(w: &mut World) -> Tid {
-    let d = w.node(0).account.unwrap();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        let t = m.create(e.thing_record(d.actor, None));
-        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    })
 }
 
 // notes/engine-store.md, Blob seals: every commit blob a node holds with a seal
@@ -504,18 +473,11 @@ fn make_held(w: &mut World) -> Tid {
 #[test]
 fn every_held_blob_is_made_again_from_its_seal() {
     let mut w = world_of(0, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
-    let [a, b, c] = [0; 3].map(|_| make_held(&mut w));
+    let [a, b, c] = [0; 3].map(|_| make(&mut w, 0));
     for (i, ts) in [(1, vec![a, c]), (2, vec![c])] {
-        let to = w.node(i).account.unwrap();
         for t in ts {
-            w.told(0, t, to.actor, &grant(Role::Write)).unwrap();
-            let d = w.node(i).account.unwrap();
-            w.write(i, |e| {
-                let mut m = Mutation::new();
-                m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-                e.commit(m).unwrap();
-            });
+            w.share(0, t, i, Role::Write);
+            hold(&mut w, i, t);
         }
     }
     w.run();
@@ -547,9 +509,8 @@ fn every_held_blob_is_made_again_from_its_seal() {
 // without bytes.
 #[test]
 fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
-    let (mut w, t, s) = three_of(Gives::Writes, 1);
+    let (mut w, t, s) = three(Role::Write, 1);
     w.expect_lost(2);
-    let s = Unit::Kept(s);
     for (i, v) in [(0, "v"), (2, "w")] {
         w.write(i, |e| {
             let mut m = Mutation::new();
@@ -572,7 +533,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
         }
     }
     assert!(made > 0, "node 2 makes some blob again");
-    play(&mut w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Gives::Syncs), Run]);
+    play(&mut w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Role::Sync), Run]);
     let mut lost = 0;
     for e in w.store(2).entries(&s).unwrap() {
         let bytes = w.bytes(2, &e.blob).expect("every entry kept has its bytes");
@@ -598,18 +559,11 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
 #[test]
 fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither() {
     let mut w = world_of(0, 4, 4);
-    w.cap = crate::harness::WIDE_CAP;
-    let [a, b, c] = [0; 3].map(|_| make_held(&mut w));
+    let [a, b, c] = [0; 3].map(|_| make(&mut w, 0));
     for (i, ts) in [(1, vec![a, c]), (2, vec![b, c]), (3, vec![c])] {
-        let to = w.node(i).account.unwrap();
         for t in ts {
-            w.told(0, t, to.actor, &grant(Role::Write)).unwrap();
-            let d = w.node(i).account.unwrap();
-            w.write(i, |e| {
-                let mut m = Mutation::new();
-                m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-                e.commit(m).unwrap();
-            });
+            w.share(0, t, i, Role::Write);
+            hold(&mut w, i, t);
         }
     }
     w.run();
@@ -673,7 +627,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
         let x: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry::PURGE_ON_REPLACE)].into_iter().collect();
         m.set(t, &ct::RETENTION, &x).unwrap();
         m.set(t, &value_ak(), &Value::Str("v0".into())).unwrap();
-        m.op(d.home, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, d.home, t, true).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
     w.set_value(1, t, "v1");
@@ -698,8 +652,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
 #[ignore = "by hand: a restart per durable write"]
 fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
     use crate::harness::DiskFault;
-    let (mut w, t, s) = three_of(Gives::Writes, 1);
-    let s = Unit::Kept(s);
+    let (mut w, t, s) = three(Role::Write, 1);
     let write = |w: &mut World, v: &str| {
         w.write(2, |e| {
             let mut m = Mutation::new();
@@ -708,7 +661,7 @@ fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
         });
         w.run();
     };
-    let lower = |w: &mut World| play(w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Gives::Syncs), Run]);
+    let lower = |w: &mut World| play(w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Role::Sync), Run]);
     let mut crashed = [0; 2];
     for (phase, n) in crashed.iter_mut().enumerate() {
         let mut base = w.copy();

@@ -2,8 +2,9 @@
 //! writer, a reader and a node keeping S in a blind store store, counted at n and 10n writes, never timed. Node 0 makes thing 0; node 1's account syncs it (kept in a blind store), node 2's
 //! reads it (`writers`: writes it too).
 
+use crate::harness::strong_in;
 use crate::harness::Step::*;
-use crate::harness::history::{self, Gives, value_ak, world_of};
+use crate::harness::history::{self, value_ak, world_of};
 use crate::harness::{Account, World, fixture_with, grant, mint, play};
 use osis_base::format::TOMBSTONE_LIFETIME_MS;
 use osis_base::{Ak, CommitId, Role, Tid, Value};
@@ -14,7 +15,7 @@ use std::collections::BTreeMap;
 
 const DAY_MS: u64 = 86_400_000;
 
-fn setup(gives: Gives) -> (World, Tid) {
+fn setup(gives: Role) -> (World, Tid) {
     let (w, t, _) = history::three(gives, 1);
     (w, t)
 }
@@ -95,7 +96,7 @@ fn flat(a: &[Held], b: &[Held]) {
     }
 }
 
-fn grows_nothing(gives: Gives, by: &[usize]) {
+fn grows_nothing(gives: Role, by: &[usize]) {
     let (mut w, t) = setup(gives);
     // a warm-up: each aspect's history cursor settles with time alone
     at(&mut w, t, by, 0, 0);
@@ -114,7 +115,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
 // keeping S in a blind store once tombstones have aged out.
 #[test]
 fn single_writer_replace_grows_nothing() {
-    grows_nothing(Gives::Reads, &[0]);
+    grows_nothing(Role::Read, &[0]);
 }
 
 // promise: close-leaks
@@ -123,7 +124,7 @@ fn single_writer_replace_grows_nothing() {
 // the other's writes).
 #[test]
 fn several_writers_grow_nothing() {
-    grows_nothing(Gives::Writes, &[0, 2]);
+    grows_nothing(Role::Write, &[0, 2]);
 }
 
 // spec/sync-opens.md §1 (One connection per pair): the history worlds' nodes dial each other at
@@ -131,7 +132,7 @@ fn several_writers_grow_nothing() {
 // stream: deliveries per write are the same at n and 10n writes, all on one connection per pair.
 #[test]
 fn each_write_crosses_each_pair_on_one_connection() {
-    let (mut w, _) = setup(Gives::Writes);
+    let (mut w, _) = setup(Role::Write);
     for i in 0..3 {
         let mut peers: Vec<usize> = w.links_of(i).into_iter().map(|(_, j)| j).collect();
         peers.sort();
@@ -165,8 +166,7 @@ fn each_write_crosses_each_pair_on_one_connection() {
 fn lowered() -> (World, (Tid, CommitId)) {
     fixture_with("growth lowered", || {
         let mut w = world_of(0, 3, 3);
-        w.cap = crate::harness::WIDE_CAP;
-        play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
+        play(&mut w, &[New(0), Grant(0, 0, 1, Role::Write), Grant(0, 0, 2, Role::Read), Run]);
         let t = w.history.things[0].0;
         let note = Ak::new("u:n.0").unwrap();
         let mine = w.write(1, |e| {
@@ -177,8 +177,8 @@ fn lowered() -> (World, (Tid, CommitId)) {
         w.run();
         w.partition(0, 1);
         w.partition(0, 2);
-        let a1 = w.node(1).account.unwrap().actor;
-        w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: Some(grant(Role::Read)), retain: None })).unwrap();
+        let a1 = w.actor(1);
+        w.lower(0, t, a1, Some(Role::Read));
         w.run();
         (w, (t, mine))
     })
@@ -255,7 +255,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing() {
         assert_eq!(w.engine(i).get(&t, &note).unwrap(), Some(Value::Str("mine".into())), "node {i}: the invalid request purged nothing");
         assert_ne!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())));
     }
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
     w.run();
     for i in [0, 2] {
@@ -271,8 +271,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing() {
 #[test]
 fn a_write_vouched_for_late_comes_from_a_store() {
     let mut w = world_of(0, 5, 5);
-    w.cap = crate::harness::WIDE_CAP;
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Grant(0, 0, 4, Gives::Writes), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Write), Grant(0, 0, 2, Role::Read), Grant(0, 0, 3, Role::Sync), Grant(0, 0, 4, Role::Write), Run]);
     let t = w.history.things[0].0;
     // only those of one of these reach each other
     let only = |w: &mut World, islands: &[&[usize]]| {
@@ -287,7 +286,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
         w.run();
     };
     only(&mut w, &[&[0, 2], &[1, 3, 4]]);
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     let key = Ak::new("u:k.0").unwrap();
     let x = w.write(1, |e| {
         let mut m = Mutation::new();
@@ -299,7 +298,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
     let s = Unit::Kept(t);
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: Some(grant(Role::Read)), retain: None })).unwrap();
+    w.lower(0, t, a1, Some(Role::Read));
     only(&mut w, &[&[0, 2, 3]]);
     let reads = |w: &mut World| w.engine(2).get(&t, &key).unwrap() == Some(Value::Str("x".into()));
     assert!(!reads(&mut w), "node 2 judges the write invalid");
@@ -322,7 +321,7 @@ fn a_write_vouched_for_late_comes_from_a_store() {
 fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     w.expect_lost(3);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Sync), Grant(0, 0, 2, Role::Read), Grant(0, 0, 3, Role::Read), Run]);
     let t = w.history.things[0].0;
     let s = Unit::Kept(t);
     // from here on, at quiet: each connection's next byte begins a frame
@@ -386,20 +385,14 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 /// with its own actor (held from the node root), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
-    use osis_schema::core_types::HOLDS;
     let (root, a) = (w.engine(0).root(), w.node(0).account.unwrap());
     let (d, f) = (a.home, a.actor);
     let p = w.engine(0).node_actor();
-    let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
-        let v = Value::Strong(to);
-        let op = if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) };
-        m.op(from, &HOLDS, osis_crdt::PathOp { path: vec![], op }).unwrap();
-    };
     let ts = w.write(0, |e| {
         let mut ts = Vec::new();
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(f, None));
-        strong(&mut m, d, t, true);
+        strong_in(&mut m, d, t, true).unwrap();
         e.commit(m).unwrap();
         ts.push((t, d));
         let mut m = Mutation::new();
@@ -416,7 +409,7 @@ fn own_round(w: &mut World) {
     w.write(0, |e| {
         for (t, from) in &ts {
             let mut m = Mutation::new();
-            strong(&mut m, *from, *t, false);
+            strong_in(&mut m, *from, *t, false).unwrap();
             e.commit(m).unwrap();
         }
     });
@@ -443,7 +436,7 @@ fn aged(w: &mut World) -> Held {
 /// Node `i` snapshots its node root's and account's `holds.0`.
 fn snapshot_roots(w: &mut World, i: usize) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(i).root(), w.node(i).account.unwrap().home);
+    let (root, d) = (w.engine(i).root(), w.home(i));
     w.write(i, |e| {
         for (t, ak) in [(d, HOLDS.name()), (root, HOLDS.name())] {
             e.snapshot(&t, &ak).unwrap();
@@ -518,14 +511,13 @@ fn releasing_own_things_returns_storage_to_a_fresh_nodes() {
 /// A round: node 0 mints a thing with its account as admin expiring a second later, held
 /// from D and written in the same commit (a disappearing message), and lets it expire.
 fn expiry_round(w: &mut World) {
-    use osis_schema::core_types::HOLDS;
     let a = w.node(0).account.unwrap();
     let (d, f) = (a.home, a.actor);
     let t = w.write(0, |e| {
         let at = osis_base::Time(e.wall().0 + 1_000);
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(f, Some(at)));
-        m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, d, t, true).unwrap();
         m.set(t, &value_ak(), &Value::Str("brief".into())).unwrap();
         m.expires_all(at);
         e.commit(m).unwrap();
@@ -556,43 +548,34 @@ fn expired_things_return_storage_to_a_fresh_nodes() {
 /// strongs hold their targets (`history_holds_targets`), and B, held by A alone: A's strong to B
 /// is removed (B held by A's history), then the node root's to A.
 fn history_round(w: &mut World) {
-    use osis_schema::core_types::{self as ct, HOLDS};
+    use osis_schema::core_types as ct;
     let a = w.node(0).account.unwrap();
     let (d, f) = (a.home, a.actor);
-    let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
-        let v = Value::Strong(to);
-        let op = if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) };
-        m.op(from, &HOLDS, osis_crdt::PathOp { path: vec![], op }).unwrap();
-    };
     let keep = osis_schema::History::AfterReplaced(10 * 60_000);
     let setting = ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() };
     let (a, b) = w.write(0, |e| {
         let mut m = Mutation::new();
         let a = m.create(e.thing_record(f, None));
-        strong(&mut m, d, a, true);
+        strong_in(&mut m, d, a, true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.set(a, &ct::RETENTION, &setting).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         let b = m.create(e.thing_record(f, None));
-        strong(&mut m, a, b, true);
+        strong_in(&mut m, a, b, true).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
         m.set(b, &value_ak(), &Value::Str("new".into())).unwrap();
         e.commit(m).unwrap();
         let mut m = Mutation::new();
-        strong(&mut m, a, b, false);
+        strong_in(&mut m, a, b, false).unwrap();
         e.commit(m).unwrap();
         (a, b)
     });
     w.run();
     assert!(w.engine(0).closure_holds(&b), "B held by A's history");
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        strong(&mut m, d, a, false);
-        e.commit(m).unwrap();
-    });
+    w.strong(0, d, a, false);
     w.run();
     for t in [a, b] {
         if w.engine(0).core.created(&t).is_some() {
@@ -660,7 +643,7 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
     if redeem && k == 0 {
         return redeem_round(w);
     }
-    let give = if held { Grant(0, k, 1, Gives::Reads) } else { Give(0, k, Grantee::Node(1), Gives::Reads) };
+    let give = if held { Grant(0, k, 1, Role::Read) } else { Give(0, k, Grantee::Node(1), Role::Read) };
     let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Revoke(0, k, Grantee::Node(1)), Run];
     if held {
         steps.push(Unstrong(1, None, k));
@@ -707,7 +690,7 @@ fn flat_work(work: &[Work], who: &str, measures: &[usize]) {
 fn redeem_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
     let strongs = |w: &mut World, i: usize| -> std::collections::BTreeSet<Tid> {
-        let d = w.node(i).account.unwrap().home;
+        let d = w.home(i);
         w.engine(i).get_typed(&d, &HOLDS).unwrap().unwrap_or_default().into_iter().filter_map(|r| match r {
             osis_base::Ref::Strong(s) => Some(s.0),
             _ => None,
@@ -718,7 +701,7 @@ fn redeem_round(w: &mut World) {
     let before = strongs(w, 0);
     let link = w.make_link(0, t, Role::Read);
     let l = osis_blob::ShareLink::actor(&link.seed).1.id();
-    let to = w.node(1).account.unwrap().actor;
+    let to = w.actor(1);
     // the thing keeping the link's seed, held from home
     let seed: Vec<Tid> = strongs(w, 0).difference(&before).copied().collect();
     assert_eq!(seed.len(), 1, "one seed thing");
@@ -737,11 +720,11 @@ fn redeem_round(w: &mut World) {
     for i in [0, 1] {
         let held = strongs(w, i);
         let go: Vec<Tid> = [t].into_iter().filter(|x| held.contains(x)).collect();
-        let d = w.node(i).account.unwrap().home;
+        let d = w.home(i);
         w.write(i, |e| {
             let mut m = Mutation::new();
             for x in &go {
-                m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(*x)) }).unwrap();
+                strong_in(&mut m, d, *x, false).unwrap();
             }
             e.commit(m).unwrap();
         });
@@ -750,16 +733,17 @@ fn redeem_round(w: &mut World) {
     w.advance(1_000);
 }
 
+/// What each node of `world_of(0, 2, 2)` holds `settled` at 0 rounds. Built once per process.
+fn fresh_two() -> Vec<Held> {
+    osis_base::copying::cached("growth fresh two", || settled(&mut world_of(0, 2, 2)), |h: &mut Vec<Held>| h.clone())
+}
+
 /// `grant_rounds` at 1 and 10 rounds: each node as a fresh world's (`as_fresh`: `world_of(0, 2, 2)`
 /// `settled` at 0 rounds, the same for every arm, built once per process), each round's set
 /// removals at most `removals` a node, and nothing listed for `flows::retake` beyond what a fresh
 /// node lists (an in-memory row owned by its thing's `secrets.0` state).
 fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
-    let (_wf, fresh) = fixture_with("growth grants fresh", || {
-        let mut w = world_of(0, 2, 2);
-        let held = settled(&mut w);
-        (w, held)
-    });
+    let fresh = fresh_two();
     let ([(_wa, a), (_wb, b)], work) = grant_rounds(held, redeem);
     // the redeem round's set removals: the link's seed thing's and K's strongs beside the thing's
     let extra = if redeem { 4 } else { 0 };
@@ -771,17 +755,8 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
     work
 }
 
-// notes/test-scale.md Scale, spec/sync-judgement.md §3: over the grant and redeem arm's grant
-// rounds alone (`grant_rounds(true, false)`), read's work per round does not grow with the rounds
-// played (`flat_work`).
-#[test]
-fn granting_costs_read_what_the_grant_changed() {
-    let (_, work) = grant_rounds(true, false);
-    flat_work(&work, "held", &[0, 1, 2]);
-}
-
 // Its decline arm (spec/sync-set.md §2: nothing else makes a node hold a thing it is granted a
-// role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
+// role on; spec/permissions.md §2): as the grant and redeem arm below without the link, the grant never
 // held from the grantee's account: the stranded report it sent goes with its unit being read.
 // And notes/test-scale.md Scale, spec/sync-judgement.md §3: read judges no more bodies per round
 // as the rounds' units add up (`flat_work`, judgements; the rows it reads:
@@ -797,20 +772,18 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
 // with its end); each later round a thing granted to another account, held there, written, the
 // grantee revoked and both sides letting it go. Each node is as a fresh world's once the role
 // keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
-// redeem and nine grants).
+// redeem and nine grants). And notes/test-scale.md Scale, spec/sync-judgement.md §3: read's work per round of the grants does not
+// grow with the rounds played (`flat_work`, which looks past the first).
 #[test]
 fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds() {
-    grants_as_fresh(true, true, 4);
+    let work = grants_as_fresh(true, true, 4);
+    flat_work(&work, "held", &[0, 1, 2]);
 }
 
 /// `grants_as_fresh`'s check of one world of `world_of(0, 2, 2)` after `settled`: each node as a
 /// fresh world's, with at most `removals` set removals a node.
 fn two_as_fresh(mut w: World, removals: usize, what: &str) {
-    let (_wf, fresh) = fixture_with("growth grants fresh", || {
-        let mut w = world_of(0, 2, 2);
-        let held = settled(&mut w);
-        (w, held)
-    });
+    let fresh = fresh_two();
     let held = settled(&mut w);
     for (i, who) in ["the minting node", "the other"].iter().enumerate() {
         as_fresh(&held[i], &fresh[i], removals, &format!("{what}: {who}"));
@@ -823,7 +796,7 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 #[test]
 fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Read), Run]);
     let t = w.history.things[0].0;
     let c = w.set_value(0, t, "purged").unwrap();
     play(&mut w, &[Run, Write(0, 0), Run]);
@@ -844,13 +817,11 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
 #[test]
 fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Admin), Run, Partition(0, 1)]);
     let t = w.history.things[0].0;
-    let [a0, a1] = [0, 1].map(|i| w.node(i).account.unwrap().actor);
-    w.write(0, |e| e.grant(&t, a1, &grant(Role::Admin))).unwrap();
-    play(&mut w, &[Run, Partition(0, 1)]);
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: None, retain: None })).unwrap();
-    w.write(1, |e| e.lower(&t, &Lowering { actor: a0, new: None, retain: None })).unwrap();
+    let [a0, a1] = [0, 1].map(|i| w.actor(i));
+    w.lower(0, t, a1, None);
+    w.lower(1, t, a0, None);
     play(&mut w, &[Run, Heal, Run, Unstrong(1, None, 0), Unstrong(0, None, 0), Run]);
     two_as_fresh(w, 2, "forked");
 }
@@ -860,9 +831,9 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
 #[test]
 fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Role::Read), Run]);
     let t = w.history.things[0].0;
-    let a1 = w.node(1).account.unwrap().actor;
+    let a1 = w.actor(1);
     w.expect_lost(1);
     w.write(0, |e| e.lower(&t, &Lowering { actor: a1, new: None, retain: Some(true) })).unwrap();
     w.run();
@@ -879,7 +850,7 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
 #[test]
 fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run]);
+    play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Role::Read), NewIn(0, 0), Write(0, 1), Run]);
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     assert!(w.engine(1).closure_holds(&u), "node 1 holds U");
     play(&mut w, &[Unstrong(0, Some(0), 1), Run]);
@@ -895,7 +866,6 @@ fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
 // entry of one stays under any unit; the minting, with its part on D's `holds.0`, stays held.
 #[test]
 fn a_released_things_forgotten_commits_leave_no_own_entry() {
-    use osis_schema::core_types::HOLDS;
     let mut w = world_of(0, 1, 1);
     let acc = w.node(0).account.unwrap();
     let d = acc.home;
@@ -923,7 +893,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
     }
     w.write(0, |e| {
         let mut m = Mutation::new();
-        m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
+        strong_in(&mut m, d, t, false).unwrap();
         e.commit(m).unwrap();
     });
     w.run();
@@ -1093,7 +1063,7 @@ fn today_table() {
             e.commit(m).unwrap();
         })
     });
-    let (kept, t) = setup(Gives::Syncs);
+    let (kept, t) = setup(Role::Sync);
     row_in(kept, "a 1-byte change, the second node keeping it in a blind store", |_| {
         let mut i = 0u8;
         Box::new(move |e, _| {
@@ -1198,9 +1168,8 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
     use history::Grantee;
     use osis_engine::sync::RecordId;
     let mut w = world_of(0, 3, 3);
-    w.cap = crate::harness::WIDE_CAP;
-    let mut steps = vec![New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Run];
-    steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Grantee::Thing(0), Gives::Reads), Strong(0, Some(0), k)]));
+    let mut steps = vec![New(0), Grant(0, 0, 1, Role::Sync), Grant(0, 0, 2, Role::Write), Run];
+    steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Grantee::Thing(0), Role::Read), Strong(0, Some(0), k)]));
     steps.push(Run);
     play(&mut w, &steps);
     let s = Unit::Kept(w.history.things[0].0);

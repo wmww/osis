@@ -3,9 +3,9 @@
 //! deleted is repaired by the node whose own commit links it.
 
 use crate::harness::Step::*;
-use crate::harness::history::{self, Gives, world_of};
-use crate::harness::{World, play};
-use osis_base::{Ak, BlobId, CommitId, Tid, Value};
+use crate::harness::history::{self, world_of};
+use crate::harness::{World, listed_by_link, play};
+use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
 use std::collections::BTreeSet;
@@ -19,14 +19,6 @@ fn big(seed: u64) -> Vec<u8> {
     let mut v = vec![0u8; 256 << 10];
     osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(seed), &mut v);
     v
-}
-
-/// `history::three(gives, 1)` with room for large values.
-/// `history::three`, S the thing's kept unit (node 1 keeps it in a blind store).
-fn three(gives: Gives) -> (World, Tid, Unit) {
-    let (mut w, t, s) = history::three(gives, 1);
-    w.cap = crate::harness::WIDE_CAP;
-    (w, t, Unit::Kept(s))
 }
 
 fn write_big(w: &mut World, i: usize, t: Tid, v: Vec<u8>) -> CommitId {
@@ -72,7 +64,7 @@ fn entries(w: &World, i: usize, s: &Unit) -> BTreeSet<BlobId> {
 // and the engine's.
 #[test]
 fn a_large_value_reads_whole_through_a_node_keeping_it_in_a_blind_store_and_a_purge_deletes_its_pieces() {
-    let (mut w, t, s) = three(Gives::Reads);
+    let (mut w, t, s) = history::three(Role::Read, 1);
     w.partition(0, 2);
     let v = big(1);
     let c = write_big(&mut w, 0, t, v.clone());
@@ -98,7 +90,7 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_in_a_blind_store_and_a_pu
 // writes the value again with them re-encrypted; node 0, reaching only node 1, reads it whole.
 #[test]
 fn a_reused_chunk_a_purger_deleted_is_repaired() {
-    let (mut w, t, s) = three(Gives::Writes);
+    let (mut w, t, s) = history::three(Role::Write, 1);
     let mut v = big(3);
     let c = write_big(&mut w, 0, t, v.clone());
     w.run();
@@ -133,7 +125,7 @@ fn a_reused_chunk_a_purger_deleted_is_repaired() {
 /// judged`) and nodes decoded across the three nodes, the pieces of the edited value, and the
 /// pieces the edit wrote (its last chunk and the nodes from it up to the root).
 fn edit_costs(kib: usize) -> (u64, u64, usize, usize) {
-    let (mut w, t, _) = three(Gives::Reads);
+    let (mut w, t, _) = history::three(Role::Read, 1);
     let mut v = vec![0u8; kib << 10];
     osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(5), &mut v);
     write_big(&mut w, 0, t, v.clone());
@@ -173,8 +165,8 @@ fn a_small_edit_to_a_large_value_costs_its_new_pieces() {
 /// After `three(gives)`, node 0 writes thing 0 once: per commit it added with a body under S, the
 /// entries at node 1 and at node 2 of its blobs (any opened or sealed at nodes 0 and 2), and of
 /// those, the writer's (node 0's own entries).
-fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
-    let (mut w, t, s) = three(gives);
+fn one_write_entries(gives: Role) -> Vec<[usize; 4]> {
+    let (mut w, t, s) = history::three(gives, 1);
     let before: BTreeSet<CommitId> = w.engine(0).commit_ids().into_iter().collect();
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -201,7 +193,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
 // blob of the write, not one per reader; a reader that writes too likewise.
 #[test]
 fn a_write_is_one_blob_however_many_read_it() {
-    for gives in [Gives::Reads, Gives::Writes] {
+    for gives in [Role::Read, Role::Write] {
         let got = one_write_entries(gives);
         assert_eq!(got, vec![[1; 4]], "{gives:?}: the write's blobs at the store, the writer's of them, at the reader, the writer's of them");
     }
@@ -218,7 +210,7 @@ fn a_write_is_one_blob_however_many_read_it() {
 #[test]
 fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let mut w = world_of(0, 2, 2);
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Role::Read), Run]);
     let t = w.history.things[0].0;
     let s = Unit::Thing(t);
     // the framed blob logged newest at node 0, so the reader fetches it first (spec/sync-streams.md
@@ -226,9 +218,8 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     w.partition(0, 1);
     let c = w.write(0, |e| {
         let mut m = Mutation::new();
-        for i in 0..3000 {
-            m.set(t, &Ak::new(format!("u:a{i}.0")).unwrap(), &Value::Int(1)).unwrap();
-        }
+        listed_by_link(&mut m, t);
+        m.set(t, &Ak::new("u:a0.0").unwrap(), &Value::Int(1)).unwrap();
         e.commit(m).unwrap().unwrap()
     });
     let e = w.engine(0);
@@ -274,7 +265,7 @@ fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
 #[test]
 fn a_rotation_opens_no_piece_again() {
     let at = |kib| {
-        let (mut w, t, _) = three(Gives::Reads);
+        let (mut w, t, _) = history::three(Role::Read, 1);
         reopened_by_a_rotation(&mut w, t, kib)
     };
     let (small, large) = (at(256), at(2560));

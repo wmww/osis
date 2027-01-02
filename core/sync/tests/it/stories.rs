@@ -2,32 +2,7 @@
 //! learn of it, and who gets what while others are away.
 
 use crate::harness::*;
-use osis_base::{Role, Tid, Value};
-use osis_engine::flows::Lowering;
-
-fn value(w: &mut World, i: usize, t: Tid) -> Option<String> {
-    match w.engine(i).get(&t, &history::value_ak()).unwrap() {
-        Some(Value::Str(x)) => Some(x.to_string()),
-        _ => None,
-    }
-}
-
-/// Node `i` mints a thing with its account's actor, held from home.
-fn mint(w: &mut World, i: usize) -> Tid {
-    let k = w.history.things.len();
-    play(w, &[Step::New(i)]);
-    w.history.things[k].0
-}
-
-/// Node `i` gives node `j`'s account `role` on `t` and tells it.
-fn share(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
-    let actor = w.node(j).account.unwrap().actor;
-    w.told(i, t, actor, &grant(role)).unwrap();
-}
-
-fn revoke(w: &mut World, i: usize, t: Tid, actor: osis_base::ActorId) {
-    w.write(i, |e| e.lower(&t, &Lowering { actor, new: None, retain: None })).unwrap();
-}
+use osis_base::{Role, Tid};
 
 /// An account of nodes 0 and 1.
 fn account(w: &mut World) {
@@ -35,20 +10,6 @@ fn account(w: &mut World) {
     w.run();
     w.pair(0);
     w.run();
-}
-
-// two nodes of one account share its things: what one writes the other reads
-#[test]
-fn a_paired_node_reads_what_the_account_makes() {
-    let mut w = World::new(0);
-    account(&mut w);
-    let t = mint(&mut w, 0);
-    w.set_value(0, t, "one");
-    w.run();
-    assert_eq!(value(&mut w, 1, t).as_deref(), Some("one"));
-    w.set_value(1, t, "two");
-    w.run();
-    assert_eq!(value(&mut w, 0, t).as_deref(), Some("two"));
 }
 
 /// The account of nodes 0 and 1, and node 2 of another, contacts of each other; T, made by node 0 and shared with node 2's
@@ -62,8 +23,8 @@ fn outsider() -> (World, Tid) {
     let l = w.make_link(0, w.node(0).account.unwrap().profile, Role::Read);
     w.redeem(o, &l);
     w.run();
-    let t = mint(&mut w, 0);
-    share(&mut w, 0, t, o, Role::Write);
+    let t = make(&mut w, 0);
+    w.share(0, t, o, Role::Write);
     w.run();
     (w, t)
 }
@@ -88,7 +49,7 @@ fn an_outsider_learns_of_nobody_behind_an_actor() {
         w.set_value(i, t, &format!("by {i}"));
         w.run();
         for j in 0..3 {
-            assert_eq!(value(&mut w, j, t), Some(format!("by {i}")), "node {j}");
+            assert_eq!(w.value(j, t), Some(format!("by {i}")), "node {j}");
         }
     }
     // both nodes met it
@@ -113,13 +74,13 @@ fn a_revoked_node_gets_nothing_more_with_the_revoker_alone_up() {
     w.power_off(1);
     w.power_off(2);
     let (a, gone) = (w.node(0).account.unwrap().thing, w.engine(1).node_actor());
-    revoke(&mut w, 0, a, gone);
+    w.lower(0, a, gone, None);
     w.run();
     w.set_value(0, t, "after");
     w.run();
     w.power_on(2);
     w.run();
-    assert_eq!(value(&mut w, 2, t).as_deref(), Some("after"));
+    assert_eq!(w.value(2, t).as_deref(), Some("after"));
     w.expect_lost(1);
     w.expect_fallen(1);
     w.power_on(1);
@@ -127,9 +88,9 @@ fn a_revoked_node_gets_nothing_more_with_the_revoker_alone_up() {
     w.advance(120_000);
     w.run();
     for i in [0, 2] {
-        assert_eq!(value(&mut w, i, t).as_deref(), Some("after"), "node {i}");
+        assert_eq!(w.value(i, t).as_deref(), Some("after"), "node {i}");
     }
-    assert_ne!(value(&mut w, 1, t).as_deref(), Some("after"));
+    assert_ne!(w.value(1, t).as_deref(), Some("after"));
 }
 
 // a blind store passes on a write, a revoke and a commit vouched for after it, between nodes never up together
@@ -148,9 +109,9 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
     // `gone` is of b's account, and writes T as its actor
     let gone = w.pair(b);
     w.run();
-    let t = mint(&mut w, a);
-    share(&mut w, a, t, b, Role::Write);
-    share(&mut w, a, t, s, Role::Sync);
+    let t = make(&mut w, a);
+    w.share(a, t, b, Role::Write);
+    w.share(a, t, s, Role::Sync);
     w.run();
     assert_eq!(w.store(s).holding(&osis_blob::Unit::Kept(t)), Some(osis_engine::sync::Holding::Kept));
     // b alone hears the last write of `gone`
@@ -160,20 +121,20 @@ fn a_blind_store_carries_a_revoke_and_what_is_vouched_for_after() {
     w.run();
     w.power_off(gone);
     let (acc, root) = (w.node(b).account.unwrap().thing, w.engine(gone).node_actor());
-    revoke(&mut w, b, acc, root);
+    w.lower(b, acc, root, None);
     w.run();
     w.power_on(s);
     w.run();
     w.power_off(b);
     w.power_on(a);
     w.run();
-    assert_eq!(value(&mut w, a, t).as_deref(), Some("in time"), "by b's word for it");
+    assert_eq!(w.value(a, t).as_deref(), Some("in time"), "by b's word for it");
     w.set_value(a, t, "an answer");
     w.run();
     w.power_off(a);
     w.power_on(b);
     w.run();
-    assert_eq!(value(&mut w, b, t).as_deref(), Some("an answer"));
+    assert_eq!(w.value(b, t).as_deref(), Some("an answer"));
 }
 
 // spec/actors.md §7 Told: a node back after its actor's keys were replaced several times gets the new ones from another node of the
@@ -183,22 +144,21 @@ fn a_node_back_after_several_successions_acts_again() {
     for (from, successions) in [(0, 2), (3, 1)] {
         let mut w = World::new(0);
         // three nodes stay off for hours, dialed on
-        w.cap = crate::harness::WIDE_CAP;
         account(&mut w);
         let (x, o) = (w.pair(0), w.add_node());
         let y = w.pair(0);
         let l = w.make_link(0, w.node(0).account.unwrap().profile, Role::Read);
         w.redeem(o, &l);
         w.run();
-        let t = mint(&mut w, 0);
-        share(&mut w, 0, t, o, Role::Write);
+        let t = make(&mut w, 0);
+        w.share(0, t, o, Role::Write);
         w.run();
         w.power_off(1);
         let a = w.node(0).account.unwrap().thing;
         for n in [x, y].into_iter().take(successions) {
             w.expect_lost(n);
             let root = w.engine(n).node_actor();
-            revoke(&mut w, 0, a, root);
+            w.lower(0, a, root, None);
             w.run();
         }
         w.set_value(0, t, "meanwhile");
@@ -208,10 +168,10 @@ fn a_node_back_after_several_successions_acts_again() {
         }
         w.power_on(1);
         w.run();
-        assert_eq!(value(&mut w, 1, t).as_deref(), Some("meanwhile"), "with node {from} up");
+        assert_eq!(w.value(1, t).as_deref(), Some("meanwhile"), "with node {from} up");
         w.set_value(1, t, "back");
         w.run();
-        assert_eq!(value(&mut w, from, t).as_deref(), Some("back"), "with node {from} up");
+        assert_eq!(w.value(from, t).as_deref(), Some("back"), "with node {from} up");
     }
 }
 
@@ -221,25 +181,24 @@ fn a_node_back_after_several_successions_acts_again() {
 fn a_party_that_gives_way_tells_the_other() {
     for (away, restarts) in [(false, false), (true, false), (true, true)] {
         let mut w = World::new(0);
-        w.cap = crate::harness::WIDE_CAP;
         w.add_node();
         w.add_node();
         w.expect(|_, _| true);
-        let t = mint(&mut w, 0);
+        let t = make(&mut w, 0);
         let l = w.make_link(0, t, Role::Admin);
         w.redeem(1, &l);
         w.run();
         w.partition(0, 1);
         for i in [0, 1] {
-            let other = w.node(1 - i).account.unwrap().actor;
-            revoke(&mut w, i, t, other);
+            let other = w.actor(1 - i);
+            w.lower(i, t, other, None);
         }
         w.flush();
         w.heal();
         w.run();
         let listed = |w: &mut World, i: usize| w.engine(i).forks(usize::MAX).0;
         assert_eq!(listed(&mut w, 0).len(), 1);
-        let a = w.node(0).account.unwrap().actor;
+        let a = w.actor(0);
         if away {
             w.power_off(0);
         }
@@ -267,16 +226,16 @@ fn a_party_that_gives_way_tells_the_other() {
 #[test]
 fn two_that_revoke_each_other_apart_hear_of_it_from_each_other() {
     let mut w = contacts();
-    let t = mint(&mut w, 0);
-    share(&mut w, 0, t, 1, Role::Admin);
+    let t = make(&mut w, 0);
+    w.share(0, t, 1, Role::Admin);
     w.run();
     hold(&mut w, 1, t);
     w.run();
     w.partition(0, 1);
     for i in [0, 1] {
         w.expect(|_, _| true);
-        let other = w.node(1 - i).account.unwrap().actor;
-        revoke(&mut w, i, t, other);
+        let other = w.actor(1 - i);
+        w.lower(i, t, other, None);
     }
     w.flush();
     w.heal();
@@ -294,7 +253,7 @@ fn a_wait_for_all_ends_where_one_joined_something() {
     w.add_node();
     w.add_node();
     let bare = w.add_bare_node();
-    let t = mint(&mut w, 0);
+    let t = make(&mut w, 0);
     for i in [1, bare] {
         let l = w.make_link(0, t, Role::Write);
         w.redeem(i, &l);

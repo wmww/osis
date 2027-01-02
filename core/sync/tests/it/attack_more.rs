@@ -5,7 +5,6 @@
 use crate::harness::*;
 use osis_base::{BlobId, CommitId, Role, Tid};
 use osis_blob::Unit;
-use osis_engine::flows::Lowering;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,7 +37,7 @@ fn sets(w: &mut World, i: usize, t: Tid, v: &str) -> CommitId {
 }
 
 fn lowers(w: &mut World, i: usize, t: Tid, actor: osis_base::ActorId) {
-    w.write(i, |e| e.lower(&t, &Lowering { actor, new: None, retain: None })).unwrap();
+    w.lower(i, t, actor, None);
 }
 
 fn stored(w: &mut World, by: usize, at: usize, t: Tid, c: &CommitId) -> bool {
@@ -55,7 +54,6 @@ fn carried(w: &mut World, by: usize, at: usize, t: Tid, c: &CommitId, from: osis
 /// The world before the revoke, T, and the actors of nodes 0, 2, 3, 4, 5.
 fn before(friend: Role) -> (World, Tid) {
     let mut w = World::new(0);
-    w.cap = WIDE_CAP;
     w.expect(|_, _| true);
     w.add_node();
     w.run();
@@ -72,8 +70,8 @@ fn before(friend: Role) -> (World, Tid) {
     w.run();
     let t = make(&mut w, 0);
     for (i, r) in [(2, Role::Write), (3, Role::Sync), (4, friend)] {
-        let a = w.node(i).account.unwrap().actor;
-        w.told(0, t, a, &grant(r)).unwrap();
+        let a = w.actor(i);
+        w.told(0, t, a, r);
         w.run();
     }
     for i in 1..5 {
@@ -156,7 +154,7 @@ fn story(friend: Role, act: Act, back: i64) {
         assert!(carried(&mut w, i, 3, t, &c, from), "{what}: the store has what node {i} wrote");
     }
     // one joins
-    w.told(0, t, a5.actor, &grant(Role::Read)).unwrap();
+    w.told(0, t, a5.actor, Role::Read);
     w.run();
     w.advance(60_000);
     check(&mut w, "one joined", "by zero");
@@ -239,7 +237,6 @@ const ROOM: u64 = 13 * 40_000;
 /// Nodes 0 and 1, Mallory, of an account whose actor F administers T; node 2, a friend of Mallory's, and node 3 keep T in blind stores.
 fn room() -> (World, Tid) {
     let mut w = World::new(0);
-    w.cap = WIDE_CAP;
     w.expect(|_, _| true);
     w.add_node();
     w.run();
@@ -252,8 +249,8 @@ fn room() -> (World, Tid) {
     }
     let t = make(&mut w, 0);
     for i in [2, 3] {
-        let a = w.node(i).account.unwrap().actor;
-        w.told(0, t, a, &grant(Role::Sync)).unwrap();
+        let a = w.actor(i);
+        w.told(0, t, a, Role::Sync);
         hold(&mut w, i, t);
     }
     // (they meet by what else they know of each other)
@@ -389,7 +386,7 @@ fn a_rival_of_replaced_keys_pushes_nobody_out() {
             x.stands("a set more");
         }
         // another it lets in
-        let a2 = x.w.node(2).account.unwrap().actor;
+        let a2 = x.w.actor(2);
         let t = x.t;
         x.w.grants(1, t, a2, &grant(Role::Write)).unwrap();
         x.w.run();

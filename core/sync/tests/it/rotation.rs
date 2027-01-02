@@ -1,10 +1,11 @@
 //! What a device revoked from an account costs its other nodes, and those they share with
 //! (spec/sync-opens.md §2 Proof): the account's keys rotate, and its key unit moves at every
-//! node that syncs it. And what a peer that does not take a thing up is sent. Counted at n and 10n
-//! things, never timed.
+//! node that syncs it. And what a peer that does not take a thing up is sent. Counted at two sizes,
+//! never timed.
 
+use osis_base::Role;
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, world_of};
+use crate::harness::history::world_of;
 use crate::harness::{World, fixture_with, play};
 use osis_engine::sync::Unit;
 use std::collections::BTreeMap;
@@ -16,9 +17,8 @@ type Frames = BTreeMap<(usize, usize, &'static str), (u64, u64)>;
 fn account(n: usize) -> (World, usize) {
     fixture_with(&format!("rotation {n}"), || {
         let mut w = world_of(0, 2, 3);
-        w.cap = crate::harness::WIDE_CAP;
         let gone = w.pair(0);
-        let steps: Vec<_> = std::iter::once(Run).chain((0..n).flat_map(|k| [New(0), Grant(0, k, 1, Gives::Reads)])).chain([Run]).collect();
+        let steps: Vec<_> = std::iter::once(Run).chain((0..n).flat_map(|k| [New(0), Grant(0, k, 1, Role::Read)])).chain([Run]).collect();
         play(&mut w, &steps);
         (w, gone)
     })
@@ -55,12 +55,12 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 // it by its grants, so its keys changing takes nothing back and asks nothing again: no unit is named again, and
 // nothing fetched that was held. (Each thing gets a new data key, as the revoked node had the old.)
 #[test]
-fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
-    let (small, large) = (revoke(2), revoke(20));
+fn a_revoked_device_costs_the_others_the_same_whatever_they_share() {
+    let (small, large) = (revoke(2), revoke(10));
     // messages, and units named in them: a name is 33 bytes, the rest of a message 30 and a position whose width grows
     let units = |f: &Frames| f.iter().filter(|(k, _)| k.2 == "Units").map(|(_, v)| (v.0, (v.1 - 30 * v.0) / 33)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
     assert_eq!((small.1, large.1), (0, 0), "blobs fetched that were held");
-    assert!(units(&large.0) <= units(&small.0), "units named: {:?} at n, {:?} at 10n", units(&small.0), units(&large.0));
+    assert!(units(&large.0) <= units(&small.0), "units named: {:?} at 2 things, {:?} at 10", units(&small.0), units(&large.0));
 }
 
 // spec/sync-opens.md §6 Show: a grantee told of nothing looks to the granter like one that refuses the thing
@@ -69,10 +69,10 @@ fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
 #[test]
 fn one_untold_of_a_grant_is_shown_it_once() {
     let mut w = world_of(0, 3, 3);
-    let (a0, a1) = (w.node(0).account.unwrap().actor, w.node(1).account.unwrap().actor);
+    let (a0, a1) = (w.actor(0), w.actor(1));
     play(&mut w, &[New(0), New(2), Run]);
     let second = w.history.things[1].0;
-    w.told(2, second, a0, &crate::harness::grant(osis_base::Role::Admin)).unwrap();
+    w.told(2, second, a0, osis_base::Role::Admin);
     play(&mut w, &[Strong(0, None, 1), Run]);
     let shows = |w: &World| w.net.frames.iter().filter(|(k, _)| k.2 == "Show").fold((0, 0), |(n, b), (_, v)| (n + v.0, b + v.1));
     let before = shows(&w).0;

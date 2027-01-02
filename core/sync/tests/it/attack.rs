@@ -19,8 +19,8 @@ fn story() -> (World, Tid) {
     w.redeem(o, &l);
     w.run();
     let t = make(&mut w, 0);
-    let actor = w.node(o).account.unwrap().actor;
-    w.told(0, t, actor, &grant(Role::Write)).unwrap();
+    let actor = w.actor(o);
+    w.told(0, t, actor, Role::Write);
     w.run();
     (w, t)
 }
@@ -67,8 +67,8 @@ fn asking_for_what_is_refused_tells_nothing() {
 fn a_store_of_an_account_does_not_learn_its_actor() {
     let (mut w, _) = story();
     let a = w.node(0).account.unwrap();
-    let store = w.node(2).account.unwrap().actor;
-    w.told(0, a.thing, store, &grant(Role::Sync)).unwrap();
+    let store = w.actor(2);
+    w.told(0, a.thing, store, Role::Sync);
     hold(&mut w, 2, a.thing);
     w.run();
     w.advance(60_000);
@@ -97,8 +97,8 @@ fn two_connections_of_one_node_have_nothing_in_common() {
     let (mut w, t) = story();
     let m = make(&mut w, 0);
     let g = actor_of(&mut w, 0, m);
-    let f = w.node(0).account.unwrap().actor;
-    let o = w.node(2).account.unwrap().actor;
+    let f = w.actor(0);
+    let o = w.actor(2);
     let u = w.write(0, |e| {
         let mut b = osis_engine::Mutation::new();
         let u = b.create(e.thing_record(g, None));
@@ -107,7 +107,7 @@ fn two_connections_of_one_node_have_nothing_in_common() {
         e.commit(b).unwrap();
         u
     });
-    w.told(0, u, o, &grant(Role::Write)).unwrap();
+    w.told(0, u, o, Role::Write);
     hold(&mut w, 2, u);
     w.run();
     w.set_value(0, t, "as F");

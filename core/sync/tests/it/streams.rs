@@ -26,6 +26,8 @@ use std::rc::Rc;
 
 /// The one connection, as each side names it.
 const C: ConnId = ConnId(1);
+/// Another, where a side has two sources (`Pair::join_twice`).
+const D: ConnId = ConnId(2);
 
 // ---- the scripted parts ----
 
@@ -442,6 +444,24 @@ impl Pair {
         self.b.join(self.now, s);
     }
 
+    /// S a member both ways on `C` and on `D`, each side's record for `D` another: two sources.
+    fn join_twice(&mut self, s: Unit) {
+        for (side, r) in [(&mut self.b, 0xd), (&mut self.a, 0xe)] {
+            let record = side.new_record(r);
+            side.open.records.insert(D, record);
+        }
+        for c in [C, D] {
+            self.a.join_on(self.now, c, s);
+            self.b.join_on(self.now, c, s);
+        }
+    }
+
+    /// The connection ends at both sides.
+    fn cut(&mut self) {
+        self.a.streams.closed(C);
+        self.b.streams.closed(C);
+    }
+
     /// S a member no more, either way.
     fn leave(&mut self, s: Unit) {
         self.a.leave(self.now, s);
@@ -512,6 +532,31 @@ impl Pair {
 
     fn run(&mut self) {
         self.run_with(|_, _| false);
+    }
+
+    /// `run`, each answer of `a` to a Fetch held back.
+    fn run_unfetched(&mut self) {
+        self.run_with(|ab, m| ab && m.kind() == 20);
+    }
+
+    /// `b` is answered Fetch `id` with `items`.
+    fn answer(&mut self, id: Id, items: Vec<osis_proto::Fetched>) {
+        self.b.with(self.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::FetchReply { id, items })));
+    }
+
+    /// The bodies `b` asked for.
+    fn fetched(&self) -> Vec<BlobId> {
+        self.sent_by_b(19).into_iter().flat_map(|m| if let Msg::Fetch { ids, .. } = m { ids.iter().flat_map(|(_, bs)| bs.clone()).collect() } else { vec![] }).collect()
+    }
+
+    /// Times `b` pulled S from the start by a join.
+    fn anew(&self, s: Unit) -> usize {
+        self.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])).count()
+    }
+
+    /// Times `b` said it is full.
+    fn fulls(&self) -> usize {
+        self.sent_by_b(43).iter().filter(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| *e == Event::Full(true)))).count()
     }
 
     /// Delivers the frames held back, in order.
@@ -670,52 +715,26 @@ fn both_sides_pull() {
 // spec/sync-streams.md §4 (Applying: a message applies as its rows, Reports), spec/sync-judgement.md
 // §4 (What a source holds: a row per entry shown, its body fetched by its want): a body
 // announced without bytes is a row once its message applies, the cursor stored and reported with
-// it; S is not caught up there until the body is fetched.
+// it; S is not caught up there until the body is fetched, and until then the source shows an entry wanted (Inputs first: a delete or a
+// logging again there waits for it).
 #[test]
 fn cursor_stored_with_the_rows_it_covers() {
     let mut p = Pair::new();
     let s = sid(1);
     let big = p.a.log(s, 40_000);
     p.shared_read(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(!p.b.streams.shows_wanted(p.b.src(), &s));
+    p.run_unfetched();
     assert!(!p.b.streams.caught_up(C, &s), "a body to fetch keeps S busy");
+    assert!(p.b.streams.shows_wanted(p.b.src(), &s), "a body to fetch is wanted");
     assert!(!p.sent_by_b(44).is_empty(), "the message applied as its rows");
     assert!(knows(&p.b, p.b.src(), s, big), "the row kept before its body");
     assert!(p.b.table.opened.is_empty());
     // the fetch answered: applied, stored, reported
-    let held = std::mem::take(&mut p.held);
-    for (_, f) in held {
-        let m = f.msg();
-        let Frame::Ans(id, _) = f else { continue };
-        p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, m)));
-    }
+    p.release();
     p.run();
     assert_eq!(p.b.table.opened, [big]);
-    assert!(p.b.streams.caught_up(C, &s));
-}
-
-// spec/sync-judgement.md §4 (Inputs first: a delete or a logging again at a source waits while
-// its stream shows an entry this node wants and lacks): b is shown a body it wants and fetches;
-// the source shows one wanted until the fetch brings it, and none after.
-#[test]
-fn a_source_shows_an_entry_wanted_until_it_is_held() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    let big = p.a.log(s, 40_000);
-    p.shared_read(s);
-    assert!(!p.b.streams.shows_wanted(p.b.src(), &s));
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    assert!(knows(&p.b, p.b.src(), s, big));
-    assert!(p.b.streams.shows_wanted(p.b.src(), &s), "a body to fetch is wanted");
-    let held = std::mem::take(&mut p.held);
-    for (_, f) in held {
-        let m = f.msg();
-        let Frame::Ans(id, _) = f else { continue };
-        p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, m)));
-    }
-    p.run();
-    assert_eq!(p.b.table.opened, [big]);
-    assert!(!p.b.streams.shows_wanted(p.b.src(), &s), "held: wanted no more");
+    assert!(p.b.streams.caught_up(C, &s) && !p.b.streams.shows_wanted(p.b.src(), &s));
 }
 
 // spec/sync-judgement.md §4 (Inputs first: waits while the source shows an entry it gives),
@@ -727,12 +746,12 @@ fn a_source_answering_an_entry_none_shows_it_wanted_no_more() {
     let s = sid(1);
     let big = p.a.log(s, 40_000);
     p.shared_read(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(p.b.streams.shows_wanted(p.b.src(), &s), "a body to fetch is wanted");
     let answers = std::mem::take(&mut p.held);
     let [(_, Frame::Ans(id, _))] = answers.as_slice() else { panic!("one Fetch answered, held: {answers:?}") };
     let items = vec![osis_proto::Fetched { blob_id: big, entry: None }];
-    p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, *id, Msg::FetchReply { id: *id, items })));
+    p.answer(*id, items);
     assert!(knows(&p.b, p.b.src(), s, big), "still shown");
     assert!(!p.b.streams.shows_wanted(p.b.src(), &s), "answered none: no wait on it");
 }
@@ -748,7 +767,7 @@ fn a_first_sync_stopped_after_its_listing_ends_once_its_bodies_come() {
     let s = sid(1);
     let big = p.a.log(s, 40_000);
     p.shared_read(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(knows(&p.b, p.b.src(), s, big), "listed to its end");
     assert!(!p.b.store.first_synced(&s).unwrap(), "a body is still to fetch");
     p.held.clear();
@@ -756,12 +775,11 @@ fn a_first_sync_stopped_after_its_listing_ends_once_its_bodies_come() {
     p.a.streams.closed(C);
     let from = p.seen.len();
     p.join(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(p.seen[from..].iter().all(|(ab, m)| *ab || !matches!(m, Msg::Pull(q) if q.cursor.is_none())), "not listed again");
     assert!(!p.b.store.first_synced(&s).unwrap(), "the body is still to fetch");
     p.held.clear();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.join(s);
     p.run();
     assert_eq!(p.b.table.opened, [big], "fetched");
@@ -1072,8 +1090,7 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start() {
     p.b.with(p.now, |st, cx| st.message(cx, C, Incoming::Reply(To::Streams, id, reply.msg())));
     p.run_with(|ab, m| !ab && matches!(m, Msg::Pull(q) if q.joins.iter().any(|(j, _)| *j == t.name())));
     assert!(!knows(&p.b, p.b.src(), t, x), "T's join lost");
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     for side in [&mut p.a, &mut p.b] {
         side.join(p.now, s);
         side.join(p.now, t);
@@ -1144,7 +1161,6 @@ fn a_member_that_left_joins_from_the_start() {
     for late in [false, true] {
         let (mut p, s, t) = Pair::s_and_t();
         let x = *held(&p.a, s).first().unwrap();
-        let from_start = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])).count();
         if late {
             p.leave(s);
             p.join(s);
@@ -1156,10 +1172,10 @@ fn a_member_that_left_joins_from_the_start() {
         p.a.log(t, 102);
         p.run();
         assert!(!knows(&p.b, p.b.src(), s, x));
-        let before = from_start(&p);
+        let before = p.anew(s);
         p.join(s);
         p.run();
-        assert_eq!(from_start(&p), before + 1);
+        assert_eq!(p.anew(s), before + 1);
         assert!(knows(&p.b, p.b.src(), s, x), "known, late {late}");
         assert!(p.b.streams.caught_up(C, &s), "caught up, late {late}");
     }
@@ -1201,40 +1217,28 @@ fn bodies_one_source_at_a_time() {
     assert_eq!(p.sent_by_b(19).len(), 1);
 }
 
-// spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched): a reader holding
-// an entry it took before (kept as it came) fetches only the other body announced, and is caught
-// up.
+// spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched, nor a record or list blob it counts),
+// spec/sync-judgement.md §4 (`known`: what a source shows of one it counts is kept): b holds x, taken before (kept as it came), or counts it
+// (a record blob it opened and dropped as a duplicate, §2 Records): of x and y it fetches y alone, keeps a's showing of x and is caught up.
 #[test]
-fn a_body_taken_before_is_not_fetched_again() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
-    let e = p.a.store.entry(&s, &x).unwrap().unwrap();
-    let bytes = p.a.store.kept_bytes(&x).unwrap();
-    p.b.store.log(&s, Entry { own: false, ..e }, bytes).unwrap();
-    p.shared_read(s);
-    p.run();
-    let fetched: Vec<BlobId> = p.sent_by_b(19).into_iter().flat_map(|m| if let Msg::Fetch { ids, .. } = m { ids.iter().flat_map(|(_, bs)| bs.clone()).collect::<Vec<_>>() } else { vec![] }).collect();
-    assert_eq!(fetched, [y]);
-    assert!(p.b.streams.caught_up(C, &s));
-}
-
-// spec/sync-streams.md §4 (Bodies: nor a record or list blob it counts), spec/sync-judgement.md
-// §4 (`known`: what a source shows of one it counts is kept): b counts x (a record blob it opened
-// and dropped as a duplicate, spec/sync-judgement.md §2 Records), so a listing of x and y fetches y
-// alone, keeps a's showing of x (x counts while a shows it) and is caught up.
-#[test]
-fn a_counted_record_blob_is_not_fetched_again() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
-    p.b.table.counted.insert(x);
-    p.shared_read(s);
-    p.run();
-    let fetched: Vec<BlobId> = p.sent_by_b(19).into_iter().flat_map(|m| if let Msg::Fetch { ids, .. } = m { ids.iter().flat_map(|(_, bs)| bs.clone()).collect::<Vec<_>>() } else { vec![] }).collect();
-    assert_eq!(fetched, [y], "x counted: not fetched");
-    assert!(knows(&p.b, p.b.src(), s, x), "a's showing of x kept");
-    assert!(p.b.streams.caught_up(C, &s));
+fn a_body_held_or_counted_is_not_fetched_again() {
+    for counted in [false, true] {
+        let mut p = Pair::new();
+        let s = sid(1);
+        let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
+        if counted {
+            p.b.table.counted.insert(x);
+        } else {
+            let e = p.a.store.entry(&s, &x).unwrap().unwrap();
+            let bytes = p.a.store.kept_bytes(&x).unwrap();
+            p.b.store.log(&s, Entry { own: false, ..e }, bytes).unwrap();
+        }
+        p.shared_read(s);
+        p.run();
+        assert_eq!(p.fetched(), [y], "counted {counted}");
+        assert!(knows(&p.b, p.b.src(), s, x), "a's showing of x kept (counted {counted})");
+        assert!(p.b.streams.caught_up(C, &s), "counted {counted}");
+    }
 }
 
 // spec/wire.md §11.2 (Fetch: blob IDs by unit, each a member of the connection's
@@ -1365,8 +1369,7 @@ fn full_told_then_room_again() {
         p.join(k);
         p.run();
         assert!(p.a.streams.known().full(C, &k), "b told it is full");
-        let fulls = |p: &Pair| p.sent_by_b(43).iter().filter(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| *e == Event::Full(true)))).count();
-        assert_eq!(fulls(&p), 1);
+        assert_eq!(p.fulls(), 1);
         let taken = [x, y].iter().filter(|b| p.b.store.entry(&k, b).unwrap().is_some()).count();
         assert_eq!(taken, 1);
         if restart {
@@ -1377,7 +1380,7 @@ fn full_told_then_room_again() {
             p.join(k);
             p.run();
             assert!(p.a.streams.known().full(C, &k), "told again on the new connection");
-            assert_eq!(fulls(&p), 2);
+            assert_eq!(p.fulls(), 2);
         }
         // room grows: b drops what it took
         let held = if p.b.store.entry(&k, &x).unwrap().is_some() { x } else { y };
@@ -1425,8 +1428,7 @@ fn full_ends_only_with_room_for_what_it_refused() {
     p.run();
     assert!(p.a.streams.known().full(C, &k));
     let judged = || osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "store: room judged").map(|(.., c)| c).sum::<u64>();
-    let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])).count();
-    let pulls = anew(&p);
+    let pulls = p.anew(k);
     judged();
     for _ in 0..10 {
         p.b.with(p.now, |s, c| s.tick(c)).unwrap();
@@ -1436,11 +1438,11 @@ fn full_ends_only_with_room_for_what_it_refused() {
     p.run();
     assert_eq!(judged(), 1, "the cap moved: judged once");
     assert!(p.a.streams.known().full(C, &k) && p.b.store.waits_room(&k), "too little room for what it refused");
-    assert_eq!(anew(&p), pulls, "nothing pulled");
+    assert_eq!(p.anew(k), pulls, "nothing pulled");
     p.b.store.set_caps(&caps(10_000 + 2 * SIG));
     p.run();
     assert!(!p.a.streams.known().full(C, &k));
-    assert_eq!(anew(&p), pulls + 1, "pulled anew once");
+    assert_eq!(p.anew(k), pulls + 1, "pulled anew once");
     assert!([x, y].iter().all(|b| p.b.store.entry(&k, b).unwrap().is_some()));
 }
 
@@ -1462,9 +1464,7 @@ fn full_ends_once_what_it_refused_left_its_source() {
         let held = if p.b.store.entry(&k, &x).unwrap().is_some() { x } else { y };
         let refused = if held == x { y } else { x };
         assert!(!oversized || refused == y, "the oversized one refused");
-        let fulls = |p: &Pair| p.sent_by_b(43).iter().filter(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| *e == Event::Full(true)))).count();
-        let anew = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])).count();
-        let (told, pulls) = (fulls(&p), anew(&p));
+        let (told, pulls) = (p.fulls(), p.anew(k));
         // a third entry, taken and then deleted at a: no room grows, nothing refused left
         let z = p.a.stamped(&k, 100, true);
         p.run();
@@ -1472,12 +1472,12 @@ fn full_ends_once_what_it_refused_left_its_source() {
         p.a.store.drop_entry(&k, &z, Vec::new()).unwrap();
         p.run();
         assert!(p.a.streams.known().full(C, &k) && p.b.store.waits_room(&k), "a deletion of what it holds ends nothing");
-        assert_eq!(anew(&p), pulls);
+        assert_eq!(p.anew(k), pulls);
         p.a.store.drop_entry(&k, &refused, Vec::new()).unwrap();
         p.run();
         assert!(!p.a.streams.known().full(C, &k) && !p.b.store.waits_room(&k), "what it refused left (oversized: {oversized})");
-        assert_eq!(anew(&p), pulls + 1, "pulled anew once");
-        assert_eq!(fulls(&p), told, "nothing refused again");
+        assert_eq!(p.anew(k), pulls + 1, "pulled anew once");
+        assert_eq!(p.fulls(), told, "nothing refused again");
         assert!(p.b.store.entry(&k, &held).unwrap().is_some());
     }
 }
@@ -1487,19 +1487,12 @@ fn full_ends_once_what_it_refused_left_its_source() {
 // again by the listing from the start, not counted settled: room grown, it is fetched and taken.
 #[test]
 fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused() {
-    const D: ConnId = ConnId(2);
     let (mut p, k) = Pair::kept();
     let x = p.a.stamped(&k, 3000, true);
     let y = p.a.stamped(&k, 3001, true);
     p.b.store.set_caps(&caps(&[("bytes", 4000 + SIG)]));
     // two sources: bodies are fetched, not inline
-    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0x1d));
-    p.b.open.records.insert(D, rb);
-    p.a.open.records.insert(D, ra);
-    for c in [C, D] {
-        p.a.join_on(p.now, c, k);
-        p.b.join_on(p.now, c, k);
-    }
+    p.join_twice(k);
     let cursor = RefCell::new(None);
     p.run_on(&[C, D], |ab, conn, m| {
         match m {
@@ -1573,9 +1566,9 @@ fn a_raise_to_read_fetches_anew_after_a_restart() {
         p.a.join(p.now, k);
         let rec = p.b.open.record.unwrap();
         p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
-        let pulls = p.sent_by_b(41).len();
+        let pulls = p.anew(k);
         p.run();
-        p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)]))
+        p.anew(k) > pulls
     };
     assert!(!reconnect(&mut p, 7), "kept in a blind store: pulled from its stored place");
     p.b.hold(k, Holding::Read);
@@ -1670,7 +1663,7 @@ fn the_rest_of_a_fetch_is_asked_before_applying() {
     let s = sid(1);
     let x: Vec<BlobId> = (0..3).map(|i| p.a.log(s, 40_000 + i)).collect();
     p.shared_read(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     let held = std::mem::take(&mut p.held);
     let [(_, Frame::Ans(id, bytes))] = held.as_slice() else { panic!("one FetchReply held: {held:?}") };
     let Msg::FetchReply { items, .. } = Msg::decode(bytes).unwrap() else { panic!() };
@@ -1678,7 +1671,7 @@ fn the_rest_of_a_fetch_is_asked_before_applying() {
     // the server answers a prefix: the first body alone
     p.b.table.log.borrow_mut().clear();
     let first = vec![items[0].clone()];
-    p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, *id, Msg::FetchReply { id: *id, items: first })));
+    p.answer(*id, first);
     assert_eq!(p.b.table.opened, [items[0].blob_id]);
     assert_eq!(p.b.table.log.borrow().as_slice(), [("request", 19), ("open", 0)], "the rest asked, then the first applied");
     let rest: Vec<BlobId> = p.b.pipe.out.iter().filter_map(|(_, f)| if let Msg::Fetch { ids, .. } = f.msg() { Some(ids.into_iter().flat_map(|(_, bs)| bs)) } else { None }).flatten().collect();
@@ -1694,20 +1687,13 @@ fn the_rest_of_a_fetch_is_asked_before_applying() {
 // next source, which alone is asked then.
 #[test]
 fn the_next_source_takes_over_when_one_fails() {
-    const D: ConnId = ConnId(2);
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 40_000);
     p.a.hold(s, Holding::Read);
     p.b.hold(s, Holding::Read);
     // two sources at b: a's peer record on C, another on D (a serves both)
-    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
-    p.b.open.records.insert(D, rb);
-    p.a.open.records.insert(D, ra);
-    for c in [C, D] {
-        p.a.join_on(p.now, c, s);
-        p.b.join_on(p.now, c, s);
-    }
+    p.join_twice(s);
     // the first source asked answers with nothing (it refuses: a lying listing)
     let mut liar = None;
     p.run_on(&[C, D], |ab, conn, m| {
@@ -1735,7 +1721,6 @@ fn the_next_source_takes_over_when_one_fails() {
 /// stamp, `lie`, and is heard first; or, `given`, gives it so when asked; or, `alone`, is asked before the other is
 /// heard. Run to quiet.
 fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>), at: Lies) -> (Pair, Unit, BlobId) {
-    const D: ConnId = ConnId(2);
     let mut p = Pair::new();
     let k = Unit::Kept(Tid::from_bytes([10; 24]));
     p.a.hold(k, Holding::Kept);
@@ -1745,13 +1730,7 @@ fn shown_falsely(h: Holding, liar: ConnId, lie: (Wrap, Option<Stamp>), at: Lies)
     p.a.table.writers.insert(1);
     p.b.table.writers.insert(1);
     let x = p.a.stamped(&k, 40_000, true);
-    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
-    p.b.open.records.insert(D, rb);
-    p.a.open.records.insert(D, ra);
-    for c in [C, D] {
-        p.a.join_on(p.now, c, k);
-        p.b.join_on(p.now, c, k);
-    }
+    p.join_twice(k);
     let mut from = Vec::new();
     p.run_on(&[C, D], |ab, conn, m| {
         let shows = ab && m.kind() == 42;
@@ -1811,7 +1790,7 @@ fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
     let k = Unit::Kept(Tid::from_bytes([10; 24]));
     let (b, _) = blob(40_000, Class::Durable);
     let junk = entry(&k, b, Some(2));
-    for liar in [C, ConnId(2)] {
+    for liar in [C, D] {
         let (p, k, x) = shown_falsely(Holding::Kept, liar, (junk.wrap, junk.stamp.clone()), Lies::Shown);
         assert!(held(&p.b, k).contains(&x), "liar {liar:?}");
         // shown open, as a role entry it is not
@@ -1828,19 +1807,12 @@ fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
 // that shows it, however late; and of that one alone where both have shown it by when it may be taken.
 #[test]
 fn a_stranger_that_gives_nothing_delays_no_fetch() {
-    const D: ConnId = ConnId(2);
     for late in [true, false] {
         let (mut p, k) = Pair::kept();
         let x = p.a.stamped(&k, 40_000, true);
-        let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
-        p.b.open.records.insert(D, rb);
-        p.a.open.records.insert(D, ra);
         // the stranger is on C
         p.b.open.asides.insert(p.b.src());
-        for c in [C, D] {
-            p.a.join_on(p.now, c, k);
-            p.b.join_on(p.now, c, k);
-        }
+        p.join_twice(k);
         let mut asked = Vec::new();
         let mut run = |p: &mut Pair, on: &[ConnId]| p.run_on(on, |ab, c, m| {
             if !ab && matches!(m, Msg::Fetch { .. }) {
@@ -1865,7 +1837,6 @@ fn a_stranger_that_gives_nothing_delays_no_fetch() {
 // the stall rule, holds the rest back from another that shows them for that time alone
 #[test]
 fn a_source_giving_one_body_at_a_time_holds_back_no_other() {
-    const D: ConnId = ConnId(2);
     let mut p = Pair::new();
     let s = sid(1);
     for i in 0..4 {
@@ -1873,13 +1844,7 @@ fn a_source_giving_one_body_at_a_time_holds_back_no_other() {
     }
     p.a.hold(s, Holding::Read);
     p.b.hold(s, Holding::Read);
-    let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
-    p.b.open.records.insert(D, rb);
-    p.a.open.records.insert(D, ra);
-    for c in [C, D] {
-        p.a.join_on(p.now, c, s);
-        p.b.join_on(p.now, c, s);
-    }
+    p.join_twice(s);
     let mut slow = C;
     p.run_on(&[C, D], |ab, c, m| {
         let held = ab && m.kind() == 20;
@@ -1913,7 +1878,7 @@ fn what_is_queued_behind_costs_no_message_anything() {
         p.b.table.rank.insert(first, Rank::Role);
         osis_base::costs::take();
         p.shared_read(s);
-        p.run_with(|ab, m| ab && m.kind() == 20);
+        p.run_unfetched();
         osis_base::costs::take().iter().filter(|(name, ..)| *name == "streams: queued bodies looked at").map(|(.., c)| c).sum::<u64>()
     };
     let (small, large) = (looked(5), looked(50));
@@ -1939,7 +1904,7 @@ fn an_unanswered_fetch_wakes_once() {
 // one that does not, and whenever.
 #[test]
 fn a_false_wrap_of_one_source_shuts_no_reader_out() {
-    for (liar, at) in [(C, Lies::Shown), (ConnId(2), Lies::Shown), (C, Lies::Given), (C, Lies::Alone), (ConnId(2), Lies::Alone)] {
+    for (liar, at) in [(C, Lies::Shown), (D, Lies::Shown), (C, Lies::Given), (C, Lies::Alone), (D, Lies::Alone)] {
         let (p, k, x) = shown_falsely(Holding::Read, liar, (sealed(9), None), at);
         assert_eq!(p.b.store.entry(&k, &x).unwrap().map(|e| e.wrap), Some(sealed(3)), "liar {liar:?}");
     }
@@ -1960,7 +1925,7 @@ fn a_failed_body_stays_failed_when_announced_under_another_unit() {
     for s in [s3, s1, s2] {
         p.shared_read(s);
     }
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     let answers = std::mem::take(&mut p.held);
     let [(_, Frame::Ans(id, _))] = answers.as_slice() else { panic!("one Fetch answered, held: {answers:?}") };
     let Msg::FetchReply { items, .. } = answers[0].1.msg() else { panic!() };
@@ -1968,10 +1933,10 @@ fn a_failed_body_stays_failed_when_announced_under_another_unit() {
     assert!(got.contains(&z) && got.contains(&x), "z under s3 and x under s1 in one Fetch: {got:?}");
     // a answers x with none and leaves z out: z is asked again, its answer held
     let items = vec![osis_proto::Fetched { blob_id: x, entry: None }];
-    p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, *id, Msg::FetchReply { id: *id, items })));
+    p.answer(*id, items);
     // then announces x under s2; b fetches it there, the answer held too
     assert_eq!(p.a.log(s2, 40_000), x);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     let mut answers = std::mem::take(&mut p.held);
     let has = |f: &Frame, b: BlobId| matches!(f.msg(), Msg::FetchReply { items, .. } if items.iter().any(|i| i.blob_id == b && i.entry.is_some()));
     answers.sort_by_key(|(_, f)| !has(f, x));
@@ -1999,12 +1964,12 @@ fn a_lying_source_leaves_nothing_held() {
     let x: Vec<BlobId> = (0..5).map(|i| p.a.log(s, 40_000 + i)).collect();
     p.shared_read(s);
     // a refuses every Fetch: answered with none
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     for (_, f) in std::mem::take(&mut p.held) {
         let Frame::Ans(id, _) = f else { continue };
-        p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::FetchReply { id, items: Vec::new() })));
+        p.answer(id, Vec::new());
     }
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(p.held.is_empty(), "not asked there again");
     assert!(p.b.table.opened.is_empty());
     assert!(p.b.streams.caught_up(C, &s), "its messages applied");
@@ -2030,13 +1995,13 @@ fn a_source_listing_what_it_never_gives_grows_nothing() {
         let x: Vec<BlobId> = (0..n).map(|i| p.a.log(s, 40_000 + i)).collect();
         p.shared_read(s);
         // a answers every Fetch with none
-        p.run_with(|ab, m| ab && m.kind() == 20);
+        p.run_unfetched();
         while !p.held.is_empty() {
             for (_, f) in std::mem::take(&mut p.held) {
                 let Frame::Ans(id, _) = f else { continue };
-                p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::FetchReply { id, items: Vec::new() })));
+                p.answer(id, Vec::new());
             }
-            p.run_with(|ab, m| ab && m.kind() == 20);
+            p.run_unfetched();
         }
         for b in &x {
             p.a.store.drop_entry(&s, b, Vec::new()).unwrap();
@@ -2057,29 +2022,6 @@ fn a_source_listing_what_it_never_gives_grows_nothing() {
     assert_eq!(small, large, "presence rows, then every row of b's store, then what its memory part holds");
 }
 
-// spec/sync-streams.md §4 Bodies: a blob the requester holds under one
-// unit goes inline under no other: its entry there is taken with the bytes held.
-#[test]
-fn a_blob_held_under_one_unit_goes_inline_under_no_other() {
-    let (s1, s2) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s1, s2]);
-    p.b.table.held = true;
-    let x = p.a.log(s1, 100);
-    p.run();
-    assert_eq!(p.a.log(s2, 100), x, "one blob under both");
-    p.run();
-    assert!(p.b.store.entry(&s2, &x).unwrap().is_some(), "taken under the second");
-    let inline = |m: &Msg| {
-        let evs = match m {
-            Msg::PullReply(r) => &r.events,
-            Msg::Stream(st) => &st.events,
-            _ => return 0,
-        };
-        evs.iter().filter(|(_, e)| matches!(e, Event::Added { blob_id, blob: Some(_), .. } if *blob_id == x)).count()
-    };
-    assert_eq!(p.seen.iter().filter(|(ab, _)| *ab).map(|(_, m)| inline(m)).sum::<usize>(), 1, "its bytes cross once");
-}
-
 /// The events of `m` (a reply or a push) adding blob `x`, and whether each carried its bytes.
 fn adds_of(m: &Msg, x: BlobId) -> Vec<(UnitName, bool, Wrap)> {
     let evs = match m {
@@ -2093,10 +2035,10 @@ fn adds_of(m: &Msg, x: BlobId) -> Vec<(UnitName, bool, Wrap)> {
     }).collect()
 }
 
-// spec/sync-streams.md §4 (Bodies): bytes are shared between units, wraps are not: the entry
-// taken under the second unit with the bytes held under the first keeps its own wrap.
+// spec/sync-streams.md §4 (Bodies): bytes are shared between units, wraps are not: a blob the requester holds under one unit goes inline under
+// no other, and the entry taken there with the bytes held keeps its own wrap.
 #[test]
-fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap() {
+fn a_blob_held_under_one_unit_is_taken_under_another_by_its_wrap_there() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = true;
@@ -2106,7 +2048,8 @@ fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap() {
     let e = Entry { blob: x, wrap: sealed(7), stamp: None, own: true, class: Class::Durable, expires: None };
     assert_eq!(p.a.store.log(&s2, e, Some(bytes)).unwrap(), Code::OK);
     p.run();
-    assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == s2.name() && !inl), "announced under S2 without its bytes");
+    let adds: Vec<_> = p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).collect();
+    assert_eq!(adds.iter().map(|(s, inl, _)| (*s, *inl)).collect::<Vec<_>>(), [(s1.name(), true), (s2.name(), false)], "its bytes cross once");
     assert_eq!(p.b.store.entry(&s1, &x).unwrap().unwrap().wrap, sealed(100));
     assert_eq!(p.b.store.entry(&s2, &x).unwrap().unwrap().wrap, sealed(7), "S2's wrap, not S1's");
 }
@@ -2144,8 +2087,7 @@ fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection() {
     p.run_with(|ab, m| ab && !adds_of(m, x).is_empty());
     let lost: Vec<_> = p.held.drain(..).flat_map(|(_, f)| adds_of(&f.msg(), x)).collect();
     assert_eq!(lost.iter().map(|(s, inl, _)| (*s, *inl)).collect::<Vec<_>>(), [(s1.name(), true), (s2.name(), false)], "inline once, then not, both lost");
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     let n = p.seen.len();
     p.join(s1);
     p.join(s2);
@@ -2262,7 +2204,7 @@ fn another_units_traffic_leaves_s_caught_up() {
     assert!(p.a.streams.caught_up(C, &s), "s is caught up whatever t's traffic");
     // a large entry of t comes by Fetch: b holds a's push in hand while the answer is lost
     p.a.log(t, 20_000);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(!p.b.streams.caught_up(C, &t), "t's push in hand awaiting its body");
     assert!(p.b.streams.caught_up(C, &s), "s is caught up whatever t's traffic");
 }
@@ -2433,16 +2375,14 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.a.log(s, 100);
     p.run();
     // the connection ends and comes back; a logs an ephemeral entry (no log position moves)
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.join(s);
     p.run();
     let Some(Msg::Applied { cursor: old }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
     let at = p.a.store.position(old.as_bytes(), &p.a.open.pair(C)).unwrap();
     assert!(p.a.streams.caught_up(C, &s));
     // a reconnect again: the last Applied is of the connection before
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.join(s);
     p.run_with(|ab, m| !ab && m.kind() == 44);
     let e = p.a.log_as(s, 120, Class::Ephemeral);
@@ -2598,8 +2538,7 @@ fn a_listing_cut_short_is_read_again_from_the_start() {
     assert!(matches!(first.as_slice(), [r] if r.whole && !r.trimmed && r.more), "{:?}", first.iter().map(|r| (r.whole, r.trimmed, r.more, r.events.len())).collect::<Vec<_>>());
     assert!(!knows(&p.b, p.b.src(), s, y), "a reply from the start ends what the old log showed");
     p.held.clear();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.shared_read(s);
     p.seen.clear();
     p.run();
@@ -2969,16 +2908,15 @@ fn a_pull_anew_while_away_reaches_the_place_held() {
     p.join(k);
     p.run();
     let rec = p.b.open.record.unwrap();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     assert_eq!(p.b.streams.places(), 1, "the record's place stays with it");
     p.b.hold(k, Holding::Read);
     p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
-    let pulls = p.sent_by_b(41).len();
+    let pulls = p.anew(k);
     p.a.join(p.now, k);
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])), "joined from the start");
+    assert!(p.anew(k) > pulls, "joined from the start");
     assert!(p.b.store.entry(&k, &x).unwrap().is_some());
 }
 
@@ -2993,8 +2931,7 @@ fn a_taken_record_is_caught_up_only_once_answered() {
     p.run();
     assert!(p.b.streams.caught_up(C, &s));
     let rec = p.b.open.record.unwrap();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.a.join(p.now, s);
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
@@ -3023,8 +2960,7 @@ fn a_push_after_the_release_moves_no_cursor() {
         let m = f.msg();
         p.b.with(p.now, |st, ctx| st.message(ctx, C, Incoming::Push(m)));
     }
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     assert!(!knows(&p.b, p.b.src(), s, x));
     // the record taken again
     p.a.join(p.now, s);
@@ -3044,8 +2980,7 @@ fn a_member_gone_or_shredded_while_away_joins_anew() {
     for shred in [false, true] {
         let (mut p, s, x) = Pair::read_one();
         let rec = p.b.open.record.unwrap();
-        p.a.streams.closed(C);
-        p.b.streams.closed(C);
+        p.cut();
         if shred {
             p.b.store.shred(&s).unwrap();
             p.b.hold(s, Holding::Read);
@@ -3055,11 +2990,11 @@ fn a_member_gone_or_shredded_while_away_joins_anew() {
             assert!(!knows(&p.b, p.b.src(), s, x), "what it showed goes with the member");
             p.b.open.members.entry(C).or_default().insert(s, member());
         }
-        let pulls = p.sent_by_b(41).len();
+        let pulls = p.anew(s);
         p.a.join(p.now, s);
         p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
         p.run();
-        assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "joined from the start (shred {shred})");
+        assert!(p.anew(s) > pulls, "joined from the start (shred {shred})");
         assert!(knows(&p.b, p.b.src(), s, x), "shred {shred}");
     }
 }
@@ -3073,18 +3008,17 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
     let (mut p, s, x) = Pair::read_one();
     assert!(knows(&p.b, p.b.src(), s, x));
     let rec = p.b.open.record.unwrap();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.a.set.remove(&s);
     p.a.store.set_holdings(&[(s, None)]).unwrap();
     p.a.store.shred(&s).unwrap();
     p.a.hold(s, Holding::Read);
     let y = p.a.log(s, 101);
-    let pulls = p.sent_by_b(41).len();
+    let pulls = p.anew(s);
     p.a.join(p.now, s);
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec)));
     p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "S pulled from the start at the source");
+    assert!(p.anew(s) > pulls, "S pulled from the start at the source");
     assert!(knows(&p.b, p.b.src(), s, y));
     assert!(!knows(&p.b, p.b.src(), s, x), "the old incarnation's entry is not counted held there");
 }
@@ -3097,8 +3031,7 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
 fn a_began_event_drops_what_the_old_log_showed() {
     let (mut p, s, x) = Pair::read_one();
     let rec = p.b.open.record.unwrap();
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
+    p.cut();
     p.a.set.remove(&s);
     p.a.store.set_holdings(&[(s, None)]).unwrap();
     p.a.store.shred(&s).unwrap();
@@ -3293,12 +3226,12 @@ fn a_role_entry_never_given_holds_back_no_stamp() {
     let role = p.a.takes(&k, size, None);
     let x = p.a.stamped(&k, 500, true);
     p.join(k);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(!holds(&p, k, x), "waits for the role entry asked");
     let (_, Frame::Ans(id, _)) = p.held.remove(0) else { panic!("the Fetch's answer") };
     p.held.clear();
     let items = vec![osis_proto::Fetched { blob_id: role, entry: None }];
-    p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::FetchReply { id, items })));
+    p.answer(id, items);
     p.run();
     assert!(holds(&p, k, x));
 }
@@ -3311,12 +3244,10 @@ fn an_entry_judged_with_no_source_up_is_fetched_once_one_is() {
     let (mut p, k) = Pair::kept();
     let x = p.a.stamped(&k, INLINE_LIMIT as usize + 500, true);
     p.join(k);
-    p.run_with(|ab, m| ab && m.kind() == 20);
+    p.run_unfetched();
     assert!(knows(&p.b, p.b.src(), k, x) && !holds(&p, k, x), "shown, its fetch unanswered");
     p.held.clear();
-    for side in [&mut p.a, &mut p.b] {
-        side.streams.closed(C);
-    }
+    p.cut();
     // what its stamp is judged by moves, and stands as it did
     p.b.table.writers.remove(&1);
     p.b.table.writers.insert(1);

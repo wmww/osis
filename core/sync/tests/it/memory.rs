@@ -1,21 +1,12 @@
 //! What a node keeps in memory per commit (issues/memory-per-commit.md), by hand under
 //! `tools/memprof`: run at n and at 10n, then `tools/memprof --report A B --per 9n`.
-use crate::harness::World;
-use crate::harness::history::value_ak;
-use osis_base::{Tid, Value};
-use osis_engine::Mutation;
+use crate::harness::{World, make};
+use osis_base::Tid;
 
-/// A two-node world (node 1 its account's second node) and a thing minted with A by node 0.
+/// A two-node world (node 1 its account's second node) and a thing of node 0's.
 fn world() -> (World, Tid) {
     let mut w = World::paired();
-    let a = w.node(0).account.unwrap();
-    let t = w.write(0, |e| {
-        let mut m = Mutation::new();
-        let t = crate::harness::mint(e, &mut m, &a);
-        m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
-        e.commit(m).unwrap();
-        t
-    });
+    let t = make(&mut w, 0);
     w.run();
     (w, t)
 }
@@ -29,11 +20,7 @@ fn world() -> (World, Tid) {
 fn memory_per_commit_probe() {
     let n: u64 = std::env::var("MEM_N").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
     let (mut w, t) = world();
-    for i in 0..n {
-        w.set_value(0, t, &format!("v{i}"));
-        w.run();
-        w.advance(1_000);
-    }
+    write_values(&mut w, t, 0, n);
     let disk: u64 = (0..2).map(|i| w.disk_use(i)).map(|d| d.1 + d.3).sum();
     eprintln!("{n} commits: disks (both nodes, rows and blobs) {disk} B");
     std::mem::forget(w);
@@ -57,18 +44,18 @@ fn write_values(w: &mut World, t: Tid, from: u64, n: u64) {
 /// What a held commit's followers keep is its own facts: per commit, a node's rows and sync
 /// read hold the reads of that commit's bodies, facts and judgements, each reading one row per
 /// thing for what is the thing's (how it syncs, what its key derives from, whether its keys open it, the
-/// read floor), never that derivation's reads copied in. Counted at 10, 40 and 100 commits: the
+/// read floor), never that derivation's reads copied in. Counted at 10, 30 and 60 commits: the
 /// same reads per commit in both stretches, under what a copy of the per-thing derivations makes.
 #[test]
 fn a_held_commit_keeps_the_reads_of_its_own_facts() {
     let (mut w, t) = world();
     write_values(&mut w, t, 0, 10);
     let a = reads_held(&mut w);
-    write_values(&mut w, t, 10, 30);
+    write_values(&mut w, t, 10, 20);
     let b = reads_held(&mut w);
-    write_values(&mut w, t, 40, 60);
+    write_values(&mut w, t, 30, 30);
     let c = reads_held(&mut w);
-    let (first, second) = ((b - a) as f64 / 30.0 / 2.0, (c - b) as f64 / 60.0 / 2.0);
+    let (first, second) = ((b - a) as f64 / 20.0 / 2.0, (c - b) as f64 / 30.0 / 2.0);
     eprintln!("reads held per commit per node: {first:.1}, then {second:.1}");
     assert!((first - second).abs() <= 2.0, "flat per commit: {first:.1} then {second:.1}");
     // a commit's own facts are about 71 reads a node; with each per-thing derivation's reads

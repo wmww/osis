@@ -1,6 +1,6 @@
 //! Ephemeral state between whole nodes (spec/sync-compaction.md §2).
 
-use osis_base::{Tid, Time};
+use osis_base::{Role, Tid, Time};
 
 /// Node `i` writes ephemeral `k` = `v` on `t`, expiring in a day (a `Put` for "zero", else a
 /// set into its entry): its commit.
@@ -32,9 +32,9 @@ fn eph_read(w: &mut crate::harness::World, i: usize, t: Tid) -> Option<osis_base
 // streams for their live ephemeral entries again, his tombstones of them lifted.
 #[test]
 fn a_superseder_falling_asks_again_for_what_it_superseded() {
-    use crate::harness::history::{Gives, Grantee, three};
+    use crate::harness::history::{Grantee, three};
     use crate::harness::{Step, step};
-    let (mut w, t, _) = three(Gives::Writes, 1);
+    let (mut w, t, _) = three(Role::Write, 1);
     eph_sets(&mut w, 2, t, "zero");
     eph_sets(&mut w, 2, t, "one");
     w.run();
@@ -43,7 +43,7 @@ fn a_superseder_falling_asks_again_for_what_it_superseded() {
     eph_sets(&mut w, 2, t, "two");
     w.run();
     assert_eq!(w.engine(2).memory_commits().len(), 2, "Bob forgot \"one\"");
-    step(&mut w, &Step::Lower(0, 0, Grantee::Node(2), Gives::Reads));
+    step(&mut w, &Step::Lower(0, 0, Grantee::Node(2), Role::Read));
     w.run();
     w.rejoin(0, 1);
     w.run();
