@@ -32,7 +32,7 @@ A commit the node writes unasked (a vouch, a cover, a rotation it owes) is writt
 
 ## Where state lives
 A fact or derived value is a private field of the module that owns it, and other modules go through its functions.
-- **Indexes**: a module declares its own with `declare::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`.
+- **Indexes**: a module declares its own with `declare::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`: a caller says what it holds of a part now (`Core::put_meta`), or that the commit goes (`take_meta`), and what the body gave goes with it. What perm reads of a commit is said to have moved there alone, but for its grant writes.
 - **Memos and cutoffs**: `declare::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
 
 ## Derived values

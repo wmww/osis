@@ -8,8 +8,7 @@ A node's state is a function of the commits it holds, and the engine builds that
 ## Proposals, by value for cost
 **1. Split `Core` by owner and lifetime**, after the purge build. The rule: notes/engine.md, Where state lives. Left: `Core::vouches` goes to flows/; the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into. What keeps parts entangled, worst first:
 - *Every function takes the whole `Tx`, `Core` or `Engine`.* Writes have owners, reads have none.
-- *The walk is brought up to date by hand*: whoever changes what a commit counts for calls `touch_commit`, from many files, and debug asserts alone find a missed call. One function per change of a verdict, in `engine/filing.rs`. Not by following `validity::reading` per commit (`memo::Effects`): that keeps every read of every held commit, and perm must be up to date at any read partway through a transaction.
-- *Forgetting a commit or a thing is a list of calls into every module* (`apply/unindex.rs`, `retention/needed.rs`), in an order that matters.
+- *Forgetting a thing is a list of calls into every module* (`retention/needed.rs`, `retention/forget.rs`), in an order that matters. Half of it is keys and actors: after the rebuild of osis-perm.
 - *The end's order*: what a table may read depends on which settle ran before it. One driver: issues/verdict-remnants.md.
 - *`waits/` is separate things*: what is missing, what opens again, and `waits/held.rs`, which joins passes to lost access.
 

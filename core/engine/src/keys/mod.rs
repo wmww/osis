@@ -167,6 +167,14 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
     }
 }
 
+/// A held commit said to say of keys what no part it holds does (debug checks).
+#[cfg(debug_assertions)]
+pub(crate) fn said_unheld(st: &crate::engine::State) -> Option<CommitId> {
+    let holds = |c: &CommitId, ak: &str| st.ix.commits.get(c).is_none_or(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() == ak && m.holds(ai)));
+    let said = st.ix.said.iter().filter(|(c, p)| p.keys != Keys::default() && !holds(c, "keys.0") || !(p.seals.is_empty() && p.history.is_empty()) && !holds(c, "secrets.0")).map(|x| *x.0);
+    said.chain(st.ix.found.keys().filter(|c| !holds(c, "secrets.0")).copied()).next()
+}
+
 /// Commit `id` is held no more.
 pub(crate) fn forget_commit(ix: &mut Indexes, id: &CommitId) {
     ix.said.take(Said(()), id);
