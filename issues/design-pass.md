@@ -7,7 +7,9 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 
 ## Commits by replaced keys
 
-**Provisional until Tess has seen it**: what follows is as two attacks left it (issues/attack-on-the-rules.md, with what is open). The model holds the rules one by one, in the same order of ideas, and says what a spec has to say besides: core/test/actor-model/README.md, The rules.
+**Not settled**: by these rules nearly every thing whose mint admin lost its role ends up forked for good, or hangs on that actor's word (issues/mint-admin-gone-forks.md). That has to be solved first, and may change all of this section.
+
+Otherwise, and **provisional until Tess has seen it**: what follows is as two attacks left it (issues/attack-on-the-rules.md, with what is open). The model holds the rules one by one, in the same order of ideas, and says what a spec has to say besides: core/test/actor-model/README.md, The rules.
 
 **Principle:** Whose a commit is, and whether its author might make it, are two questions. On a thing `T`, a succession of an owned actor `F` asks the first of every commit by the keys it replaced. A word settles that in the commit's favor everywhere: `F`'s own, which takes no role, or that of somebody else with the role. Only `F`, holding the matching role on `T`, settles it against the commit.
 

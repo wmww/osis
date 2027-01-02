@@ -82,7 +82,7 @@ The excuses in `src/check.rs` that were narrowed hid nothing (`known` only where
 - `check_anew` stops after 30 answers and reports nothing; `check_spoken` skips an actor whose keys are forked; `check_ended` skips where a leave is in question.
 
 ## For Tess
-1. May an actor that is out still say which commits were its own? If so, by which of the roads above?
+1. What takes the place of an actor's word for its own commits once it has no role: neither having it nor leaving it out will do (issues/mint-admin-gone-forks.md).
 2. Somebody once behind an account can for good have everybody new to what it minted asked whose the keys are, and have stores serve those it put out (Open, 1). Is it enough that this is shown?
 3. Is it bearable that who left and might let others in can still do so until an admin puts them out (Open, 3)?
 4. Is it enough that 1 under What is left of the first attack ends by an admin's act, and not at all where every admin was put out?
