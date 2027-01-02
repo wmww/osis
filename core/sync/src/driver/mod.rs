@@ -499,7 +499,7 @@ impl Node {
     /// Redeems a link (spec/links.md §2 Redeem) to hold its target from `held_from`, as whom this node writes that: a share link's
     /// first contact, kept until the join is held elsewhere, `Done` once the join is written; a
     /// locator's, `Done` once the node closure holds its target (spec/links.md §5 Redeeming a locator).
-    pub fn redeem(&mut self, link: &osis_blob::Link, held_from: osis_base::Tid) -> Waiting {
+    pub fn redeem(&mut self, link: &osis_blob::Link, held_from: osis_base::Tid) -> Result<Waiting> {
         // its follow time runs from now (`FOLLOW_LINK_MS`)
         self.read_clocks();
         let mut out = Vec::new();

@@ -349,6 +349,26 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     assert!(!matches!(b.role(t), Ok(Some(_))), "joined nothing");
 }
 
+// notes/api.md Errors: a redeem that storage fails says so. `Invalid` would call the link ended, and one that works be thrown away.
+#[test]
+fn a_redeem_failing_in_storage_does_not_call_the_link_ended() {
+    use osis::internals::{Fault, Faults};
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 64, &c);
+    a.listen(&["peer://127.0.0.1:1"]).unwrap();
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let link = a.make_link(t, Role::Read, a.node_root(), LinkOpts::default()).unwrap();
+    let faults = Faults::new();
+    let mut o = crate::common::cfg(65, osis::internals::faulty_store(faults.clone()), &c);
+    o.knobs.net = Some(net.clone());
+    let b = osis::internals::create(o).unwrap();
+    faults.at(0, Fault::Fail);
+    let r = drive(&net, b.redeem(&link, b.node_root()));
+    assert!(matches!(r, Err(Error::Storage(_))), "{r:?}");
+    assert_eq!(drive(&net, b.redeem(&link, b.node_root())), Err(Error::Closed));
+}
+
 // spec/links.md §4 (Ending revoke; the seed thing goes): an ended link is listed no more and
 // ending it again changes nothing; its joiner keeps its role until set_role revokes it.
 #[test]

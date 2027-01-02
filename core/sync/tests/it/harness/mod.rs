@@ -695,7 +695,7 @@ impl World {
         }).expect("name the account");
         let root = self.engine(j).root();
         let n = self.node_mut(j);
-        assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
+        assert!(!matches!(n.node.redeem(&link, root).unwrap(), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
         self.deliver(j, Input::Wrote);
         self.node_mut(j).account = Some(account);
         if role >= osis_base::Role::Write {
@@ -817,7 +817,8 @@ impl World {
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
         let n = self.node_mut(i);
         let held_from = n.account.map_or_else(|| n.node.engine().root(), |a| a.home);
-        let w = n.node.redeem(link, held_from);
+        // (a failed store closes the node, which opens again)
+        let w = n.node.redeem(link, held_from).unwrap_or(osis_sync::types::Waiting::Never("its store failed"));
         self.deliver(i, Input::Wrote);
         w
     }

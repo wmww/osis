@@ -3,7 +3,7 @@
 //! futures).
 
 use crate::error::{Error, Result};
-use crate::handle::{Osis, Reads};
+use crate::handle::{Osis, Reads, sync_err};
 use crate::read::Grant;
 use osis_base::{ActorId, Role, Tid, Time};
 use osis_engine::flows;
@@ -511,13 +511,18 @@ fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, held_from: Tid, started:
         return None;
     }
     let w = db.locked(|l| {
-        let w = l.node.redeem(link, held_from);
+        // (a close takes this lock too: `Osis::close`)
+        if matches!(&*crate::watch::lock(&db.inner.shown), Err(Error::Closed)) {
+            return Err(Error::Closed);
+        }
+        let w = l.node.redeem(link, held_from).map_err(sync_err);
         l.handle(osis_sync::Input::Wrote);
         w
     });
     match w {
-        osis_sync::types::Waiting::Never(why) => Some(Err(Error::Invalid(format!("link: {why}")))),
-        _ => None,
+        Ok(osis_sync::types::Waiting::Never(why)) => Some(Err(Error::Invalid(format!("link: {why}")))),
+        Ok(_) => None,
+        Err(e) => Some(Err(e)),
     }
 }
 

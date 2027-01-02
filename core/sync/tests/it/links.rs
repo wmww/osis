@@ -121,7 +121,7 @@ fn a_link_is_redeemed_for_the_thing_named_last() {
     w.grants(0, t, f, &grant(Role::Read)).unwrap();
     let link = w.locator(0, t).unwrap();
     for held_from in [home, theirs] {
-        assert_eq!(w.node_mut(1).node.redeem(&link, held_from), Waiting::Pending);
+        assert_eq!(w.node_mut(1).node.redeem(&link, held_from).unwrap(), Waiting::Pending);
         w.write(1, |_| ());
         w.advance(120_000);
     }

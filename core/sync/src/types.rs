@@ -275,14 +275,19 @@ pub(crate) trait OrFail<T> {
     fn or_fail(self, engine: &mut Engine, store: &Store) -> Option<T>;
 }
 
+/// The step failed on `e` (`OrFail`).
+pub(crate) fn fail(e: &Error, engine: &mut Engine, store: &Store) {
+    debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+    engine.close(e);
+    store.fail();
+}
+
 impl<T> OrFail<T> for Result<T> {
     fn or_fail(self, engine: &mut Engine, store: &Store) -> Option<T> {
         match self {
             Ok(v) => Some(v),
             Err(e) => {
-                debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
-                engine.close(&e);
-                store.fail();
+                fail(&e, engine, store);
                 None
             }
         }

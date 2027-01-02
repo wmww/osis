@@ -639,7 +639,7 @@ fn a_dial_that_comes_up_as_it_ends_is_closed() {
     let peers = vec![DialHint { name: b.engine().name_on(&root).unwrap(), dialable: [2; 32], urls }];
     let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).unwrap());
     let me = a.engine().root();
-    assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);
+    assert_eq!(a.redeem(&link, me).unwrap(), osis_sync::types::Waiting::Pending);
     let dials: Vec<ConnId> = a.handle(Input::Wrote).into_iter().filter_map(|o| if let Out::Dial(c, ..) = o { Some(c) } else { None }).collect();
     assert_eq!(dials.len(), 2);
     let key = osis_sync::NodeKey([2; 32]);
@@ -1058,7 +1058,7 @@ async fn dial_up<T: osis_transport::Transport>(ta: T, tb: T, url: &str) {
     let peers = vec![DialHint { name: b.engine().name_on(&root).expect("it writes its node root"), dialable: addr_b.key, urls: vec![addr_b.url.clone()] }];
     let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).expect("a locator"));
     let me = a.engine().root();
-    assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);
+    assert_eq!(a.redeem(&link, me).unwrap(), osis_sync::types::Waiting::Pending);
     // B steps on its links as the osis handle's driver does (core/osis/src/net.rs `drive`)
     let served = tokio::spawn(async move {
         osis_sync::apply(b.handle(osis_sync::Input::Wrote), &mut lb);

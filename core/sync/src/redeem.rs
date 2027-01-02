@@ -25,7 +25,7 @@
 //! the thing the node root's `settings^.0` names (pairing, notes/accounts.md) is followed until held.
 
 use crate::status::Status;
-use crate::types::{Cx, FOLLOW_LINK_MS, FromEngine, OrFail, Result, Unit, Waiting};
+use crate::types::{Cx, FOLLOW_LINK_MS, FromEngine, Result, Unit, Waiting, fail};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{ActorId, CommitId, Role, Tid, Time};
 use osis_engine::Engine;
@@ -207,10 +207,13 @@ impl Redemptions {
     /// First contact through a link (spec/links.md §2 First contact): a share link durable until the join
     /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
     /// to its target is written (`Done` once the node closure holds it, spec/links.md §5 Redeeming a locator).
-    /// A store failure closes the node (`OrFail`): it can never be redeemed in this open.
-    pub fn redeem(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Waiting {
+    /// A store failure closes the node, and says nothing of the link.
+    pub fn redeem(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Result<Waiting> {
         let r = self.begin(cx, link, held_from);
-        r.or_fail(cx.engine, cx.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
+        if let Err(e) = &r {
+            fail(e, cx.engine, cx.store);
+        }
+        r
     }
 
     fn begin(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Result<Waiting> {
