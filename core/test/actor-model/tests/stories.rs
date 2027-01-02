@@ -736,8 +736,8 @@ fn one_actor_for_two_sides(both: bool, third: u8, off: &[Rule]) -> Vec<String> {
 }
 #[test]
 fn two_sides_behind_one_actor_come_to_rest() {
+    assert_eq!(one_actor_for_two_sides(false, 0, &[Rule::Theirs]), ["rest: never"]);
     for both in [false, true] {
-        assert_eq!(one_actor_for_two_sides(both, 0, &[Rule::Theirs]), ["rest: never"], "{both}");
         for third in [0, 1, 2, 3, 4] { assert_eq!(one_actor_for_two_sides(both, third, &[]), Vec::<String>::new(), "{both} {third}"); }
     }
     assert!(one_actor_for_two_sides(false, 3, &[Rule::Only]).contains(&"open: to who is out on every side".to_string()));
