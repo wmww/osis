@@ -32,7 +32,7 @@
 
 ## 3. Joiners
 - **A joiner** has a grant of its own on the target, which outlasts the link. That L made it says by which link it came, to those who read the target's role commits.
-- **Lowering a joiner**: an admin's revoke of a joiner, or a lowering that leaves it less than the link's role, whatever grant it had since, ends a link that still works: it revokes the link's adders (§4) in the same commit, with one rotation, as the joiner may still hold the seed. The other joiners stay; a new link is a new L.
+- **Lowering a joiner**: a revoke of a joiner by an admin that holds the link's seed, or a lowering that leaves it less than the link's role, whatever grant it had since, ends a link that still works: it revokes the link's adders (§4) in the same commit, with one rotation, as the joiner may still hold the seed. The other joiners stay; a new link is a new L. An admin without the seed cannot tell L from any other actor that may add others, and ends nothing.
 
 ## 4. Ending a link
 A link ends when nobody but the target's admins may add actors by it; the explicit revoke that ends it decides which joins stand.

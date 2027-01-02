@@ -282,7 +282,9 @@ impl Osis {
     /// To end a link revoke its actor's role (`Link::actor`): nobody joins by it from then on, and those who did keep theirs.
     /// Revoking one who joined by a link that still works, or lowering it below the role the link gives, ends the link in the
     /// same commit, as it may have kept the link's text. The link's other joiners stay as they are. Who was given the link and
-    /// has not joined needs a new one. That an actor is a link is known only where its link is listed (`links`).
+    /// has not joined needs a new one. That an actor is a link is known only where its link is listed (`links`): elsewhere the link
+    /// goes on, and who joined by it may join again. So may an admin that is lowered, by what it let in while it was one (a link of
+    /// its own, another actor): look through `grants`, and revoke what should not be there.
     ///
     /// A writer that runs an altered osis can lock the others out of what is written from then on (`SyncState::Stranded` names
     /// it). Revoking it, or lowering it below write, lets them in again. While another such writer stays, nothing can be written

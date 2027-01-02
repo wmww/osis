@@ -449,6 +449,57 @@ fn a_joiner_lowered_below_its_link_ends_it() {
     assert!(!a.grants(t).unwrap().contains_key(&b.actor()));
 }
 
+// spec/links.md §3 (Lowering a joiner): one that joined by two links loses those that give more than is left to it, and keeps the
+// other. Of two admins apart, where one that holds the link lowers it and the other revokes it, the link ends all the same.
+#[test]
+fn a_joiner_lowered_comes_back_no_higher() {
+    use osis::internals::core_types::NotificationKind;
+    for apart in [None, Some([Some(Role::Read), None]), Some([None, Some(Role::Read)])] {
+        let c = clock();
+        let net = ManualNet::new(c.clone());
+        let a = on(&net, 66, &c);
+        a.listen(&["peer://127.0.0.1:1"]).unwrap();
+        let (b, admin) = (on(&net, 67, &c), on(&net, 68, &c));
+        let t = a.commit_with(|w| w.create_held()).unwrap();
+        let [write, all] = [Role::Write, Role::Admin].map(|r| a.make_link(t, r, a.node_root(), LinkOpts::default()).unwrap());
+        drive(&net, b.redeem(&write, b.node_root())).unwrap();
+        drive(&net, admin.redeem(&all, admin.node_root())).unwrap();
+        net.run();
+        net.expect(|_, k| k.kind == NotificationKind::LostAccess);
+        let to = |x: &Osis, r: Option<Role>| x.set_role(t, b.actor(), r.and_then(crate::common::full), Default::default()).unwrap();
+        let (kept, left) = match apart {
+            None => {
+                drive(&net, b.redeem(&all, b.node_root())).unwrap();
+                net.run();
+                assert_eq!(a.grants(t).unwrap()[&b.actor()].role, Role::Admin);
+                to(&a, Some(Role::Write));
+                (all, write)
+            }
+            Some([mine, theirs]) => {
+                net.set_online(2, false);
+                to(&a, mine);
+                to(&admin, theirs);
+                net.set_online(2, true);
+                (write, all)
+            }
+        };
+        net.run();
+        assert_eq!(a.links().unwrap(), [left], "{apart:?}");
+        if b.role(t).is_ok_and(|r| r.is_some()) {
+            b.set_role(t, b.actor(), None, Default::default()).unwrap();
+        }
+        net.run();
+        let r = drive(&net, b.redeem(&kept, b.node_root()));
+        assert!(matches!(r, Err(Error::Invalid(_))), "{apart:?}: {r:?}");
+        net.run();
+        for x in [&a, &admin] {
+            // (of a revoke and a later lowering not knowing of it, the lowering holds)
+            let has = x.grants(t).unwrap().get(&b.actor()).map(|g| g.role);
+            assert!(has <= Some(Role::Read), "{apart:?}: {has:?}");
+        }
+    }
+}
+
 // spec/links.md §2 Redeem: a share link's redeem returns once its join is written: at no message
 // before, and at once then, with the link's role.
 #[test]
