@@ -1,6 +1,7 @@
 //! The trait-generic `Backend` suite, run against every backend (notes/architecture.md §2).
 //! spec/commits.md §4 needs atomic batches.
 
+use crate::common::temp_dir;
 use osis_base::BlobId;
 use osis_store::{Backend, BackendError, Fault, Faults, MemoryBackend, WriteBatch};
 
@@ -9,7 +10,7 @@ fn suite(b: &mut dyn Backend) {
     assert_eq!(b.get(b"a").unwrap(), None);
     assert!(b.scan(b"", None, 10).unwrap().is_empty());
 
-    // DeltaBuilder puts, ordered scans, ranges, limits, prefixes.
+    // Puts, ordered scans, ranges, limits, prefixes.
     let mut w = WriteBatch::new();
     for k in [&b"b"[..], b"a", b"ab", b"c", b"\xff\xff"] {
         w.put(k.to_vec(), [k, b"!"].concat());
@@ -130,13 +131,6 @@ mod file {
     use super::*;
     use osis_store::RedbBackend;
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("osis-store-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn redb_backend_suite() {
         let dir = temp_dir("suite");
@@ -189,9 +183,7 @@ mod file {
 #[test]
 fn a_damaged_file_fails_and_never_panics() {
     use osis_store::{Error, FileRoot, RedbBackend, Shred, Store};
-    let dir = std::env::temp_dir().join(format!("osis-store-damaged-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp_dir("damaged");
     let (db, root) = (dir.join("db"), dir.join("root"));
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let mut s = Store::create(Box::new(RedbBackend::open(&db).unwrap()), Box::new(FileRoot::new(root.clone())), Default::default(), &mut rng).unwrap();
@@ -255,6 +247,18 @@ impl std::fmt::Debug for Beside {
     }
 }
 
+impl BadReads {
+    /// A backend over the file `db` of `dir`.
+    fn open(dir: &std::path::Path, bad: &std::sync::Arc<std::sync::atomic::AtomicBool>, beside: &Beside) -> osis_store::RedbBackend {
+        let (path, bad, beside) = (dir.join("db"), bad.clone(), beside.clone());
+        osis_store::RedbBackend::with_storage(move |_| {
+            let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone(), beside: beside.clone() })
+        })
+        .unwrap()
+    }
+}
+
 impl redb::StorageBackend for BadReads {
     fn len(&self) -> std::io::Result<u64> {
         self.file.len()
@@ -282,18 +286,10 @@ impl redb::StorageBackend for BadReads {
 // every call after it, and the next commit lands all the same, though views of before live on
 #[test]
 fn a_read_failing_at_a_view_does_not_close_the_store() {
-    use osis_store::{MemoryRoot, RedbBackend, Shred, Store};
-    let dir = std::env::temp_dir().join(format!("osis-store-bad-read-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    use osis_store::{MemoryRoot, Shred, Store};
+    let dir = temp_dir("bad-read");
     let bad = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let open = || {
-        let (path, bad) = (dir.join("db"), bad.clone());
-        Box::new(RedbBackend::with_storage(move |_| {
-            let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
-            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone(), beside: Beside::default() })
-        }).unwrap())
-    };
+    let open = || Box::new(BadReads::open(&dir, &bad, &Beside::default()));
     let id = |n| BlobId([n; 32]);
     let (root, mut rng) = (MemoryRoot::new(), osis_crypto::SeededRng::from_u64(0));
     let mut s = Store::create(open(), Box::new(root.clone()), Default::default(), &mut rng).unwrap();
@@ -314,18 +310,10 @@ fn a_read_failing_at_a_view_does_not_close_the_store() {
 // commit, which lands and says so.
 #[test]
 fn a_read_failing_at_a_view_beside_a_commit_does_not_fail_it() {
-    use osis_store::{Backend, Op, RedbBackend, WriteBatch};
-    let dir = std::env::temp_dir().join(format!("osis-store-cut-commit-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    use osis_store::Op;
+    let dir = temp_dir("cut-commit");
     let (bad, beside) = (std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), Beside::default());
-    let open = || {
-        let (path, bad, beside) = (dir.join("db"), bad.clone(), beside.clone());
-        RedbBackend::with_storage(move |_| {
-            let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
-            Ok(BadReads { file: redb::backends::FileBackend::new(file).map_err(std::io::Error::other)?, bad: bad.clone(), beside: beside.clone() })
-        }).unwrap()
-    };
+    let open = || BadReads::open(&dir, &bad, &beside);
     let id = |n| BlobId([n; 32]);
     let mut b = open();
     b.commit(WriteBatch { ops: (0..40).map(|n| Op::PutBlob(id(n), vec![n; 100_000])).collect() }).unwrap();

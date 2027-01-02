@@ -116,12 +116,18 @@ impl Disk {
     }
 }
 
+/// A fresh directory of this test's own (default-test disk rule).
+pub fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("osis-store-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 impl FileDevice {
-    /// A redb file and a file root in a fresh temp directory (default-test disk rule: own temp dir only).
+    /// A redb file and a file root in a directory of its own (`temp_dir`).
     pub fn new(name: &str) -> FileDevice {
-        let dir = std::env::temp_dir().join(format!("osis-store-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir(name);
         let faults = Faults::new();
         FileDevice { dir, faults, trap: Arc::default(), sync_trap: Arc::default(), disk: Arc::default() }
     }
