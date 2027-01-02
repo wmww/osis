@@ -30,6 +30,14 @@ fn a_value_held_in_pieces_leaves_none() {
     }
 }
 
+// The pages of a value below a key, in a map that lies in none: they go as the key is removed.
+#[test]
+fn a_value_in_pages_goes_with_its_key() {
+    let wide = Value::Map((0..60).map(|i| (s(&format!("{i} {}", "f".repeat(60))), s("secret"))).collect());
+    let steps = [B.write("t:a.0", None, vec![], Op::Set(Value::Map([(s("k"), wide), (s("j"), s("beside"))].into()))), C.write("t:a.0", None, vec![], Op::Remove(s("k"))), A.snapshots()];
+    check(&play(&steps), |n| assert!(!n.finds("secret")));
+}
+
 // A chunk of a large value.
 #[test]
 fn a_large_value_leaves_no_chunk() {
