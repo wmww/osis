@@ -26,8 +26,8 @@
 //! drawn is the pager's `Meta::log_drawn`, memory only and carried in the transaction, so a
 //! suspended transaction may append.
 //!
-//! Rows hold positions and IDs only. Every row that names a unit is removed shredded, an event that a later
-//! one replaces among them: what `log_forget` removes later lies elsewhere, and would not reach it.
+//! Rows hold positions and IDs only. Every row is removed shredded (`cat_erase`), an event that a later one replaces
+//! among them: what `log_forget` removes later lies elsewhere, and would not reach it.
 
 use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
@@ -241,10 +241,10 @@ impl Transaction<'_> {
         if let Some(v) = self.cat_get(&key)? {
             let e = decode_event(&v)?;
             if let NodeEvent::Deleted { at, .. } = e {
-                self.cat_remove(&deleted_key(at, pos), Shred::Yes)?;
+                self.cat_erase(&deleted_key(at, pos))?;
             }
-            self.cat_remove(&by_sync_key(&e.unit(), pos), Shred::Yes)?;
-            self.cat_remove(&key, Shred::Yes)?;
+            self.cat_erase(&by_sync_key(&e.unit(), pos))?;
+            self.cat_erase(&key)?;
         }
         Ok(())
     }
@@ -282,7 +282,7 @@ impl Transaction<'_> {
         let slot = entry_slot(l, b);
         let Some(v) = self.cat_get(&slot)? else { return Ok(false) };
         self.log_drop_event(pos_value(&v)?)?;
-        self.cat_remove(&slot, Shred::Yes)?;
+        self.cat_erase(&slot)?;
         Ok(true)
     }
 
@@ -302,12 +302,12 @@ impl Transaction<'_> {
     pub fn log_forget(&mut self, l: Unit) -> Result<(), Error> {
         self.cat_each(&[ENTRY_SLOT, &l.to_bytes()].concat(), |t, k, v| {
             t.log_drop_event(pos_value(&v)?)?;
-            t.cat_remove(&k, Shred::Yes).map(drop)
+            t.cat_erase(&k).map(drop)
         })?;
         let slot = began_slot(&l);
         if let Some(v) = self.cat_get(&slot)? {
             self.log_drop_event(pos_value(&v)?)?;
-            self.cat_remove(&slot, Shred::Yes)?;
+            self.cat_erase(&slot)?;
         }
         Ok(())
     }
@@ -323,11 +323,11 @@ impl Transaction<'_> {
             let mut r = R::new(k.get(2..).ok_or(Error::Corrupt("node log"))?);
             let (_at, pos) = (r.u64()?, r.u64()?);
             let Some(v) = self.cat_get(&pos_key(EVENT, pos))? else {
-                self.cat_remove(&k, Shred::Yes)?;
+                self.cat_erase(&k)?;
                 continue;
             };
             if let NodeEvent::Deleted { unit, blob, .. } = decode_event(&v)? {
-                self.cat_remove(&entry_slot(&unit, &blob), Shred::Yes)?;
+                self.cat_erase(&entry_slot(&unit, &blob))?;
             }
             self.log_drop_event(pos)?;
             if pos > self.log_horizon()? {

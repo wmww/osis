@@ -620,7 +620,12 @@ impl Transaction<'_> {
         let c = self.catalog();
         btree::get(self, c, key)
     }
-    pub(crate) fn cat_remove(&mut self, key: &[u8], shred: Shred) -> Result<bool, Error> {
+    /// Removes a catalog row of this crate's own (the log's, the peer records', the held-set log's), shredded whatever it
+    /// says: they name units and peers, and no caller is asked, so that none forgets. `cat_remove` is this module's alone.
+    pub(crate) fn cat_erase(&mut self, key: &[u8]) -> Result<bool, Error> {
+        self.cat_remove(key, Shred::Yes)
+    }
+    fn cat_remove(&mut self, key: &[u8], shred: Shred) -> Result<bool, Error> {
         self.writable()?;
         let removed = self.mem.cat_remove(key);
         let c = self.catalog();
