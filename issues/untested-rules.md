@@ -26,6 +26,9 @@ The rest:
 - Caches damaged on disk and rebuilt at an open; a fault at a step's own end, outside any unit's work.
 
 ## osis-sync
+- `streams/pull.rs` `best_wrap`: a wrap with the key in the clear, shown for a sealed entry, is not taken over the one given. At risk: a lying source shuts a reader out of an entry. A source that shows such a wrap, and gives either it or a false sealed one, does not bring the rule into play in `shown_falsely`; why is untraced, so it may be redundant.
+- `opens/share.rs` `found_shared`: a unit this side wants is not dropped as stale where the peer's listing leaves it out.
+- `read/live.rs` `log_own`: an entry logged again verbatim counts as logged, so the unlike one it replaces goes (`Act::Rewrite`).
 - `streams/want.rs` `judge`: an entry refused for its stamp, which the same source then shows under a good one without its bytes, is fetched. The refusal is judged again as that source's row moves (read); a stamp refused until the grants move, and a second source's good one, are tested.
 - `read/live.rs` `blob`: a blob without bytes counts as none. `store/follow.rs`: a carrier whose blob's row goes before its entry.
 
