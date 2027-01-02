@@ -16,4 +16,4 @@ The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, t
 
 **In the model** (core/test/actor-model, `a_deputized_grant_has_two_ceilings`, `a_link_raises_and_goes_on_until_an_admin_ends_it`): a grant stands as an admin's, or by a grant that lets its actor give that much. Each standing grant is asked by itself, so the two ceilings, a raise and that nobody is lowered by one need no rule of their own.
 
-**Left open**: to vouch for a role commit, and to answer for one, takes admin. So an actor that is deputized and no admin speaks for none of its own grants once its keys have changed: another admin has to, and none can end one that its old keys made up but by lowering whom it let in.
+An actor that is deputized and no admin speaks for its own grants once its keys have changed, as its word for its own takes no role (`a_deputized_actor_speaks_for_whom_it_let_in`). To end one that its old keys made up takes an admin, who lowers whom it let in, or puts the actor out and lets it in anew.

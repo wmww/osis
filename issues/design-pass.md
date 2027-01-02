@@ -7,28 +7,31 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 
 ## Commits by replaced keys
 
-**Principle:** On a thing `T`, a succession `S` of an owned actor `F` puts every unvouched commit by `F`'s replaced keys in a fork with `S`. Any standing vouch settles a commit in its favor everywhere. Only `F` itself, signing with its new keys and holding the matching role on `T`, writes an answer that settles unvouched commits against them.
+**Provisional until Tess has seen it**: what follows is as an attack left it (issues/attack-on-the-rules.md). The model holds the rules one by one, in the same order of ideas: core/test/actor-model/README.md, The rules.
+
+**Principle:** Whose a commit is, and whether its author might make it, are two questions. On a thing `T`, a succession of an owned actor `F` asks the first of every commit by the keys it replaced. A word settles that in the commit's favor everywhere: `F`'s own, which takes no role, or that of somebody else with the role. Only `F`, holding the matching role on `T`, settles it against the commit.
 
 1. **Key-line scoping and succession levels.** A node asks a commit only about successions on the line of the current end(s) of `F`'s keys that the node goes by. A rival succession not followed never puts later commits in question. Rival ends arriving together are one key fork on `F`, not a fork per commit. A write succession never puts commits at level admin or signed with the admin key of that admin set in question; a read succession puts no signed commit in question.
-2. **Fork until vouched or answered.** For a succession `S` replacing an actor's keys with new ones, unvouched commits signed by replaced keys stand in a fork with `S`. Side is tracked **per commit** in trust and validity, and shown under one `(F, S)` fork entry on `T` that lists which commits this node keeps and which it leaves out:
-   - Received before `S`: the node's trust set keeps the commit standing.
-   - Received after `S`: the node's trust set keeps the commit out.
-   - Received together: an open fork (for role commits, with rule 6; for content, hidden until vouched or chosen).
-   - **Content and snapshots follow the same rule:** a node that already held a content commit or snapshot before `S` keeps reading it under the unanswered-`S` status until `S` is answered or the commit is vouched for.
+2. **Fork until somebody speaks.** What nobody speaks for stands in a fork with the succession `S`. Side is tracked **per commit** in trust and validity, and shown under one `(F, S)` fork entry on `T` that lists which commits this node keeps and which it leaves out:
+   - Received before `S`: kept. Received after `S`: left out. Received together: open (for role commits, with rule 6; for content, hidden until vouched or chosen).
+   - **A node's sides begin when it first has a role on `T`**, after a complete pass of `T` and of the key units of the actors on it. All it received before that, ends of keys included, came together.
+   - **Content and snapshots follow the same rule:** a node that already held a content commit or snapshot before `S` keeps reading it until `S` is answered or the commit is vouched for.
    - **Snapshot guard and `purge_on_replace`:** a writer does not fold an unvouched write received after `S`'s claimed timestamp into a new snapshot, and such writes do not trigger `purge_on_replace` until vouched. Otherwise `purge_on_replace` snapshots immediately as normal, computed over the state excluding those unvouched writes.
-   - **No timestamp-based validity cuts:** remove "what a date takes" and hidden-role-commit pending. `S`'s claimed timestamp is used only to decide what a node automatically vouches for (`vision/permissions.md`, Vouches).
-3. **Positive vouches and prior lowerings.**
-   - Any node with the matching role on `T` (admin for role commits and purge requests, write for content) that received a commit in time—or behind `F` where the actor path shows an inner author still in—vouches positively for it against `S`.
-   - A standing positive vouch overrides any answer for `S`, so concurrent answers and late vouches union cleanly.
-   - A standing lowering of `F` on `T` (written by another admin) protects the commits it lists from every succession of `F` that the lowering does not name.
-4. **Named ahead.** Split `roles` (role commits, purge requests, successions) from `content` in lists and vouches, and wait on missing `roles` before the commit applies or counts as received in time (issues/simplify-successions.md, 1).
+   - **No timestamp-based validity cuts:** remove "what a date takes" and hidden-role-commit pending. `S`'s claimed timestamp is used only to decide what a node automatically vouches for (`vision/permissions.md`, Vouches), and not by who made `S`: that node goes by its own order.
+3. **Words.**
+   - **`F`'s own**, signed with its new keys at the level the commit took, takes no role on `T`, and is against all that those keys came of. It says whose the commit is and nothing else: a lowering's list is a separate question.
+   - **Who writes it**: any node behind `F` that received the commit in time, or where the actor path shows an inner author still in. Where `F` has no role on `T` any more, a node that had `T` says it from the IDs of `F`'s role commits that it kept when it let go of `T`. It travels in `F`'s key unit and names no thing.
+   - **Anybody else's** takes the matching role on `T` (admin for role commits and purge requests, write for content) and the commit in time, and says what it is against.
+   - **A standing lowering** of `F` on `T` (written by another admin) protects the commits it lists from every succession of `F` that the lowering does not name.
+   - **Named ahead**: split `roles` (role commits, purge requests, successions) from `content` in lists and vouches, and wait on missing `roles` before the commit applies or counts as received in time (issues/simplify-successions.md, 1).
+4. **Grants are to keys.** A grant to `F` names the successions of `F` that its writer went by. To keys older than those, or rivals of them, it gives nothing without a word. To a node with no side of a fork of `F`'s keys, a standing grant by an admin, since which `F` was not revoked, says which end is `F`'s on `T`. So an admin ends what old keys make up by revoking `F` and granting it again.
 5. **Answers by `F` alone.**
-   - Other admins of `T` never write negative answers for `F`'s succession.
-   - `F`'s answer for `S` on `T` (signed with the new keys) ends unvouched commits by replaced keys on `T`, subject to `F` holding the matching role on `T`: admin for role commits and purge requests, write for content, or any role on `T` for a self-revoke of `F`.
-   - Because an answer is a taking resting on `F`'s role on `T`, a standing revoke or self-revoke of `F` strikes it and forms an ordinary fork.
-   - Only a node behind `F` that held `T` before `S` automatically writes an answer on `T`. A node behind `F` that is new to `T` still vouches positively for commits whose inner author is still in, and never writes an answer automatically.
-   - An answer rides inside a data-key rotation commit on `T` when one is written anyway, and names the prior answer (34 bytes) rather than re-listing earlier history.
-6. **Newcomer side selection.** In an open fork where a node holds a role on `T` on only one side, it defaults to that side (replacing `basis`-based selection). Where it holds a role on both sides, `T` is pending.
+   - `F`'s answer for `S` on `T` (signed with the new keys) is its word for what it names, and ends what nobody speaks for, subject to `F` holding the matching role on `T`: admin for role commits and purge requests, write for content, or any role on `T` for a self-revoke of `F`.
+   - Because ending is a taking resting on `F`'s role on `T`, a standing revoke or self-revoke of `F` strikes it and forms an ordinary fork.
+   - Only a node behind `F` that held `T` before `S` automatically writes an answer on `T`.
+   - An answer rides inside a data-key rotation commit on `T` when one is written anyway. It may name the prior answer (34 bytes) rather than re-list what that named: that saves bytes and changes nothing.
+   - **Closing**: where a deputized actor left, an admin's node lowers it unasked, with its list.
+6. **What is asked.** Each open act is asked by itself. What may stand is worked out with every open act read as helps it (spec/validity.md §5.3), with no bound. Where a node may have a role on `T` only if an act stands, or only if it falls, it defaults to that (replacing `basis`-based selection). Its user says of each of the rest whether it stands. `T` is pending while somebody's role hangs on what is open.
 
 ## Keys, forks and blind stores
 - **Honest ends beside a fork** (issues/simplify-successions.md, 2): behind an owned actor `F`, each side follows and replaces ends by its own reading of the owning thing `A`, skipping ends sealed to someone out that the author had heard of. A node holding `A` pending performs no key rotations for `F`. Must be modelled with nested actors (two things with roles on each other) to verify termination and zero leaks.
@@ -45,7 +48,7 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 - **Mint-admin-only optimization** (notes/studies/path-keys.md, Cost): while a thing has only its mint admin granted (the same condition as derived data keys), commits are judged through the owning thing so key successions owe no answers on `T`. The first grant to another actor carries `F`'s answer if `F`'s keys changed. Model first.
 - **Multi-actor commits** (issues/multi-actor-commits.md, notes/studies/path-keys.md): bundle into the same header change. Per-`(commit, author)` signature checking (a bad signature drops only that author's parts in that copy); a multi-actor commit may mix path-key and direct acting-key signatures across its authors; keep per-author blobs at blind stores where single-actor stamps require them, with no extra anti-linkage work.
 - **Deputize and links** (issues/deputize.md, issues/links-and-roles-given-since.md): replace may-grant with three-way deputize (`none`, `limited`, `viral`; two ceilings per grant; links granted `limited`). A deputized grant may raise an existing lower role up to its ceiling (it never lowers an existing role), so redeeming a link that gives a higher role works directly, and somebody an admin lowered can be raised again by whoever is deputized for that role.
-  - **A raise never adds history**: an actor let in without history stays so when a deputized grant raises it. Only an admin gives it the history.
+  - **Only an admin's grant gives history**, and only since the actor last had no role. So a raise by a deputized grant never adds it, nor does one dated back, nor one from before the actor was put out. What this means for who joins by a link: issues/attack-on-the-rules.md, 4.
   - **A link is an actor of its own**: lowering or revoking a joiner ends no link. Ending one is an explicit act, which any admin of the thing can do, whoever made the link.
   - **Every admin of a thing can tell which of its grants are links**, not only the nodes of whoever made them. An admin that lowers or revokes an actor is told which links to the thing that still work give more than the actor is left.
 - **Snapshots** (issues/snapshots-as-plain-content.md, notes/studies/snapshots.md): Design 1 only—drop `own cover` and `Copies`, treat snapshots as plain content, and do not add per-commit timestamps or authors to snapshots (a late revoked write folded into a valid snapshot before the revoke arrived may stand).
@@ -89,4 +92,7 @@ These stay separate from this rebuild: indirect revocation lag (`vision/permissi
 ## Updates needed in `vision/` (for Tess)
 - `vision/forks.md`: forks of an actor's keys, unvouched commits by replaced keys as forks settled by vouches or the actor's answer, newcomer "role on one side only" default, and blind stores accepting explicit API side choices.
 - `vision/permissions.md`: answers, whole-path-key re-certification, and commits listed by a standing lowering staying protected across unnamed successions of that actor.
+- `vision/permissions.md`, Vouches, says that only an actor that still has the role can vouch for a commit. That is no longer right for an actor's own commits. Once its keys have changed it may say "this was mine" with no role. Else an actor that handed a thing over, and later changes its keys for whatever reason, leaves everybody new with a question that nobody can answer. It gains nothing by it: with its new keys it could sign the same again.
+- The same place has every node judge by the earlier of claimed and received time. Who made the change goes by what it had received when it made it, whatever its clock said. Else a clock set back undoes what others did.
+- `vision/permissions.md`, Grants: a grant is to an actor as its writer knew it, not to keys that had been replaced by then. An admin who revokes an actor and grants it again thereby shuts out all earlier keys.
 - `vision/crypto.md`: path-key certificates encrypted under a secret readable by actors granted without history (the roles secret).

@@ -1,10 +1,11 @@
-//! An attack on the rules: each story states what should hold. Those that wait on issues/attack-on-the-rules.md fail today; the others held.
+//! An attack on the rules: each story states what should hold, and for some, that it does not with the rule that came of it left out (README.md).
 use actor_model::{Role::*, *};
 const ANN: Person = 0; const BEN: Person = 1; const OLGA: Person = 2; const RITA: Person = 3; const MAL: Person = 4; const DAN: Person = 5; const NEW: Person = 6;
 const F: Actor = 7;
 struct S { g: Game, a: Thing, t: Thing }
 impl std::ops::Deref for S { type Target = Game; fn deref(&self) -> &Game { &self.g } }
 impl std::ops::DerefMut for S { fn deref_mut(&mut self) -> &mut Game { &mut self.g } }
+impl Drop for S { fn drop(&mut self) { if std::env::var_os("DUMP").is_some() { self.g.dump(); } } }
 impl S {
     fn new(mint: Actor) -> S {
         let mut g = Game::new(7);
@@ -16,11 +17,12 @@ impl S {
         let t = g.thing(mint);
         S { g, a, t }
     }
-    fn hear(&mut self, p: Person, l: &[Id]) {
+    fn hears(&mut self, p: Person, l: &[Id], whole: bool) {
         let mut l = l.to_vec();
         for i in l.clone() { if self.w.is_next(i) { l.extend(self.w.commits[i].against.iter().copied()); } }
-        self.g.hear(p, &l);
+        if whole { self.g.hear(p, &l); } else { self.g.hear_part(p, &l); }
     }
+    fn hear(&mut self, p: Person, l: &[Id]) { self.hears(p, l, true); }
     fn on(&mut self, p: Person, k: Kind, to: &[Person]) -> Id { let t = self.t; let c = self.g.act(p, t, k).expect("may"); for &q in to { self.g.hear(q, &[c]); self.g.says(q); } c }
     fn give(&mut self, p: Person, a: Actor, r: Role, to: &[Person]) -> Id { self.on(p, Kind::Give(a, r), to) }
     fn revoke(&mut self, p: Person, a: Actor, to: &[Person]) -> Id { self.on(p, Kind::Lower(a, None), to) }
@@ -40,11 +42,11 @@ impl S {
     fn fork(&self, p: Person) -> char { let v = self.view(p); if v.now().pending.contains(&self.t) { 'a' } else if self.w.entries(v, self.t).is_empty() { '-' } else { 's' } }
     fn all(&self) -> Vec<Id> { (0..self.w.commits.len()).collect() }
     fn says(&mut self, p: Person) { self.g.says(p); }
-    /// A node that starts anew as `me`, and hears these batches.
+    /// A node that starts anew as `me`, and hears these batches, of which the last completes its first pass.
     fn anew(&mut self, me: Actor, l: &[&[Id]]) -> Person {
         self.g.views.push(View { me, ..View::default() });
         let p = self.g.views.len() - 1;
-        for x in l { self.hear(p, x); }
+        for (i, x) in l.iter().enumerate() { self.hears(p, x, i + 1 == l.len()); }
         p
     }
 }
@@ -66,13 +68,12 @@ fn without_history(s: &mut S) {
     let c = Commit { history: false, ..s.draft(OLGA, s.t, by, Kind::Give(RITA, Read)) };
     s.g.add(OLGA, c);
 }
-fn has_history(s: &S) -> bool { s.w.history(&s.view(OLGA).now().things[s.t], RITA) }
+fn has_history(s: &S) -> bool { s.w.history(s.t, &s.view(OLGA).now().things[s.t], RITA) }
 
-/// F only reads T. Mallory, once behind F, has it leave by its old key; Olga puts F out and lets it in anew, which settles that. Mallory makes up the next leave. Who comes new is asked again, as often as she likes.
-#[test]
-#[ignore = "issues/attack-on-the-rules.md"]
-fn letting_an_actor_in_anew_ends_made_up_leaves() {
+/// F only reads T. Mallory, once behind F, has it leave by its old key; Olga puts F out and lets it in anew, which settles that, and the next leave that Mallory makes up.
+fn made_up_leaves(off: &[Rule]) -> char {
     let mut s = S::new(OLGA);
+    s.g.w.off = off.to_vec();
     for a in [F, NEW] { s.give(OLGA, a, Read, &[ANN]); }
     let n = s.put_out();
     s.hear(OLGA, &[n]);
@@ -86,8 +87,10 @@ fn letting_an_actor_in_anew_ends_made_up_leaves() {
         s.give(OLGA, F, Read, &[ANN]);
         assert_eq!(newcomer(&mut s, NEW, F), (Read, 's'));
     }
-    assert_ne!(newcomer(&mut s, NEW, F).1, 'a');
+    newcomer(&mut s, NEW, F).1
 }
+#[test]
+fn letting_an_actor_in_anew_ends_made_up_leaves() { assert_eq!((made_up_leaves(&[]), made_up_leaves(&[Rule::Known])), ('s', 'a')); }
 
 /// F's keys have changed and it has answered. By its old ones Mallory makes Dan an admin, and he puts F out, naming that, all dated before. The role that the answer rests on falls with what it ends, so it ends nothing. `olga`: he puts her out too, naming whom she let in.
 fn answer_struck(olga: bool) -> [(Role, char); 2] {
@@ -113,8 +116,7 @@ fn answer_struck(olga: bool) -> [(Role, char); 2] {
     [was, newcomer(&mut s, NEW, DAN)]
 }
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
-fn an_answer_ends_also_what_puts_its_actor_out() { assert_eq!([false, true].map(|o| answer_struck(o)[0].1), ['-'; 2]); }
+fn an_answer_falls_with_what_puts_its_actor_out() { assert_eq!([false, true].map(|o| answer_struck(o)[0].1), ['a'; 2]); }
 #[test]
 fn an_admin_that_is_not_put_out_too_ends_it() { assert_eq!(answer_struck(false)[1], (None, '-')); }
 
@@ -135,14 +137,12 @@ fn handed_over(leaves: bool, away: bool) -> ((Role, char), bool) {
     (newcomer(&mut s, RITA, F), store_serves(&mut s, &[&all], F))
 }
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn who_handed_a_thing_over_and_then_changes_keys_opens_no_fork() {
     for (l, a) in [(false, false), (true, false), (false, true)] { assert_eq!(handed_over(l, a), ((None, '-'), false), "leaves {l}, away {a}"); }
 }
 
 /// F let Rita in. By its old keys Mallory has it revoke her. Olga, who had the one and not the other before the keys changed, keeps the one. Who has no side yet, before F's answer: no choice gives that reading, so rule 6 finds Rita no side, she can pick none, and a store refuses her.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn a_side_that_others_are_on_can_be_chosen() {
     let mut s = S::new(OLGA);
     s.give(OLGA, F, Admin, &[ANN]);
@@ -154,13 +154,12 @@ fn a_side_that_others_are_on_can_be_chosen() {
     assert_eq!((s.is(OLGA, RITA), s.fork(OLGA)), (Write, 's'));
     let all: Vec<Id> = s.all().into_iter().filter(|&x| x != l).collect();
     let p = s.anew(RITA, &[&all]);
-    let picks = [true, false].map(|k| { let (mut v, at) = (s.view(p).clone(), s.at + 1); s.w.choose(&mut v, at, t, &Pick::Commits([g, c].into(), n, k)); v.now().things[t].role(RITA) });
-    assert!(picks.contains(&Write) && store_serves(&mut s, &[&all], RITA), "{picks:?}");
+    let picks = [[true; 2], [true, false], [false; 2]].map(|k| { let (mut v, at) = (s.view(p).clone(), s.at + 1); for (x, k) in [g, c].into_iter().zip(k) { s.w.choose(&mut v, at, t, &[Pick::Commits([x].into(), n, k)]); } v.now().things[t].role(RITA) });
+    assert_eq!((picks, store_serves(&mut s, &[&all], RITA)), ([None, Write, None], true));
 }
 
 /// A thing and an actor's keys come as two units. Who comes new is asked about a made-up grant where the keys come first or with the thing, and has it stand where they come after.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn what_comes_first_to_who_is_new_says_nothing() {
     let mut s = S::new(OLGA);
     s.give(OLGA, F, Admin, &[ANN]);
@@ -189,12 +188,10 @@ fn rival_first(first: bool) -> (Role, bool) {
 #[test]
 fn a_rival_end_that_comes_with_all_else_shuts_nobody_out() { assert_eq!(rival_first(false), (Write, true)); }
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn a_rival_end_shown_first_shuts_nobody_out() { assert_eq!(rival_first(true), (Write, true)); }
 
 /// Everybody is honest. F may let others in and is no admin. It let Rita in, its keys change, and who is behind it is there, with all. NEW comes.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn a_deputized_actor_speaks_for_whom_it_let_in() {
     let mut s = S::new(OLGA);
     s.give(OLGA, NEW, Read, &[ANN]);
@@ -211,7 +208,6 @@ fn a_deputized_actor_speaks_for_whom_it_let_in() {
 
 /// Wim (here Mallory) might let others in, and left, which Olga's node has heard. Later he lets Dan in, by today's date.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn who_has_left_lets_nobody_in() {
     let mut s = S::new(OLGA);
     deputize(&mut s, MAL);
@@ -229,7 +225,6 @@ fn who_has_left_lets_nobody_in() {
 
 /// Olga let Rita in without history. Wim, who might let others in before that, dates a grant of her before Olga's.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn a_deputized_grant_dated_back_gives_no_history() {
     let mut s = S::new(OLGA);
     deputize(&mut s, MAL);
@@ -244,7 +239,6 @@ fn a_deputized_grant_dated_back_gives_no_history() {
 }
 /// Rita had history, and was put out. Olga lets her in anew, without.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn who_was_put_out_and_let_in_without_history_has_none() {
     let mut s = S::new(OLGA);
     s.give(OLGA, RITA, Read, &[]);
@@ -255,7 +249,6 @@ fn who_was_put_out_and_let_in_without_history_has_none() {
 }
 /// The rule that one side reads alike has nodes tell each reader every data key under which something counts, also who was let in without history.
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn nobody_without_history_is_told_earlier_keys() {
     let mut s = S::new(OLGA);
     s.g.data = true;
@@ -289,5 +282,100 @@ fn clock(back: bool) -> [Role; 2] {
     [DAN, NEW].map(|a| s.is(OLGA, a))
 }
 #[test]
-#[ignore = "issues/attack-on-the-rules.md"]
 fn a_clock_set_back_undoes_nothing() { assert_eq!([clock(false), clock(true)], [[None, Admin]; 2]); }
+
+/// As `letting_an_actor_in_anew_ends_made_up_leaves`, but Mallory signs the next leave by a rival of F's new keys that she makes from the old one, after Olga has let F in anew.
+fn rival_leave(off: &[Rule]) -> (Role, char) {
+    let mut s = S::new(OLGA);
+    s.g.w.off = off.to_vec();
+    for a in [F, NEW] { s.give(OLGA, a, Read, &[ANN]); }
+    let n = s.put_out();
+    s.hear(OLGA, &[n]);
+    s.revoke(OLGA, F, &[ANN]);
+    s.give(OLGA, F, Read, &[ANN]);
+    let at = s.at;
+    let z = s.rival(at);
+    let c = s.forge(F, z, at + 1, Kind::Lower(F, None));
+    s.at += 2;
+    for p in [OLGA, ANN] { s.hear(p, &[z, c]); s.says(p); }
+    newcomer(&mut s, NEW, F)
+}
+#[test]
+fn rival_keys_made_since_ask_nobody() { assert_eq!((rival_leave(&[]), rival_leave(&[Rule::Known]).1), ((Read, 's'), 'a')); }
+
+/// Olga let Mallory's F in; F let Rita in and wrote a text. Olga puts F out, naming both. Mallory, alone behind F, then replaces its keys by a date before all that, and says nothing. What who comes new makes of Rita, and whether they read the text.
+fn taken_back_by_a_date(off: &[Rule]) -> ((Role, char), bool) {
+    let mut s = S::new(OLGA);
+    s.g.w.off = off.to_vec();
+    s.give(OLGA, F, Admin, &[ANN]);
+    s.give(OLGA, NEW, Read, &[ANN]);
+    s.give(ANN, RITA, Write, &[OLGA]);
+    let t = s.t;
+    let c = s.g.act_as(ANN, t, Kind::Text, Some(F)).unwrap();
+    s.hear(OLGA, &[c]);
+    s.revoke(OLGA, F, &[]);
+    let z = s.rival(1);
+    s.hear(OLGA, &[z]);
+    s.says(OLGA);
+    let all = s.all();
+    let p = s.anew(NEW, &[&all]);
+    ((s.is(p, RITA), s.fork(p)), s.counts(p, c))
+}
+#[test]
+fn who_was_put_out_takes_nothing_back_by_a_date() { assert_eq!((taken_back_by_a_date(&[]), taken_back_by_a_date(&[Rule::Immune])), (((Write, '-'), true), ((None, 'a'), false))); }
+
+/// The hostile twin of `handed_over`: by F's old keys Mallory makes Olga an admin, who puts F out, naming that. Nobody behind F speaks for it, so it stays a fork, and the store goes on serving F.
+#[test]
+fn nobody_speaks_for_a_made_up_hand_over() {
+    let mut s = S::new(F);
+    let n = s.put_out();
+    let at = s.at;
+    let c = s.forge(F, FIRST, at, Kind::Give(DAN, Admin));
+    let d = s.forge(DAN, FIRST, at + 1, Kind::Lower(F, None));
+    s.g.w.commits[d].roles = [c].into();
+    for p in [ANN, BEN] { s.hear(p, &[n, c, d]); s.says(p); }
+    s.g.rest(&[ANN, BEN]);
+    let all = s.all();
+    assert_eq!((newcomer(&mut s, RITA, F), store_serves(&mut s, &[&all], F)), ((Admin, 'a'), true));
+}
+
+/// Two behind F are against the rest: Mallory, who was put out, and Ben, who is in. F is no admin any more, as Olga lowered it, not having heard of its new keys. By the old ones Mallory then lets Dan in, dated before that, and
+/// Ben has F say that this is its own. Olga's list does not name it, so it is nothing.
+#[test]
+fn a_word_makes_no_role() {
+    let mut s = S::new(OLGA);
+    s.give(OLGA, F, Admin, &[ANN]);
+    let at = s.at;
+    s.revoke(OLGA, F, &[ANN]);
+    let n = s.put_out();
+    let c = s.forge(F, FIRST, at, Kind::Give(DAN, Admin));
+    let w = s.forge(F, n, at + 20, Kind::Vouch(Option::None));
+    s.g.w.commits[w].roles = [c].into();
+    for p in [OLGA, RITA] { s.hear(p, &[n, c, w]); }
+    assert!(s.view(OLGA).now().things[s.t].up(Node::Own(c)));
+    assert_eq!(newcomer(&mut s, NEW, DAN).0, None);
+}
+
+/// Mallory makes a rival of F's new keys, and Olga, who has heard of no other, puts F out and lets it in anew: F there is Mallory, until Olga sees the fork, and lets it in by the honest ones. What F may there at Ann's node, before and after.
+#[test]
+fn who_is_let_in_by_a_rivals_keys_is_who_holds_these() {
+    let mut s = S::new(OLGA);
+    s.give(OLGA, F, Admin, &[ANN]);
+    let n = s.put_out();
+    let z = s.rival(3);
+    s.hear(OLGA, &[z]);
+    s.revoke(OLGA, F, &[]);
+    s.give(OLGA, F, Admin, &[]);
+    s.hear(OLGA, &[n]);
+    let all = s.all();
+    s.hear(ANN, &all);
+    let was = s.is(ANN, F);
+    let (t, a) = (s.t, s.at + 1);
+    let w = s.g.w.clone();
+    w.choose(&mut s.g.views[OLGA], a, t, &[Pick::End(F, n)]);
+    s.revoke(OLGA, F, &[]);
+    s.give(OLGA, F, Admin, &[]);
+    let all = s.all();
+    s.hear(ANN, &all);
+    assert_eq!((was, s.is(ANN, F), newcomer(&mut s, NEW, F)), (None, Admin, (Admin, 's')));
+}

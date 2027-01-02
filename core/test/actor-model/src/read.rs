@@ -30,8 +30,15 @@ pub enum Node {
     Takes(Id),
     /// An answer, for what takes this role to end.
     Ends(Id, Role),
-    /// A name for a commit: who gives it has the role.
+    /// A name for a commit: who gives it has the role; or it is that of the commit's own author, which takes none.
     Says(Id, Id),
+    Mine(Id, Id),
+    /// What a grant gives to this commit, signed with other keys than its writer went by.
+    To(Id, Id),
+    /// A grant that stands as an admin's, not as a deputized one's.
+    Admins(Id),
+    /// An admin's grant since which its actor was not put out: so it says which are its keys.
+    Knows(Id),
     Counts(Id),
 }
 impl Node {
@@ -44,6 +51,10 @@ pub struct Reading {
     /// Of each commit, the successions that ask about it.
     pub asks: BTreeMap<Id, Set>,
     roles: BTreeMap<Actor, Role>,
+    /// The most that each may have, whichever way what is open here settles.
+    pub most: BTreeMap<Actor, Role>,
+    /// The least, likewise.
+    pub least: BTreeMap<Actor, Role>,
 }
 impl Reading {
     pub fn up(&self, n: Node) -> bool { self.nodes.get(&n).is_some_and(|&i| self.s.stands[i]) }
@@ -52,10 +63,13 @@ impl Reading {
     /// Whether content shows: by itself, or as a snapshot that counts carries it.
     pub fn shows(&self, w: &World, c: Id) -> bool { self.counts(c) || self.asks.keys().any(|&x| matches!(&w.commits[x].kind, Kind::Snapshot(l) if l.contains(&c)) && self.counts(x)) }
     pub fn role(&self, a: Actor) -> Role { self.roles.get(&a).copied().unwrap_or(Role::None) }
+    /// The most it may have: each open act read as helps it. So it may be more than any one side gives, and is never less.
+    pub fn may_have(&self, a: Actor) -> Role { self.most.get(&a).copied().unwrap_or(Role::None) }
+    pub fn may(&self, n: Node) -> bool { self.up(n) || self.open(n) }
     /// The actors with a role.
     pub fn held_by(&self) -> impl Iterator<Item = Actor> + '_ { self.roles.iter().filter(|x| *x.1 > Role::None).map(|x| *x.0) }
     /// A word for `c` against `x` stands.
-    pub fn said(&self, w: &World, c: Id, x: Id) -> bool { self.nodes.keys().any(|&n| matches!(n, Node::Says(v, d) if d == c && self.up(n) && w.speaks(v, c, x))) }
+    pub fn said(&self, w: &World, c: Id, x: Id) -> bool { self.nodes.keys().any(|&n| matches!(n, Node::Says(v, d) | Node::Mine(v, d) if d == c && self.up(n) && w.speaks(v, c, x))) }
     fn of(&self, l: &[usize]) -> Vec<Node> { self.nodes.iter().filter(|x| l.contains(x.1) && x.0.takes()).map(|x| *x.0).collect() }
     /// The forks left open, and those that what it trusts settled: the takings of each.
     pub fn loops(&self) -> Vec<Vec<Node>> { self.s.loops.iter().map(|l| self.of(l)).collect() }
@@ -71,26 +85,32 @@ impl World {
         // (a side settles what is open without it, and nothing else)
         let trust = |n: Node| match n { Node::Keeps(c, s) => side.keeps.get(&(c, s)) == Some(&true), Node::Spent(c, s) => side.keeps.get(&(c, s)) == Some(&false), _ => side.trust.contains(&n) };
         let s = b.case.choose(&|i| trust(by[&i]), &|i| picks(by[&i]));
-        let mut r = Reading { nodes: b.nodes, s, asks: b.asks, roles: BTreeMap::new() };
-        let to = b.held.iter().filter_map(|&g| match self.commits[g].kind { Kind::Give(a, _) => Some(a), _ => None });
-        r.roles = to.chain([b.mint]).map(|a| (a, self.role(a, b.mint, &b.held, &r))).collect();
+        let mut r = Reading { nodes: b.nodes, s, asks: b.asks, roles: BTreeMap::new(), most: BTreeMap::new(), least: BTreeMap::new() };
+        let to: BTreeSet<Actor> = b.held.iter().filter_map(|&g| match self.commits[g].kind { Kind::Give(a, _) => Some(a), _ => None }).chain([b.mint]).collect();
+        r.roles = to.iter().map(|&a| (a, self.role(a, b.mint, &b.held, side, &|n| r.up(n)))).collect();
+        r.most = to.iter().map(|&a| (a, self.role(a, b.mint, &b.held, side, &|n| if matches!(n, Node::Takes(_)) { r.up(n) } else { r.may(n) }))).collect();
+        r.least = to.iter().map(|&a| (a, self.role(a, b.mint, &b.held, side, &|n| if matches!(n, Node::Takes(_)) { r.may(n) } else { r.up(n) }))).collect();
         r
     }
     fn build<'a>(&'a self, t: Thing, held: &Set, side: &'a Side) -> Build<'a> {
         let held: Vec<Id> = held.iter().copied().filter(|&c| self.commits[c].on == t && !self.is_next(c)).collect();
         let asks = held.iter().map(|&c| (c, side.ends.get(&self.commits[c].author).map(|x| x.1.iter().copied().filter(|&s| self.replaces(s, c)).collect()).unwrap_or_default())).collect();
         let mut b = Build { w: self, mint: self.mint[t], held, side, asks, nodes: BTreeMap::new(), case: Case { sides_last: self.on(Rule::Last), ..Case::default() }, todo: vec![] };
-        for c in b.held.clone() { b.n(Node::Counts(c)); }
+        for c in b.held.clone() { b.n(Node::Counts(c)); if let Kind::Give(a, _) = self.commits[c].kind {
+            b.n(Node::Admins(c));
+            if !self.commits[c].against.is_empty() && !side.behind.contains(&a) && side.ends[&a].0.len() > 1 { for &e in &side.ends[&a].0 { b.n(Node::Goes(a, e)); } }
+        } }
         while let Some(n) = b.todo.pop() { let needs = b.needs(n); let i = b.nodes[&n]; b.case.needs[i] = needs; }
         b
     }
-    /// Whether an actor is given what was written before: by an admin's grant, or the first that let it in.
-    pub fn history(&self, r: &Reading, a: Actor) -> bool {
-        let l: Vec<Id> = r.asks.keys().copied().filter(|&g| matches!(self.commits[g].kind, Kind::Give(x, _) if x == a) && r.counts(g)).collect();
-        let first = l.iter().copied().min_by_key(|&g| self.key(g));
-        // (by an admin's: one that would stand though nobody were deputized)
-        l.iter().any(|&g| self.commits[g].history && (Some(g) == first || self.commits[g].level == Role::Admin))
+    /// Whether an actor is given what was written before: by an admin's grant, since it last had no role.
+    pub fn history(&self, t: Thing, r: &Reading, a: Actor) -> bool { a == self.mint[t] && self.since(r, a).is_none() || self.standing(r, a).any(|g| self.commits[g].history && r.up(Node::Admins(g))) }
+    /// The grants to an actor that stand since it last had no role; and the lowering that left it none, if any.
+    pub fn standing<'a>(&'a self, r: &'a Reading, a: Actor) -> impl Iterator<Item = Id> + 'a {
+        let since = self.since(r, a);
+        r.asks.keys().copied().filter(move |&g| matches!(self.commits[g].kind, Kind::Give(x, _) if x == a) && r.up(Node::Gives(g)) && Some(self.key(g)) > since)
     }
+    fn since(&self, r: &Reading, a: Actor) -> Option<(u64, Id)> { r.asks.keys().filter(|&&t| matches!(self.commits[t].kind, Kind::Lower(x, Role::None) if x == a) && r.up(Node::Takes(t))).map(|&t| self.key(t)).max() }
     /// The commits that count in `r` and would not, were its takings to strike as they do there and each need met by what was met before it.
     pub fn grounds(&self, t: Thing, held: &Set, side: &Side, r: &Reading) -> Vec<Id> {
         let (b, mut up) = (self.build(t, held, side), BTreeSet::new());
@@ -106,9 +126,12 @@ impl World {
         b.held.iter().copied().filter(|&c| r.counts(c) && !up.contains(&b.nodes[&Node::Counts(c)])).collect()
     }
     /// What the grants give `a` at the end: the best that stands, as far as no later lowering leaves less.
-    fn role(&self, a: Actor, mint: Actor, held: &[Id], r: &Reading) -> Role {
-        let left = |k: Option<(u64, Id)>| held.iter().filter(|&&t| Some(self.key(t)) > k && r.up(Node::Takes(t))).filter_map(|&t| match self.commits[t].kind { Kind::Lower(x, l) if x == a => Some(l), _ => None }).min().unwrap_or(Role::Admin);
-        let given = held.iter().filter(|&&g| r.up(Node::Gives(g))).filter_map(|&g| match self.commits[g].kind { Kind::Give(x, l) if x == a => Some(l.min(left(Some(self.key(g))))), _ => None }).max().unwrap_or(Role::None);
+    fn role(&self, a: Actor, mint: Actor, held: &[Id], side: &Side, up: &dyn Fn(Node) -> bool) -> Role {
+        // (by an end that is gone by: where it came with others, by one that stands)
+        let ends = side.ends.get(&a).map(|e| &e.0);
+        let to = |g: Id| ends.is_none_or(|l| l.iter().any(|&e| self.is_to(g, e) && (l.len() == 1 || side.behind.contains(&a) || up(Node::Goes(a, e)))));
+        let left = |k: Option<(u64, Id)>| held.iter().filter(|&&t| Some(self.key(t)) > k && up(Node::Takes(t))).filter_map(|&t| match self.commits[t].kind { Kind::Lower(x, l) if x == a => Some(l), _ => None }).min().unwrap_or(Role::Admin);
+        let given = held.iter().filter(|&&g| up(Node::Gives(g)) && (self.commits[g].against.is_empty() || to(g))).filter_map(|&g| match self.commits[g].kind { Kind::Give(x, l) if x == a => Some(l.min(left(Some(self.key(g))))), _ => None }).max().unwrap_or(Role::None);
         if a == mint { given.max(left(None)) } else { given }
     }
 }
@@ -131,7 +154,7 @@ impl Build<'_> {
     fn words(&mut self, c: Id, x: Id) -> Vec<usize> {
         let w = self.w;
         let l: Vec<Id> = self.held.iter().copied().filter(|&v| w.speaks(v, c, x) && (w.is_next(x) || w.key(v) > w.key(x))).collect();
-        l.into_iter().map(|v| self.n(Node::Says(v, c))).collect()
+        l.into_iter().map(|v| self.n(if w.is_mine(v, c, x) { Node::Mine(v, c) } else { Node::Says(v, c) })).collect()
     }
     /// An end of its author's keys that `c` is signed by alone, where `s` is on the way to another that came with it.
     fn rival(&self, c: Id, s: Id) -> Option<Id> {
@@ -166,7 +189,7 @@ impl Build<'_> {
                 let but = if later { self.words(c, t) } else { vec![] };
                 cuts.push(Cut { by: self.n(Node::Takes(t)), but, with: vec![] });
             }
-            Way { by: g.map(|g| self.n(Node::Gives(g))), cuts }
+            Way { by: g.map(|g| self.n(if w.known_to(g, c).is_empty() { Node::Gives(g) } else { Node::To(g, c) })), cuts }
         }).collect()
     }
     /// What each node needs: of each of these, one way.
@@ -193,7 +216,15 @@ impl Build<'_> {
                 vec![vec![self.unless(l)]]
             }
             Node::Spent(c, s) => vec![vec![self.unless(vec![Node::Keeps(c, s)])]],
-            Node::Goes(a, e) => { let l = self.side.ends[&a].0.iter().filter(|&&x| x != e).map(|&x| Node::Goes(a, x)).collect(); vec![vec![self.unless(l)]] }
+            Node::Goes(a, e) => {
+                let l = self.side.ends[&a].0.iter().filter(|&&x| x != e).map(|&x| Node::Goes(a, x)).collect();
+                let mut way = self.unless(l);
+                // (an admin who let it in by others says which are its keys, where none says so of these)
+                let named: Vec<(Id, bool)> = self.held.iter().copied().filter(|&g| w.on(Rule::Known) && matches!(w.commits[g].kind, Kind::Give(x, _) if x == a) && w.commits[g].against.iter().any(|&s| w.commits[s].author == a)).map(|g| (g, w.is_to(g, e))).collect();
+                let but: Vec<usize> = named.iter().filter(|x| x.1).map(|x| self.n(Node::Knows(x.0))).collect();
+                way.cuts.extend(named.iter().filter(|x| !x.1).map(|x| Cut { by: self.n(Node::Knows(x.0)), but: but.clone(), with: vec![] }).collect::<Vec<_>>());
+                vec![vec![way]]
+            }
             // (an admin's, or a deputized one's)
             Node::Gives(c) => {
                 let mut l = self.has(c, Role::Admin);
@@ -214,15 +245,21 @@ impl Build<'_> {
                 if need == Role::Sync && w.commits[v].level < Role::Admin { return vec![vec![]]; }
                 vec![self.by(Node::Own(v)), rests]
             }
+            Node::To(g, c) => {
+                let words: Vec<Vec<Way>> = w.known_to(g, c).into_iter().map(|s| self.words(c, s).into_iter().map(|i| Way { by: Some(i), cuts: vec![] }).collect()).collect();
+                [vec![self.by(Node::Gives(g))], words].concat()
+            }
+            Node::Admins(g) => vec![self.by(Node::Own(g)), self.has(g, Role::Admin)],
+            Node::Knows(g) => {
+                let Kind::Give(a, _) = w.commits[g].kind else { unreachable!() };
+                let out = self.held.iter().copied().filter(|&x| matches!(w.commits[x].kind, Kind::Lower(y, Role::None) if y == a) && w.key(x) > w.key(g)).map(Node::Takes).collect();
+                vec![self.by(Node::Admins(g)), vec![self.unless(out)]]
+            }
+            Node::Mine(v, _) => vec![self.by(Node::Own(v))],
             Node::Says(v, c) => {
                 let mut l = vec![self.by(Node::Own(v)), self.has(v, w.need_of(c, w.commits[v].author))];
                 if w.leaves(c) && w.commits[v].level < Role::Admin { l.push(vec![]); }
                 if matches!(w.commits[v].kind, Kind::Lower(..)) { l.push(self.by(Node::Takes(v))); }
-                if !w.on(Rule::Over) {
-                    // (planted: an answer that does not name it takes the name too)
-                    let over: Vec<Node> = self.held.iter().copied().filter(|&x| x != v && !w.names(x, c) && w.answers(x).is_some_and(|(a, _)| a == w.commits[c].author)).map(|x| Node::Ends(x, w.need(c))).collect();
-                    l.push(vec![self.unless(over)]);
-                }
                 l
             }
             Node::Counts(c) => match w.commits[c].kind {

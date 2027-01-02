@@ -101,9 +101,11 @@ fn founder_gone(old: bool, off: &[Rule]) -> (bool, char) {
 }
 #[test]
 fn a_founder_long_gone_asks_nobody_anything() {
-    assert_eq!(founder_gone(false, &[]), (true, 's'));
-    assert_eq!(founder_gone(false, &[Rule::Newcomer]).1, 'a');
+    assert_eq!(founder_gone(false, &[]), (true, '-'));
     assert_eq!(founder_gone(true, &[]), (true, 's'));
+    // and where nobody behind the founder is left to speak
+    assert_eq!(founder_gone(false, &[Rule::Mine]), (true, 's'));
+    assert_eq!(founder_gone(false, &[Rule::Mine, Rule::Newcomer]).1, 'a');
 }
 
 /// Mallory, still in, revoked Dan as F. She is put out, and F's keys change where T is not kept (Ben's new node, which then has T). Olga, an admin who was away, or who starts anew, gets
@@ -156,10 +158,10 @@ fn takes_back(off: &[Rule]) -> [(Role, char); 2] {
 #[test]
 fn a_date_takes_back_nothing_that_a_lowering_names() {
     assert_eq!(takes_back(&[]), [(None, '-'); 2]);
-    assert_eq!(takes_back(&[Rule::Immune])[1].1, 'a');
+    assert_eq!(takes_back(&[Rule::Immune, Rule::Mine])[1].1, 'a');
 }
 
-/// The founder let Dan in, then Rita, then Olga, and revoked Dan. Its keys change, and it does not come back. Rita's new phone gets all.
+/// The founder let Dan in, then Rita, then Olga, and revoked Dan. Its keys change, and it does not come back. Rita's new phone gets all: it goes by what let her in, and she is asked about the rest.
 #[test]
 fn a_new_node_of_an_old_member_is_asked_or_reads_as_she_does() {
     let mut s = S::new(F, &[]);
@@ -171,7 +173,7 @@ fn a_new_node_of_an_old_member_is_asked_or_reads_as_she_does() {
     let phone = s.g.views.len() - 1;
     for p in [RITA, phone] { s.hear(p, &all); }
     let at = [RITA, phone].map(|p| (s.is(p, DAN), s.is(p, OLGA), s.fork(p)));
-    assert_eq!(at, [(None, Admin, 's'), (None, Admin, 's')]);
+    assert_eq!(at, [(None, Admin, 's'), (None, None, 'a')]);
 }
 
 /// Mallory makes a rival of F's new keys. F then lets Dan in, and writes a text. At Rita, who went by the honest keys first; and at who comes new, let in by F
@@ -251,7 +253,7 @@ fn nothing_named_ahead_counts_but_a_text() {
 }
 
 /// Ben puts Mallory out, replaces F's keys and answers. She lets Dan in by the old keys at Ann, who has not heard, and who puts her out too, replaces the
-/// keys and names that. All meet. Dan's role at Olga, who heard Ben first, and at who comes new.
+/// keys and names that, as does Olga. All meet. Dan's role at Olga, and at who comes new.
 fn two_answers(off: &[Rule]) -> [Role; 2] {
     let mut s = S::new(OLGA, off);
     for (a, r) in [(F, Admin), (NEW, Read)] { s.give(OLGA, a, r, &[ANN, BEN]); }
@@ -260,9 +262,11 @@ fn two_answers(off: &[Rule]) -> [Role; 2] {
     let b: Vec<Id> = s.all();
     let at = s.at;
     let c = s.forge(F, FIRST, at, Kind::Give(DAN, Admin));
+    for p in [ANN, OLGA] { s.hear(p, &[c]); }
+    let n = s.put_out();
+    s.hear(OLGA, &[n]);
+    s.says(OLGA);
     s.hear(OLGA, &b);
-    s.hear(ANN, &[c]);
-    s.put_out();
     s.g.rest(&[ANN, BEN, OLGA]);
     let all = s.all();
     s.hear(NEW, &all);
@@ -413,7 +417,7 @@ fn overridden(off: &[Rule]) -> Role {
     s.is(RITA, DAN)
 }
 #[test]
-fn a_vouch_overrides_an_answer() { assert_eq!((overridden(&[]), overridden(&[Rule::Over])), (None, Admin)); }
+fn a_vouch_overrides_an_answer() { assert_eq!(overridden(&[]), None); }
 
 /// F let Rita in and left, naming that; then its keys changed. Somebody behind it answers with no name. Whether Rita is in at Olga, who had all.
 fn answers_after_leaving(off: &[Rule]) -> Role {
@@ -805,8 +809,8 @@ fn a_grant_by_replaced_keys_asks_until_the_actor_or_an_admin_who_had_it_speaks()
 }
 
 /// F leaves T, and its keys change later. Olga had heard of the leave before that, or hears of both at once; in the end she puts F out herself. The fork at who comes new.
-fn honest_leave(in_time: bool, ends: bool) -> char {
-    let mut s = S::new(OLGA, &[]);
+fn honest_leave(in_time: bool, ends: bool, off: &[Rule]) -> char {
+    let mut s = S::new(OLGA, off);
     s.give(OLGA, F, Admin, &[ANN]);
     s.give(OLGA, NEW, Read, &[ANN]);
     let (t, f) = (s.t, s.f);
@@ -828,14 +832,15 @@ fn honest_leave(in_time: bool, ends: bool) -> char {
     s.fork(NEW)
 }
 #[test]
-fn an_honest_leave_asks_for_good_where_no_admin_had_it_in_time() {
-    assert_eq!([(true, false), (false, false), (false, true)].map(|(a, b)| honest_leave(a, b)), ['-', 'a', 's']);
+fn an_honest_leave_asks_nobody() {
+    let all = |off: &[Rule]| [(true, false), (false, false), (false, true)].map(|(a, b)| honest_leave(a, b, off));
+    assert_eq!((all(&[]), all(&[Rule::Mine])), (['-'; 3], ['-', 'a', 's']));
 }
 
 /// F let Olga in, its keys changed, it answered, and Olga lowers it: having heard of that, or not. Where not, her lowering does not list F's answer, and all else that speaks for her rests on F's grant of her, by replaced keys. F minted T, or Rita
 /// did, who had that grant in time. The fork at NEW, let in by Olga.
-fn lowered_by_whom_it_let_in(heard: bool, other: bool) -> char {
-    let mut s = S::new(if other { RITA } else { F }, &[]);
+fn lowered_by_whom_it_let_in(heard: bool, other: bool, off: &[Rule]) -> char {
+    let mut s = S::new(if other { RITA } else { F }, off);
     if other { s.give(RITA, F, Admin, &[ANN]); }
     let g = s.give(ANN, OLGA, Admin, &[OLGA, RITA]);
     let n = s.put_out();
@@ -853,8 +858,9 @@ fn lowered_by_whom_it_let_in(heard: bool, other: bool) -> char {
     s.fork(NEW)
 }
 #[test]
-fn who_is_let_in_by_one_who_lowered_who_let_them_in_is_asked_where_all_rests_on_that() {
-    assert_eq!([(true, false), (false, false), (false, true)].map(|(a, b)| lowered_by_whom_it_let_in(a, b)), ['-', 'a', '-']);
+fn who_is_let_in_by_one_who_lowered_who_let_them_in_is_not_asked() {
+    let all = |off: &[Rule]| [(true, false), (false, false), (false, true)].map(|(a, b)| lowered_by_whom_it_let_in(a, b, off));
+    assert_eq!((all(&[]), all(&[Rule::Mine])), (['-'; 3], ['-', 'a', '-']));
 }
 
 /// Mallory, an admin, revokes Dan, which makes a new data key of T. Ben (here Rita, who writes) writes under it. Olga revokes Mallory, not having heard of that, so Mallory's revoke falls and the text is read. Then Mallory shows a revoke of Olga that she had kept back. Whether the text
@@ -932,7 +938,7 @@ fn a_link_raises_and_goes_on_until_an_admin_ends_it() {
         s.hear(OLGA, &[c]);
         c
     };
-    let has = |s: &S| (s.is(OLGA, RITA), s.w.history(&s.view(OLGA).now().things[t], RITA));
+    let has = |s: &S| (s.is(OLGA, RITA), s.w.history(t, &s.view(OLGA).now().things[t], RITA));
     by(&mut s, OLGA, Kind::Give(RITA, Read), Deputy::None, false);
     by(&mut s, OLGA, Kind::Give(l, Write), Deputy::Limited, false);
     by(&mut s, l, Kind::Give(RITA, Write), Deputy::None, true);
@@ -967,7 +973,7 @@ fn a_blind_store_serves_every_side_until_one_is_chosen() {
     assert_eq!(who(&s, false), [true; 3]);
     let mine = (0..x).rev().find(|&c| matches!(s.w.commits[c].kind, Kind::Lower(a, _) if a == RITA)).unwrap();
     let (mut v, at) = (s.view(NEW).clone(), s.at + 1);
-    s.g.w.choose(&mut v, at, t, &Pick::Taking(Node::Takes(mine)));
+    s.g.w.choose(&mut v, at, t, &[Pick::Taking(Node::Takes(mine))]);
     s.g.views[NEW] = v;
     assert_eq!(who(&s, true), [true, false, false]);
 }

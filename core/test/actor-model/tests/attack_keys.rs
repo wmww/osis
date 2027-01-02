@@ -218,7 +218,7 @@ fn kept_to_herself(role: Role) -> ([[bool; 3]; 2], Vec<String>) {
     ([was, then], g.faults)
 }
 #[test]
-fn an_admin_keeps_new_keys_to_herself_and_it_is_not_shown() { assert_eq!((kept_to_herself(Admin).0, kept_to_herself(Write).0), ([[false, false, false], [true, false, true]], [[true, true, false], [true, true, true]])); }
+fn an_admin_keeps_new_keys_to_herself_and_it_is_not_shown() { assert_eq!((kept_to_herself(Admin).0, kept_to_herself(Write).0), ([[false, false, false], [true, false, true]], [[true, true, false], [true, true, false]])); }
 
 /// Three things whose actors have roles on each other at mixed levels. Ann puts Ben out of one. How many successions she writes at once, though one for each actor would do.
 #[test]

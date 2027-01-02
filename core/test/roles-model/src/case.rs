@@ -254,7 +254,9 @@ impl Case {
         let n = open.len();
         let reads = |i: usize| -> Vec<usize> {
             let mut out = vec![];
-            for w in self.needs[i].iter().flatten() {
+            // (nor does what else would meet a need that is surely met)
+            let met = |n: &&Vec<Way>| self.sides_last && n.iter().any(|w| w.by.is_none_or(|g| low[g]) && !w.cuts.iter().any(|c| c.hits(&|x| high[x], low)));
+            for w in self.needs[i].iter().filter(|n| !met(n)).flatten() {
                 // (a way already shut says nothing)
                 if w.by.is_some_and(|g| !high[g]) || w.cuts.iter().any(|c| c.hits(&|x| low[x], high)) {
                     continue;

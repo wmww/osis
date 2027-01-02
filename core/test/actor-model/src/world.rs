@@ -28,8 +28,18 @@ pub enum Rule {
     Shown,
     /// 2: a snapshot takes in nothing unvouched that came after the date of a succession.
     Guard,
-    /// 3: a vouch overrides an answer.
-    Over,
+    /// 2: an actor's word for its own commits, signed with its new keys, takes no role.
+    Mine,
+    /// 6: a grant is to the keys that its writer went by, and to what comes of them.
+    Known,
+    /// 8: a side begins with a role, after a complete pass. What came before came together.
+    Began,
+    /// 9: each act of a fork is asked by itself.
+    Apart,
+    /// 10: who makes a succession says what it had by its own order, whatever its clock says.
+    Order,
+    /// 12: an admin lowers who left and might let others in.
+    Close,
     /// 3: a lowering's list speaks against each succession of who it lowers that it does not name.
     Immune,
     /// 3: a vouch says what it is against.
@@ -48,8 +58,6 @@ pub enum Rule {
     Rests,
     /// 5: only a node that had the thing before the succession answers.
     Had,
-    /// 5: an answer that names the one before it says again what that one said.
-    Chain,
     /// 6: a node with a role on one side only takes that side.
     Newcomer,
     /// Keys: an end sealed to somebody out although who made it had heard of that is another side's.
@@ -80,9 +88,9 @@ pub enum Rule {
     Each,
 }
 
-pub const RULES: [Rule; 32] = {
+pub const RULES: [Rule; 36] = {
     use Rule::*;
-    [Line, Before, Level, Side, Last, Shown, Guard, Over, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Chain, Newcomer, Aside, Lasts, Replace, Pending, Theirs, Only, Hands, Sound, Deep, Deputy, Under, Tell, Each]
+    [Mine, Known, Began, Apart, Order, Close, Line, Before, Level, Side, Last, Shown, Guard, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Newcomer, Aside, Lasts, Replace, Pending, Theirs, Only, Hands, Sound, Deep, Deputy, Under, Tell, Each]
 };
 
 /// What a grant lets its actor grant others, up to its own role: nothing; with nothing; with anything.
@@ -127,7 +135,7 @@ pub struct Commit {
     /// What it names: role commits, purge requests and successions; and content.
     pub roles: Set,
     pub content: Set,
-    /// A vouch: what it speaks against. A succession: the lowerings that who made it had heard of.
+    /// A vouch: what it speaks against. A succession: the lowerings that who made it had heard of. A grant: the successions of its actor that its writer went by.
     pub against: Set,
     /// From the author inwards, to the writer's own actor.
     pub path: Vec<Step>,
@@ -176,7 +184,7 @@ impl World {
         let com = &self.commits[c];
         let named = com.roles.iter().filter(|_| self.on(Rule::Wait));
         let of: &Set = match &com.kind { Kind::Next(l, _) => l, _ => &com.keys };
-        let named = named.chain(com.against.iter().filter(|_| matches!(com.kind, Kind::Next(..))));
+        let named = named.chain(com.against.iter().filter(|_| matches!(com.kind, Kind::Next(..) | Kind::Give(..))));
         named.chain(of).copied().chain(match com.kind { Kind::Vouch(s) => s, _ => None }).filter(|&x| x != FIRST).collect()
     }
 
@@ -229,23 +237,31 @@ impl World {
     pub fn share(&self, a: &Set, b: &Set, level: Role) -> bool { a.iter().any(|&x| b.iter().any(|&y| self.key_of(x, level) == self.key_of(y, level))) }
 
     // ---- Names ----
-    /// Whether `w` names `c`, by itself or by an earlier answer of its author's that it names.
+    /// Whether `w` names `c`.
     pub fn names(&self, w: Id, c: Id) -> bool {
         let com = &self.commits[w];
         if com.roles.contains(&c) { return !self.is_content(c); }
-        if com.content.contains(&c) { return self.is_content(c) || !self.on(Rule::Wait); }
-        matches!(com.kind, Kind::Vouch(Some(_))) && self.on(Rule::Chain)
-            && com.roles.iter().any(|&x| x < w && self.commits[x].author == com.author && matches!(self.commits[x].kind, Kind::Vouch(Some(_))) && self.names(x, c))
+        com.content.contains(&c) && (self.is_content(c) || !self.on(Rule::Wait))
     }
+    /// Whether a name by `w` for `c` against `x` is the word of its author for its own: about a succession, and no other kind of theirs says anything of that.
+    pub fn is_mine(&self, w: Id, c: Id, x: Id) -> bool { self.on(Rule::Mine) && self.is_next(x) && self.commits[w].author == self.commits[c].author }
+    /// The successions that this grant names and that replaced the keys of `c`, or what these came of: its actor signed `c` with keys older than those, or with a rival of them.
+    pub fn known_to(&self, g: Id, c: Id) -> Set { self.commits[g].against.iter().copied().filter(|&s| self.on(Rule::Known) && self.commits[s].author == self.commits[c].author && self.replaces(s, c)).collect() }
     /// Whether `w` names `c` against `x`, a succession or a lowering.
     pub fn speaks(&self, w: Id, c: Id, x: Id) -> bool {
         let (com, of) = (&self.commits[w], &self.commits[x]);
         w != c && self.names(w, c) && match com.kind {
+            Kind::Vouch(_) if self.is_mine(w, c, x) => com.level >= self.commits[c].level && self.line(com.keys.iter().copied()).contains(&x),
             Kind::Vouch(_) => com.against.contains(&x) || !self.on(Rule::Against),
             // (by another admin, against the successions it does not name; what it says against itself needs no word)
             Kind::Lower(a, _) => self.on(Rule::Immune) && self.is_next(x) && of.author == a && com.author != a && self.commits[c].author == a && !com.roles.contains(&x),
             _ => false,
         }
+    }
+    /// Whether a grant is to its actor by this end of its keys: its writer went by what these came of, or by none.
+    pub fn is_to(&self, g: Id, e: Id) -> bool {
+        let Kind::Give(a, _) = self.commits[g].kind else { return false };
+        !self.on(Rule::Known) || { let line = self.line([e]); self.commits[g].against.iter().all(|s| self.commits[*s].author != a || line.contains(s)) }
     }
     /// The succession that `v` answers: one of its author's own, signed with the keys that it gave or later ones.
     pub fn answers(&self, v: Id) -> Option<(Actor, Id)> {

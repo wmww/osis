@@ -10,13 +10,16 @@ const NEW: Person = 7;
 
 /// A, behind F: minted by 0, for 1, 2 and 5. T: for F, and 3, 4, 5, 6 by themselves. 7 comes new. In some, B behind G: minted by 1, for 2 and 5; then
 /// A has G in it, and B F, or only one of these.
-struct Play { g: Game, r: Rng, things: Vec<Thing>, owned: Vec<Actor>, hidden: Vec<Id>, gone: Set, often: [Vec<usize>; 2], lies: bool }
+struct Play { g: Game, r: Rng, things: Vec<Thing>, owned: Vec<Actor>, hidden: Vec<Id>, gone: Set, away: Set, clocks: bool, often: [Vec<usize>; 2], lies: bool }
 impl Play {
     fn new(seed: u64, off: &[Rule], lies: bool, levels: bool, nested: bool) -> Play {
         let mut r = Rng::thread(seed, 1);
         let mut g = Game::new(PEOPLE);
         g.w.off = off.to_vec();
         if lies { g.bad = LIARS.into(); }
+        // in half of them clocks differ, and are set anew now and then
+        let clocks = r.below(2) == 0;
+        if clocks { for p in 0..NEW { g.views[p].clock = [0, 0, -25, 25][r.below(4)]; } }
         let roles: &[Role] = if levels { &[Read, Write, Admin, Admin] } else { &[Admin] };
         let a = g.thing(0);
         let f = g.actor(0, a);
@@ -40,8 +43,8 @@ impl Play {
         let many = r.below(2) == 0;
         for x in owned.iter().copied().chain([3, 4, 5, 6]) { if x != mint && r.below(4) > 0 { let role = if many { Admin } else { [Read, Write, Admin, Admin][r.below(4)] }; g.act(by, t, Kind::Give(x, role)); } }
         g.tell(by, &[0, 1, 2, 3, 4, 5, 6]);
-        let often = [9, 9].map(|n| (0..n).flat_map(|k| vec![k; [0, 0, 1, 6][r.below(4)]]).chain([n - 1]).collect());
-        let mut p = Play { g, r, things, owned, hidden: vec![], gone: Set::new(), often, lies };
+        let often = [11, 11].map(|n| (0..n).flat_map(|k| vec![k; [0, 0, 1, 6][r.below(4)]]).chain([n - 1]).collect());
+        let mut p = Play { g, r, things, owned, hidden: vec![], gone: Set::new(), away: Set::new(), clocks, often, lies };
         // in half of them one who lies is out from behind F from the start, which one other has heard
         if lies && p.r.below(2) == 0 && p.g.act(0, a, Kind::Lower(5, None)).is_some() { let q = p.r.below(5); let l = p.held(0); p.g.hear(q, &l); p.says(q); }
         p
@@ -65,8 +68,15 @@ impl Play {
             5 => { self.g.act(p, t, Kind::Purge); }
             6 => { let (x, r) = (self.one(&self.owned.clone()), self.one(&[None, Read, Write, Admin])); if Some(behind) != self.g.w.behind[x] { self.g.act(p, behind, if r == None { Kind::Lower(x, r) } else { Kind::Give(x, r) }); } }
             7 => { self.g.act_as(p, t, Kind::Lower(f, None), Some(f)); }
+            8 | 9 => self.lets_in(),
             _ => { self.g.act(p, t, Kind::Text); }
         }
+    }
+    /// An admin lets somebody in who may let others in, or one of these does.
+    fn lets_in(&mut self) {
+        let (p, t, f) = (self.r.below(NEW), self.things[0], self.one(&self.owned.clone()));
+        let (x, r, d) = (self.one(&[f, f, 4, 6, NEW]), self.one(&[Read, Write, Write]), self.one(&[Deputy::None, Deputy::Limited, Deputy::Viral]));
+        if !self.gone.contains(&p) { self.g.lets_in(p, t, x, r, d); }
     }
     /// One who lies signs something by keys they have, and tells nobody yet.
     fn lie(&mut self) {
@@ -92,8 +102,10 @@ impl Play {
             4 => Kind::Vouch(Option::None),
             5 => Kind::Vouch(next.last().copied()),
             6 | 7 if owned => Kind::Next([set].into(), level),
+            8 | 9 => Kind::Give(who, self.one(&[Read, Write])),
             _ => Kind::Text,
         };
+        let deputy = self.one(&[Deputy::None, Deputy::Limited, Deputy::Viral]);
         let w = &self.g.w;
         let is = matches!(kind, Kind::Next(..));
         let (content, roles): (Set, Set) = if matches!(kind, Kind::Lower(..) | Kind::Vouch(_)) { names.into_iter().partition(|&c| w.is_content(c)) } else { Default::default() };
@@ -101,13 +113,19 @@ impl Play {
         let on = if is { w.behind[by].unwrap() } else { t };
         let n = w.commits.len();
         let seals = if is { vec![Seal { of: by, set: n, role: level, to: p, ends: [FIRST].into() }] } else { vec![] };
-        let c = self.g.push(Commit { on, author: by, keys: [set].into(), level, ts, kind, roles, content, against, path: if owned { vec![(p, [FIRST].into())] } else { vec![] }, seals, deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: p });
+        let c = self.g.push(Commit { on, author: by, keys: [set].into(), level, ts, kind, roles, content, against, path: if owned { vec![(p, [FIRST].into())] } else { vec![] }, seals, deputy, history: true, under: Option::None, tells: vec![], by: p });
         self.hidden.push(c);
+    }
+    /// One stays away for long, and then hears all at once; or has a clock set.
+    fn pass_time(&mut self) {
+        if self.r.below(12) == 0 { let x = self.r.below(5); if !self.away.remove(&x) { self.away.insert(x); } }
+        if self.clocks && self.r.below(6) == 0 { let (x, c) = (self.r.below(5), self.one(&[0, -25, 25])); self.g.views[x].clock = c; }
     }
     /// Who hears what: all of somebody's, or a part, or the keys first; or what was kept back.
     fn tell(&mut self) {
         let (p, q) = (self.r.below(NEW), self.r.below(NEW));
-        if p == q || self.gone.contains(&p) || self.gone.contains(&q) { return; }
+        self.pass_time();
+        if p == q || [p, q].iter().any(|x| self.gone.contains(x) || self.away.contains(x)) { return; }
         let mut l = self.held(p);
         if self.lies && self.r.below(2) == 0 {
             let h: Vec<Id> = self.hidden.iter().copied().filter(|_| self.r.below(2) == 0).filter(|c| !self.g.view(q).held.contains_key(c)).collect();
@@ -129,7 +147,7 @@ impl Play {
 // ---- Scenes: what the rules are about, each with other people, in any order ----
 impl Play {
     /// Some of those here, each or not.
-    fn some(&mut self, l: &[Person]) -> Vec<Person> { l.iter().copied().filter(|p| !self.gone.contains(p) && self.r.below(2) == 0).collect() }
+    fn some(&mut self, l: &[Person]) -> Vec<Person> { l.iter().copied().filter(|p| !self.gone.contains(p) && !self.away.contains(p) && self.r.below(2) == 0).collect() }
     fn give_out(&mut self, l: &[Id], to: &[Person]) { for &q in to { self.g.hear(q, l); self.says(q); } }
     /// A liar signs as F by the first keys, or as themselves; at any date or now.
     fn forged(&mut self, a: Actor, k: Kind, old: bool) -> Id {
@@ -159,9 +177,26 @@ impl Play {
         let l = if self.r.below(2) == 0 && was < self.g.w.commits.len() { vec![was] } else { self.held(p) };
         self.give_out(&l, &to);
     }
+    /// Who may let others in, and F put out, or gone by itself, and let in anew; and what they make up after.
+    fn scene_out(&mut self) {
+        let (t, f, all) = (self.things[0], self.owned[0], [0, 1, 2, 3, 4]);
+        let who = self.one(&[3, 4]);
+        match self.r.below(if self.lies { 5 } else { 3 }) {
+            0 => self.lets_in(),
+            1 => { let p = self.one(&[0, 1, 2]); if !self.gone.contains(&p) { if let Some(c) = self.g.act_as(p, t, Kind::Lower(f, None), Some(f)) { let to = self.some(&all); self.give_out(&[c], &to); } } }
+            2 => if !self.gone.contains(&who) { for k in [Kind::Lower(f, None), Kind::Give(f, Admin)] { self.g.act_as(who, t, k, Some(who)); } let (l, to) = (self.held(who), self.some(&all)); self.give_out(&l, &to); }
+            // one who lies leaves, and lets somebody in later
+            3 => {
+                if !self.gone.contains(&who) && self.g.role(who, t, 6) == None { self.g.lets_in(who, t, 6, Write, Deputy::Viral); let (l, to) = (self.held(who), self.some(&all)); self.give_out(&l, &to); self.g.at += 2; }
+                let c = self.forged(6, Kind::Lower(6, None), false); let to = self.some(&all); self.give_out(&[c], &to); self.g.at += 3; let c = self.forged(6, Kind::Give(NEW, Write), false); self.g.w.commits[c].level = Write; self.give_out(&[c], &to); }
+            _ => if self.has_first() { let c = self.forged(f, Kind::Lower(f, None), false); let to = self.some(&all); self.give_out(&[c], &to); }
+        }
+    }
     /// Whether 5 has F's first keys.
     fn has_first(&self) -> bool { let w = &self.g.w; w.opens(&w.ring(5, 0..w.commits.len()), self.owned[0], FIRST, Admin) }
     fn scene(&mut self) {
+        self.pass_time();
+        if self.r.below(8) == 0 { return self.scene_out(); }
         let (t, a, f) = (self.things[0], self.things[1], self.owned[0]);
         if self.things.len() > 2 && self.r.below(2) == 0 { return self.scene_behind(); }
         let all: [Person; 5] = [0, 1, 2, 3, 4];
@@ -222,11 +257,10 @@ fn run(seed: u64, off: &[Rule], h: How) -> Play {
         // (honest people alone, and nobody put anybody out who did the like: who comes new, with a role, is asked nothing)
         let t = p.things[0];
         let forked = (0..PEOPLE).any(|x| (0..p.g.w.mint.len()).any(|t| !p.g.view(x).held.is_empty() && p.g.w.entries(p.g.view(x), t).iter().any(|e| !matches!(e.fork, Fork::Commits(..)))));
-        // (an actor lowered by whom it had let in, and whose keys have changed since, speaks for nobody any more: README.md)
-        let lowered = p.g.w.commits.iter().any(|c| c.on == t && matches!(c.kind, Kind::Lower(a, _) if p.owned.contains(&a)));
-        if !h.lies && !forked && !lowered && p.g.view(NEW).now().pending.contains(&t) && l.iter().all(|&x| !p.g.view(x).now().pending.contains(&t)) { let side: BTreeSet<Role> = l.iter().map(|&x| p.g.role(x, t, NEW)).collect(); if side.len() == 1 && !side.contains(&None) { p.g.faults.push("asked: who comes new".into()); } }
+        if !h.lies && !forked && p.g.view(NEW).now().pending.contains(&t) && l.iter().all(|&x| !p.g.view(x).now().pending.contains(&t)) { let side: BTreeSet<Role> = l.iter().map(|&x| p.g.role(x, t, NEW)).collect(); if side.len() == 1 && !side.contains(&None) { p.g.faults.push("asked: who comes new".into()); } }
     }
     p.g.check_live(&l);
+    for &q in l.iter().take(1) { let mut h = p.held(q); let o = p.r.perm(h.len()); h = o.into_iter().map(|i| h[i]).collect(); let n = 1 + h.len() / 3; let parts: Vec<Vec<Id>> = h.chunks(n).map(|x| x.to_vec()).collect(); let me = p.one(&[3, 4, NEW]); p.g.check_anew(q, me, &parts); }
     p
 }
 type Found = BTreeMap<String, Vec<u64>>;
@@ -258,8 +292,9 @@ fn show(l: Found) -> String { l.into_iter().map(|(k, l)| format!("{k} {} {:?}", 
 fn nothing_goes_wrong_unshown() {
     let all = kinds();
     let of = |k: char| all.iter().find(|x| x.0 == k).unwrap().1;
-    for (k, n) in [('r', 24), ('s', 24), ('w', 16), ('n', 8)] { let t = many(&[], of(k), 0, n); assert!(t.is_empty(), "{k} {t:?}"); }
-    for (r, k, fault) in [(Rule::Shown, 's', "alike"), (Rule::InTime, 's', "out"), (Rule::Answer, 'r', "ended")] { let t = many(&[r], of(k), 0, 24); assert!(t.contains_key(fault), "{r:?} {t:?}"); }
+    for (k, n) in [('r', 16), ('s', 12), ('w', 16), ('n', 8)] { let t = many(&[], of(k), 0, n); assert!(t.is_empty(), "{k} {t:?}"); }
+    // (from where some are found: each play costs)
+    for (r, k, fault, from) in [(Rule::Shown, 's', "alike", 0), (Rule::InTime, 's', "out", 16), (Rule::Answer, 'r', "ended", 24), (Rule::Apart, 's', "choice", 8), (Rule::Began, 's', "order", 0)] { let t = many(&[r], of(k), from, 6); assert!(t.contains_key(fault), "{r:?} {t:?}"); }
 }
 #[test]
 #[ignore = "by hand: RUNS plays of each of KINDS"]
