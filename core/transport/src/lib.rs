@@ -1,38 +1,40 @@
-//! osis-transport: `Transport`: confidential authenticated byte streams; QUIC (`quic`), P2P by dialable key with relaying and hole punching (`p2p`), LAN discovery (`lan`, run by `Transport::discover`), `Multi` (by scheme); `link` sessions for tokio drivers (`link`); the in-process test net (`mem`, `nat`, run by `Sched`) (spec/sync-transport.md §1).
+//! osis-transport: confidential streams to a peer whose key is authenticated (spec/sync-transport.md): QUIC (`quic`), by dialable key
+//! with relaying and hole punching (`p2p`), LAN discovery (`lan`, run by `Transport::discover`), the unix socket (`unix`), and all of
+//! them by a URL's scheme (`multi`); sessions over any of them for tokio drivers (`link`); the in-process test net (`mem`, `nat`, run
+//! by `sched`).
 //!
 //! The boundary sync's driver uses: `Transport` (`dial`, `listen`, `discover`, `listen_all`) and
 //! `Connection` (`peer_key`, `rank`, streams). Nothing above it names a transport or learns how a
 //! peer is reached beyond a connection's `Rank`.
-//! Layer 1 (notes/architecture.md). Notes: notes/networking.md (Implementation); P2P: notes/networking.md.
+//! Layer 1 (notes/architecture.md). Notes: notes/networking.md.
 //!
 //! Traits use `impl Future + Send` returns and no runtime types: `P2p` over `MemUdp` runs under
 //! `Sched` without tokio; the QUIC transport needs a tokio runtime. Framing is proto's job.
 #![forbid(unsafe_code)]
 
 mod error;
+mod util;
+mod backoff;
+pub mod quic;
+pub mod p2p;
+pub mod lan;
+pub mod unix;
+pub mod multi;
 pub mod link;
 pub mod mem;
-pub mod quic;
-pub mod sched;
-pub mod unix;
-mod util;
-pub mod manage;
-pub mod multi;
 pub mod nat;
-pub mod p2p;
+pub mod sched;
 
 pub use error::Error;
-pub use mem::{MemConn, MemRecv, MemSend, Net};
-pub use sched::{Sched, Spawner};
-pub use manage::Backoff;
+pub use quic::{Quic, QuicConn, QuicListener, QuicRecv, QuicSend, QuicSock, QuicUdp};
+pub use p2p::{P2p, P2pConn, P2pListener, RelayConfig};
 pub use lan::{Discovery, Found, LanConfig};
+pub use unix::{Unix, UnixConn, UnixListener, UnixRecv, UnixSend};
 pub use multi::{Multi, MultiConn, MultiListener, MultiRecv, MultiSend};
 pub use link::{Link, LinkRx, LinkTx, Progress};
-pub use quic::{Quic, QuicConn, QuicListener, QuicRecv, QuicSend, QuicSock, QuicUdp};
+pub use mem::{MemConn, MemRecv, MemSend, Net};
 pub use nat::{Dep, MemLan, MemSock, MemUdp, Nat};
-pub use p2p::{P2p, P2pConn, P2pListener, RelayConfig};
-pub use unix::{Unix, UnixConn, UnixListener, UnixRecv, UnixSend};
-pub mod lan;
+pub use sched::{Sched, Spawner};
 
 use std::future::Future;
 

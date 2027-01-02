@@ -2,6 +2,7 @@
 //! (spec/sync-transport.md §1) without tokio or sleeps, and `listen_all` over it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use crate::common;
 use osis_base::{Classified, ErrorClass};
 use osis_transport::p2p::{Alpn, Sock, Udp};
 use osis_transport::*;
@@ -145,4 +146,20 @@ fn listen_all_is_all_or_none() {
         ls.len()
     });
     assert_eq!(done, Some(3));
+}
+
+// spec/wire.md §11.1: framed requests and replies on one stream over a `peer://` connection,
+// then a graceful close; nothing lost at the close.
+#[test]
+fn framed_session_loopback() {
+    let net = Net::new(0);
+    let mut s = Sched::new(0, Some(net.clone()));
+    let serving = P2p::new(net.udp("192.0.2.1".parse().unwrap(), None));
+    let mut l = s.block_on(async move { serving.listen(ListenConfig { url: "peer://192.0.2.1:7000".into(), secret: StaticSecret::from_bytes([3; 32]) }).await.unwrap() }).unwrap();
+    let addr = l.address();
+    s.spawn(async move { common::serve(l.accept().await.unwrap()).await });
+    let cli = P2p::new(net.udp("192.0.2.2".parse().unwrap(), None));
+    let out = s.block_on(async move { common::client(cli.dial(&addr).await.unwrap(), 23).await }).unwrap();
+    assert_eq!(out.len(), 23);
+    assert_eq!(net.connections(), 0);
 }

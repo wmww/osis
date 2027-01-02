@@ -3,7 +3,6 @@
 
 mod common;
 mod lan;
-mod manage;
 mod mem;
 mod p2p;
 mod quic;

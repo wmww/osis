@@ -17,9 +17,10 @@
 //!   observed address; the target punches and the dialer dials direct from the same socket.
 
 use crate::quic::{self, Limits, PinnedKey, ALPN, IDLE_TIMEOUT, SNI_NAME};
+use crate::backoff::Backoff;
 use crate::util::{lock, race, Bounded, Gate};
 use crate::lan::{Discovery, Found, Heard, Joined, LanConfig, LanSocket};
-use crate::{evict_for, ip_source, Address, Backoff, Connection, Error, ListenConfig, Listener, PublicKey, Rank, RecvStream, SendStream, Source, StaticSecret, Transport, RANK_DIRECT, RANK_LAN, RANK_RELAYED};
+use crate::{evict_for, ip_source, Address, Connection, Error, ListenConfig, Listener, PublicKey, Rank, RecvStream, SendStream, Source, StaticSecret, Transport, RANK_DIRECT, RANK_LAN, RANK_RELAYED};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::{Read, Write};
