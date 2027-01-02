@@ -12,8 +12,8 @@
 ## Now
 **The rebuild of actors, keys and osis-perm**: issues/design-pass.md is the design, settled with Tess, and has the steps. In this order, none begun before the one ahead of it is done:
 1. **Model** all its rules together: done. core/test/actor-model/README.md says what is in it. What it leaves open: issues/keys-between-nested-actors.md, issues/let-in-by-who-had-not-heard.md.
-2. **Attack** on the model by others. Two rounds are done, and what they found in the structure is settled in the model, provisionally: whose a commit is (issues/attack-on-the-rules.md) and who gets an actor's keys (issues/keys-between-nested-actors.md, 1). Both wait for Tess, with the questions at the end of each.
-3. **Spec** rewritten from the principles, and read by a stranger.
+2. **Attack** on the model by people who had no part in it. Rules 1 to 8 (whose a commit is, what counts) went through two rounds and wait for Tess: issues/attack-on-the-rules.md, issues/let-in-by-who-had-not-heard.md. Rules 9 to 14 (keys) are in their second: issues/keys-between-nested-actors.md. What is provisional until Tess has seen it is marked in issues/design-pass.md.
+3. **Spec**, once Tess has answered, rewritten from the principles, and read by a stranger.
 4. **Delete and build** the target state, in one pass.
 5. **Attack** on what is built, notes, merge gate.
 
