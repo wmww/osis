@@ -1,10 +1,8 @@
-# What a thing keeps of its actors only grows
-> Summary: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent: a thing behind an actor keeps every seal ever made of each key, and everybody who knows the actor every succession.
+# What an actor's keys leave behind
+> Summary: Each succession of an actor's keys stays for good at everybody who knows the actor, and its seals for good on the thing behind it. Most of these seals are of no use once the keys are replaced.
 > Priority: normal
 > Tags: engine, keys
 
-- **`succession.0`** is in the key unit, held by everybody who shares a thing with the actor. Each carries its `told`, 64 KiB at least, of use only to those behind the actor who have not opened it. None can go while a node that goes by an earlier set may come back: the line of successions is what tells it the current keys, and what judges commits by replaced keys (spec/actors.md §4.2).
-- **`seeds.0`** on the thing: the seals of a replaced key open nothing that its entry under the data key (`earlier`) does not give, but for the levels above read, which are worth nothing once replaced. They still say whom a key was sealed to, which `Behind::leads_back` reads for keys that are current somewhere.
-- **`actor.0`** gets one entry for each actor made: small.
-
-A direction, not modelled: `told` as a part of its own that goes once a later succession is current on every line; the seals of a key replaced on every line go as spent, as data keys' do (spec/keys.md §9). What a node back after several successions opens by has to stay: each `told` is sealed under a data key from before its causes, and gives the seal of the next.
+Counted in notes/growth.md, Grows with role history.
+- **Seals in `seeds.0`**, on the thing behind the actor: over 1 KB for each actor that reads it and each level, at each succession. Those of a replaced key open nothing that the thing's own history does not give, but for the levels above read, which are worth nothing once replaced. They still say to whom a key was sealed, which `Behind::leads_back` reads for keys that are current somewhere. **Direction**, not modelled: once a key is replaced on every line its seals go as spent, as a data key's do (spec/keys.md §9).
+- **Successions**, about 17 KB each, in the key unit. None can go while a node that goes by an earlier one may come back: the line of them is what tells it the current keys, and what judges commits by replaced ones.
