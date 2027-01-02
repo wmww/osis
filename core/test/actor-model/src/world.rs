@@ -50,7 +50,7 @@ pub enum Rule {
     Chain,
     /// 6: a node with a role on one side only takes that side.
     Newcomer,
-    /// Keys: an end sealed to somebody out although its maker had heard of that is another side's.
+    /// Keys: an end sealed to somebody out although who made it had heard of that is another side's.
     Aside,
     /// Keys: that holds for as long as that fork lasts, and no longer.
     Lasts,
@@ -100,7 +100,7 @@ pub struct Commit {
     /// What it names: role commits, purge requests and successions; and content.
     pub roles: Set,
     pub content: Set,
-    /// A vouch: what it speaks against. A succession: the lowerings that its maker had heard of.
+    /// A vouch: what it speaks against. A succession: the lowerings that who made it had heard of.
     pub against: Set,
     /// From the author inwards, to the writer's own actor.
     pub path: Vec<Step>,

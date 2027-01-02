@@ -176,7 +176,7 @@ impl World {
     }
     /// Whether a grant or a lowering is open: names matter only through these.
     pub fn undecided(&self, r: &Reading) -> bool { r.nodes.keys().any(|&n| matches!(n, Node::Gives(_) | Node::Takes(_)) && r.open(n)) }
-    /// The successions passed over behind their actor: made by who is out; and another side's, sealed to somebody out here whose lowering its maker had heard of.
+    /// The successions passed over behind their actor: made by who is out; and another side's, sealed to somebody out here whose lowering who made it had heard of.
     fn passed(&self, v: &View, now: &Now) -> (Set, Set) {
         let (mut out, mut aside) = (Set::new(), Set::new());
         for &s in v.held.keys().filter(|&&s| self.is_next(s)) {
