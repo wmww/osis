@@ -1198,11 +1198,9 @@ fn a_kept_unit_holds_one_record_entry_per_thing() {
 
 /// Each node of `shared` closed and opened.
 fn reopen(w: &mut World) {
-    for i in 0..3 {
-        w.power_off(i);
-        w.power_on(i);
-        w.run();
-    }
+    (0..3).for_each(|i| w.power_off(i));
+    (0..3).for_each(|i| w.power_on(i));
+    w.run();
 }
 
 /// Each connection of `shared` ended and made again.
@@ -1217,8 +1215,7 @@ fn reconnect(w: &mut World) {
 }
 
 // notes/growth.md, Tess's session rule: a node opened and closed, or a connection made and ended, with nothing written leaves
-// nothing in the store or in memory: the same after 8 opens and 2 connections of each and after
-// 24 and 12.
+// nothing in the store or in memory: the same after 8 opens and 2 connections and after 24 and 12.
 #[test]
 fn sessions_that_write_nothing_leave_nothing() {
     // a record keeps how its last 8 incarnations ended

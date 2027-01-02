@@ -24,7 +24,7 @@ Default tests run one operation at size n and at 10n and count its work, never i
 - Benches: `cargo bench` (`core/bench/benches/`), by hand, in release, never gated.
 
 ## Memory checks
-By hand. osis `scale::multi_gb_value_streams` reads the resident set, so run it in release, alone, with `GLIBC_TUNABLES=glibc.malloc.trim_threshold=0:glibc.malloc.mmap_threshold=65536`. What a commit keeps in memory: osis-sync `memory::memory_per_commit_probe` under `tools/memprof`. Writing a huge map or a large value holds it whole (issues/paged-state-loaded-whole.md, issues/api-deferred.md), so only reads are measured.
+By hand. osis `scale::multi_gb_value_streams` reads the resident set, so run it in release, alone, with `GLIBC_TUNABLES=glibc.malloc.trim_threshold=0:glibc.malloc.mmap_threshold=65536`. What a commit keeps in memory: osis-sync `memory::memory_per_commit_probe` under `tools/memprof`; a session: `growth::memory_per_session_probe`. Writing a huge map or a large value holds it whole (issues/paged-state-loaded-whole.md, issues/api-deferred.md), so only reads are measured.
 
 ## Performance budgets
 Targets, at 10^4 commits per aspect and 10^4 things per closure, release build, quiet machine. Work beyond them needs a realistic case that misses them.

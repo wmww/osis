@@ -3,9 +3,9 @@
 
 **The rule**: storage follows live data and the history a setting keeps, never the number of writes ever made. Writing a value again and again, or making and releasing things again and again, does not grow a node's storage without bound. A long-lived thing may grow modestly with the role changes made on it.
 
-**Tess's session rule**: nothing grows per session that would otherwise hold steady. A write that adds permanent data anyway may carry more.
+**Tess's session rule**: nothing grows per session (a node opened and closed, a connection made and ended) that would otherwise hold steady, on disk or in memory. A write that adds permanent data anyway may carry more.
 
-Tests: osis-sync `growth::` (making and releasing, replaced values), engine `compaction::`. No test holds the session rule. Numbers below are measured or estimated sizes to compare with, not promises.
+Tests: osis-sync `growth::` (making and releasing, replaced values, sessions that write nothing), engine `compaction::`. Numbers below are measured or estimated sizes to compare with, not promises.
 
 ## Grows against the rule
 Each has an issue, or should be raised when touched.
@@ -37,7 +37,7 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - **What a succession tells** (64 KiB, or to a power of four above, up to 4 MiB): held by all who sync the key unit while the set it gave is current on some line, so one of each actor beside those of a fork.
 - **What a node opened of actors**, behind them: a row per role commit that hides seeds or names, one per seed (about 80 B), and one per commit that says who made it (about 130 B).
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
-- **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).
+- **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact), with how its last 8 incarnations ended.
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's rows, about 310 B, last `TOMBSTONE_LIFETIME`.
 - **Counted bodies** (notes/engine-refs.md): a row of about 80 B per held fire of a durable signal, and per held body of a thing whose history holds its targets, beside 4 to 8 KB a small commit, and what each references. One that references nothing has it too: it says the body was read, so an open reads none.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
