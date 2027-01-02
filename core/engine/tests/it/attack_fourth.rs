@@ -69,7 +69,7 @@ fn sleeper(role: Role, speaks: bool) -> [Vec<Has>; 2] {
     [was, state(&mut w)]
 }
 
-// spec/validity.md Properties, What nobody had falls; actor-keys.md, What is wanted 3
+// spec/validity.md Properties, What nobody had falls; notes/permissions.md, What is asked of it, 3
 #[test]
 #[ignore = "a fault: a word against one succession is not asked again when a later one takes the keys of who said it (spec/actors.md §5.2)"]
 fn a_word_said_ahead_lets_nobody_back_in() {

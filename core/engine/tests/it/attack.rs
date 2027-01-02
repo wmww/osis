@@ -409,7 +409,7 @@ fn two_actors() -> World {
     w
 }
 
-// What is wanted 1: an outsider cannot tell that two actors are of one person. Node 0 writes T as F and U as G in one run
+// notes/permissions.md, What is asked of it, 1: an outsider cannot tell that two actors are of one person. Node 0 writes T as F and U as G in one run
 #[test]
 fn an_outsider_does_not_link_two_actors_by_a_session() {
     let mut w = two_actors();
@@ -424,7 +424,7 @@ fn an_outsider_does_not_link_two_actors_by_a_session() {
     assert!(form(a) == Form::Commit || form(a) != form(b), "one session nonce on both");
 }
 
-// What is wanted 1: an outsider cannot tell which commits as F are by a node of the account and which by one that comes through another
+// notes/permissions.md, What is asked of it, 1: an outsider cannot tell which commits as F are by a node of the account and which by one that comes through another
 // thing with a role there. By the size of the second signature
 #[test]
 #[ignore = "left open on purpose, as hiding it costs 16 KB a commit: the size of the second signature shows how many steps in a writer is (spec/actors.md §1)"]
@@ -451,7 +451,7 @@ fn an_outsider_does_not_see_how_deep_a_writer_is() {
     assert_eq!(sizes[0], sizes[1], "bytes of the second signature, by one direct and one through B");
 }
 
-// What is wanted 1: F and G both have a role on T and are of one person, node 0. Node 3, behind G alone, writes T as G while away; G's
+// notes/permissions.md, What is asked of it, 1: F and G both have a role on T and are of one person, node 0. Node 3, behind G alone, writes T as G while away; G's
 // keys are replaced, and its text comes late. Only who is behind G can say that it is by one still in: F must not say so
 #[test]
 fn one_actor_does_not_speak_for_anothers_late_text() {
@@ -583,7 +583,7 @@ fn a_reader_with_two_sets_of_keys_splits_nobody() {
     assert!(commits(&w, 0) < 80, "{}", commits(&w, 0));
 }
 
-// What is wanted 2 and 3, by two together: nodes 3 and 4 are revoked from A apart, each by an admin who does not know of the other's
+// notes/permissions.md, What is asked of it, 2 and 3, by two together: nodes 3 and 4 are revoked from A apart, each by an admin who does not know of the other's
 // revoke, and share all they have. A's actor F is behind a second one, G, through B; T is read by G, and U by F. Once everybody left
 // has heard, they open nothing that is written
 #[test]

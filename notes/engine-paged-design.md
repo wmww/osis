@@ -1,18 +1,9 @@
 # Engine: why a paged state says what of it is not loaded
-> Summary: What made the faults of states held in pages possible, the one rule that ends most of them (a state knows what of it is not loaded, and what missed something is void), what it costs, where it does not reach, and the shapes rejected.
+> Summary: The one rule for states held in pages: a state knows what of it is not loaded, and what missed something is void. Why, what follows, where it does not reach, what it costs, and the shapes rejected.
 
 **Statement**: storage is invisible. A page is how bytes are kept, and no operation knows of it.
 
-## The faults
-While the engine forecast which pages an operation would look at, a page not loaded looked exactly like elements that are not there. A forecast that left something out gave no error: it gave a wrong answer, and that has lost data for good. By what made each possible:
-
-| made possible by | faults |
-|---|---|
-| **a page not loaded read as absent** (5) | an undo leaving a list absent; a key counted again beside a record in pages; a map whose first page was emptied; references below what was taken out, replaced or hidden by another record; a key that stands by its second record |
-| **a part read without what lies above it, or beside it on other pages** (7) | an equal value on two pages counted twice; a case that hides or shows; what lies under an enum without its case; a large value below two levels of pages; a fire under an enum; a reset in a keyed record met in a stream; an entry whose creation a replace took |
-| **neither** (6) | the reset by pages not telling the compaction trigger; a failed read taken for a blob not held, and for a body without references; two links to one blob; the class of an ephemeral commit's key note; the test harness forging a snapshot too large for it |
-
-The two failed reads are the first kind one layer down (issues/core-structure.md, an absence read as an answer).
+**Why it matters.** While the engine forecast which pages an operation would look at, a page not loaded looked exactly like elements that are not there. A forecast that left something out gave no error but a wrong answer, and that has lost data for good. The same held for a part read without what lies above it or beside it on other pages: an equal value on two pages counted twice, a case of an enum that hides or shows, an entry whose creation a replace took. And for a failed read one layer down, taken for a blob that is not held (issues/core-structure.md, an absence read as an answer).
 
 ## The rule
 - **A collection held in part knows what of it is loaded** (osis-crdt `recs::Part`): a map, set or bag its dot ranges and keys, a sequence its dot ranges, a placement its blocks and chunks. Asked for anything else it notes a miss. That is one way for all of them (`osis_crdt::asking`).

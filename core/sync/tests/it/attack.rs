@@ -1,5 +1,5 @@
 //! What a hostile outsider, contact or store learns through the product's own steps (spec/sync-opens.md Properties, What a stranger
-//! learns; notes/permissions.md, The ideas). Nodes 0 and 1 are of the account A, whose actor is F; node 2 is a contact
+//! learns; notes/permissions.md, What is asked of it, 1). Nodes 0 and 1 are of the account A, whose actor is F; node 2 is a contact
 //! that writes T with F.
 
 use crate::harness::*;
@@ -61,7 +61,7 @@ fn asking_for_what_is_refused_tells_nothing() {
     assert!(out.is_empty(), "where nobody has it: {none:?}\nelse: {out:#?}");
 }
 
-// What is wanted 1, at a store: node 2 keeps the account's thing A in a blind store and T, on which F has a role. Nothing it holds or was
+// What is asked of it, 1, at a store: node 2 keeps the account's thing A in a blind store and T, on which F has a role. Nothing it holds or was
 // sent has the two together, and by the key units it holds F is no more A's than any other
 #[test]
 fn a_store_of_an_account_does_not_learn_its_actor() {
@@ -89,7 +89,7 @@ fn a_store_of_an_account_does_not_learn_its_actor() {
     assert!(both.is_empty(), "A {:?}, F {:?}, what names both: {both:#?}", a.thing, a.actor);
 }
 
-// What is wanted 1, spec/sync-opens.md Properties (no message says that two of a node's actors are one node's): node 0 acts as F and, by a
+// What is asked of it, 1, spec/sync-opens.md Properties (no message says that two of a node's actors are one node's): node 0 acts as F and, by a
 // second thing M, as G. Node 2 shares T with F and U with G, node 3 shares U with G alone. All that node 0 says on the connections it
 // shows F on is set beside all it says on those it shows G on
 #[test]

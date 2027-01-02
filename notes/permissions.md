@@ -24,6 +24,15 @@ What follows:
 - **One commit writes as one actor** today. A write over things of two identities is refused (issues/multi-actor-commits.md).
 - **What still shows** of an actor: that and when its keys changed, roughly how many have a role behind it, and which actors' keys change together (spec/actors.md, Opaque; issues/privacy.md).
 
+## What is asked of it
+From Tess:
+1. **Who has a role behind an actor is seen only by those with a role there.** Others may see which actors have a role on a thing they sync, and that and when such an actor's keys changed.
+2. **A revoke needs nobody else online.** Through actors it is to go as far as the revoker may take it, and the rest is best effort (vision/permissions.md, Indirect revocation).
+3. **A revoked party ends as if it never had the role**, but for forks.
+4. **Most forks made by honest people end with no user.**
+
+Bearable: no grant to an actor known by its ID alone; forks caused by writers; a writer who locks out other writers until an admin acts; a cost for each actor; the network address as a clue.
+
 ## Roles and grants
 - **Four roles, each with all that the one before gives**: sync, read, write, admin. Roles are on grants, never on references: a strong says that a thing belongs to a closure and gives nothing.
 - **Sync has no secret**, so taking it away changes no key. Peers stop serving once they hear.

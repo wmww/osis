@@ -3,9 +3,8 @@
 
 A bare name is an issue (issues/<name>.md); the case is described there. "Rule" marks a spec rule that itself limits the promise: an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). The `[id]` is what a test names (`// promise: <id>`, notes/test-design.md). `python3 tools/promises.py` lists which promises a test shows. Read a promise where the line points.
 
-## Broken by design, not by a bug
+## Broken in many places
 - [convergence] **Convergence** (spec/overview.md): holds except kept-where-had-in-time-alone (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md.
-- [grants] **Who sees the grants** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 
@@ -19,11 +18,11 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
 - [any-actors] **A thing may be granted to any number of actors, the public among them**: holds; a rotation for many thousands is unchecked (work-grows-past-change).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
-- [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds.
+- [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds. Vision has three levels of it: deputize.
 - [least-role] **Who acts as a thing's actor has the lesser of its grant and their own role on that thing**: holds.
 - [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except two-lacking-each-others-grants-do-not-meet, role-commit-past-a-message.
 - [edits-merge] **Edits merge with no user intervention, recursively**: holds except what-a-map-entry-is.
-- [commit-any-parts] **A commit has any number of parts on any number of things**: holds except revoke-list-cost (rule: a revoke listing over two million commits cannot be written).
+- [commit-any-parts] **A commit has any number of parts on any number of things, by any number of authors**: holds except multi-actor-commits (one author each today), revoke-list-cost (rule: a revoke that would list two million role commits cannot be written).
 
 ## Forks (spec/validity.md §5)
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what is reached by its actor alone, cannot be read or written**: holds.
@@ -56,6 +55,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Permissions (spec/permissions.md, Properties)
 - [who-holds-roles] **A thing never depends on who its actors are**: holds.
+- [grants] **Who sees the grants**: holds.
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork.
 - [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
