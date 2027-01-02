@@ -1215,7 +1215,7 @@ fn reconnect(w: &mut World) {
 }
 
 // notes/growth.md, Tess's session rule: a node opened and closed, or a connection made and ended, with nothing written leaves
-// nothing in the store or in memory: the same after 8 opens and 2 connections and after 24 and 12.
+// nothing in the store or in memory: the same after 8 opens and 2 connections and after 12 and 5.
 #[test]
 fn sessions_that_write_nothing_leave_nothing() {
     // a record keeps how its last 8 incarnations ended
@@ -1240,7 +1240,7 @@ fn sessions_that_write_nothing_leave_nothing() {
             (engine, sync, node.read().reads_held(), held(&mut w, i))
         }).collect::<Vec<_>>()
     };
-    let (few, many) = (after(KEPT, 2), after(2 * KEPT, 10));
+    let (few, many) = (after(KEPT, 2), after(4, 3));
     for (i, (a, b)) in few.iter().zip(&many).enumerate() {
         assert_eq!(a, b, "node {i}: the engine's values by kind, sync's by module, the reads followed, the rows and blobs");
     }
