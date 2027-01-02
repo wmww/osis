@@ -36,7 +36,7 @@ A 256-way tree of keys: leaves are unit keys, each node lists its children's key
 A freed page keeps an old row's length, and a length difference across a drop would confirm a guess. So each row is padded inside its encryption to a Padmé size, and unit rows to at least 512 B. Row names stay readable: they show the pattern of writes, never content.
 
 ## Shred semantics
-`Shred::Yes` makes the previous bytes unrecoverable at commit. `Shred::No` rewrites may stay recoverable until a later shred on the same path. Every `drop_*` shreds. A table page whose entries move elsewhere is always shredded.
+`Shred::Yes` makes the previous bytes unrecoverable at commit. `Shred::No` rewrites may stay recoverable until a later shred on the same path. Every `drop_*` shreds. A table page whose entries move elsewhere is always shredded. A row whose key moves with each write (a log's event at a new position) is removed shredded every time: the later shred of the last one lies elsewhere, and does not reach those before it.
 
 ## Failed writes
 **Principle**: a commit reported landed is durable; one not known to be durable is `Err`.
