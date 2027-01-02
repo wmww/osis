@@ -22,7 +22,7 @@ The two failed reads are the first kind one layer down (issues/core-structure.md
 
 **Where it does not reach**, as the pages and not the operation are the subject:
 - who keeps the pages says so by name (`of_loaded`, `loaded`): a page joined in, a skeleton cut out, sizes, and the writes of a gone delta taken out, which lie on the pages asked for.
-- what a join writes back is told by the delta (`Fragment::touched_paths`), not by the join. A page it left out would stay as it was on disk.
+- what a join writes back is told by the delta (`Fragment::touched_paths`), not by the join. A page it left out would stay as it was on disk: a write lost, or a value kept that was removed. A test fails for each of its three clauses left out.
 - whether a collection is empty, so that it goes (`Fragment::is_empty`): one held in part is not, until all of it is loaded. Whether it reads as there is asked as all else is.
 - a reset and a snapshot go a page at a time over the stored pages, each read below the path from the state's root (`Fragment::spine`, `page_view`). What reads together over pages is found by the index (`reset::read_together`).
 
