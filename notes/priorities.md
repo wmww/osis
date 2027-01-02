@@ -10,7 +10,8 @@
 - Work on what needs no big decision: bugs with a plain cause and fix, tracing what nobody understands, tests, tools, notes.
 - Studies that add context or a proposal for that pass are fine; nothing is built on them.
 - A bug that bottoms out at a design listed there is noted in its issue, not mended.
-- Code that the pass will hardly touch is read by a stranger, for bugs and for what can go, one area a job, in this order: osis-sync `opens/`, `driver/` and `store/`; the `osis` API, libs/account, cli/ and libs/chat; the engine outside keys, vouches, validity and snapshots (issues/core-structure.md, 3); osis-sync `streams/` and `read/`; libs/kit and app/; osis-store, osis-transport, osis-crdt.
+- All code outside keys, vouches, validity, snapshots and purge has been read by a stranger once since opaque actors came in, and what was mended has been read again. A new round starts where faults come from, not from the top.
+- The public API is rebuilt (notes/api-design.md, api.md). Questions it raised of the model: issues/api-and-the-model.md.
 - When nothing else is left, pause and wait.
 
 ## After the design pass
