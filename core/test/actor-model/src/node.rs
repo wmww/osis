@@ -306,7 +306,7 @@ impl World {
     fn granted_to_each(&self, v: &View, r: &Reading, t: Thing, g: Actor, l: Role) -> bool {
         if g == self.mint[t] || self.behind[g].is_none() { return true; }
         let gives: Vec<Id> = v.held.keys().copied().filter(|&c| self.commits[c].on == t && matches!(self.commits[c].kind, Kind::Give(a, x) if a == g && x >= l) && r.up(Node::Gives(c))).collect();
-        self.goes_by(v, t, g, true).0.into_iter().all(|e| gives.iter().any(|&c| self.is_to(c, &[e].into(), Role::Write)))
+        self.goes_by(v, t, g, true).0.into_iter().all(|e| gives.iter().any(|&c| self.is_to(c, &[e].into())))
     }
     /// The ends of `g`'s keys that a seed of the actor of `t` goes to: to who is behind `g`, or whose user chose, those gone by. Anybody else goes by the newest grant to `g` that stands:
     /// those that it is to, where there are any.
@@ -314,7 +314,7 @@ impl World {
         let mine = self.goes_by(v, t, g, true).0;
         if v.behind.contains(&g) || v.end.contains_key(&(t, g)) || !self.on(Rule::ToKeys) { return mine; }
         let give = v.held.keys().copied().filter(|&c| self.commits[c].on == t && matches!(self.commits[c].kind, Kind::Give(a, _) if a == g) && now.things[t].counts(c)).max_by_key(|&c| self.key(c));
-        let to: Set = self.ends(g, &v.ids(), &|l| l).0.into_iter().filter(|&e| give.is_some_and(|c| self.is_to(c, &[e].into(), Role::Write))).collect();
+        let to: Set = self.ends(g, &v.ids(), &|l| l).0.into_iter().filter(|&e| give.is_some_and(|c| self.is_to(c, &[e].into()))).collect();
         if to.is_empty() { mine } else if to.is_disjoint(&mine) { to } else { to.intersection(&mine).copied().collect() }
     }
     /// Whether the keys `e` of the actor of `t` are not to go to `g` at this level though it has the role: who made them left it out, and what that was for is not over.

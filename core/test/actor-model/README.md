@@ -24,7 +24,7 @@ Provisional until Tess has seen them. F is an actor with a thing A behind it, T 
 **Might F make it?** About roles.
 
 4. **By a grant that stands and no lowering since**, unless that lowering's list, or a vouch by who has the role, names c.
-5. **A grant is to the keys that its writer went by, and to what comes of them**, each level's by itself: a key that is the same in two ends is granted to in both. To others of F's, older or a rival's, it gives nothing, but by a word. Where somebody has no side of a fork of F's keys, an admin's grant that stands says which are F's on T.
+5. **A grant is to the keys that its writer went by, and to what comes of them.** To others of F's, older or a rival's, it gives nothing, but by a word. Where somebody has no side of a fork of F's keys, an admin's grant that stands says which are F's on T.
 
 **What a node makes of it**
 
@@ -198,7 +198,7 @@ As the model has it:
 - **What is remembered** of a thing that is let go of: F's role commits that counted at that node, by its own side, when F last had a role. What was open did not count.
 - **Together** (7) is one batch, and all that came before the side began. No time of day is asked.
 - **Before a complete pass** nothing is chosen, by default or by the user.
-- **A grant** (5) names every succession on the way to each end that its writer goes by, and is to any of these ends. F has the role where the key for admin is granted to. An act is given for by the key of the level that signed it. Which end is F's goes by the key for write. A succession for read alone is never asked about.
+- **A grant** (5) names every succession on the way to each end that its writer goes by, and is to any of these ends. It names whole ends and no level, which is a fault: issues/attack-on-the-rules.md, Open, 6.
 - **What no side can hold** (6): a taking that loses its own ground when it strikes beside what surely stands; and one that falls read as standing and read as fallen. Of a loop, what a node trusted stays as far as it defends itself: the most of it that stands where all strike but what this, and what surely stands, takes down.
 - **May have, and hangs on** (6): the most is what an actor has with each open grant counting and no open lowering; the least the other way. Somebody's role hangs on what is open where the two differ for any actor.
 - **Open and not asked**: does not count at that node.

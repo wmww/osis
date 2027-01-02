@@ -270,7 +270,7 @@ impl World {
     /// Whether a name by `w` for `c` against `x` is the word of its author for its own: about a succession, and no other kind of theirs says anything of that.
     pub fn is_mine(&self, w: Id, c: Id, x: Id) -> bool { self.on(Rule::Mine) && self.is_next(x) && self.commits[w].author == self.commits[c].author }
     /// The successions that this grant names and that replaced the keys of `c`, or what these came of: its actor signed `c` with keys older than those, or with a rival of them.
-    pub fn known_to(&self, g: Id, c: Id) -> Set { if self.is_to(g, &self.commits[c].keys, self.commits[c].level) { return Set::new(); } self.commits[g].against.iter().copied().filter(|&s| self.on(Rule::Known) && self.commits[s].author == self.commits[c].author && self.replaces(s, c)).collect() }
+    pub fn known_to(&self, g: Id, c: Id) -> Set { if self.is_to(g, &self.commits[c].keys) { return Set::new(); } self.commits[g].against.iter().copied().filter(|&s| self.on(Rule::Known) && self.commits[s].author == self.commits[c].author && self.replaces(s, c)).collect() }
     /// Whether `w` names `c` against `x`, a succession or a lowering.
     pub fn speaks(&self, w: Id, c: Id, x: Id) -> bool {
         let (com, of) = (&self.commits[w], &self.commits[x]);
@@ -282,13 +282,13 @@ impl World {
             _ => false,
         }
     }
-    /// Whether a grant is to its actor by these of its keys, as to their key of this level: it came of an end that its writer went by, or is the same in both; or that was the actor's first.
-    pub fn is_to(&self, g: Id, keys: &Set, level: Role) -> bool {
+    /// Whether a grant is to its actor by these of its keys: they came of an end that its writer went by; or that was the actor's first.
+    pub fn is_to(&self, g: Id, keys: &Set) -> bool {
         let Kind::Give(a, _) = self.commits[g].kind else { return false };
         let named: Set = self.commits[g].against.iter().copied().filter(|&s| self.commits[s].author == a).collect();
         let line = self.line(keys.iter().copied());
         // (of what it names, those that none other of it came of)
-        !self.on(Rule::Known) || named.is_empty() || named.iter().any(|&s| line.iter().any(|&x| self.key_of(x, level) == self.key_of(s, level)) && !named.iter().any(|&x| x != s && self.line([x]).contains(&s)))
+        !self.on(Rule::Known) || named.is_empty() || named.iter().any(|&s| line.contains(&s) && !named.iter().any(|&x| x != s && self.line([x]).contains(&s)))
     }
     /// The succession that `v` answers: one of its author's own, signed with the keys that it gave or later ones.
     pub fn answers(&self, v: Id) -> Option<(Actor, Id)> {

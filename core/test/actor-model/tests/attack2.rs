@@ -133,9 +133,9 @@ fn a_rival_of_keys_puts_in_question_all_that_a_founder_did() {
     for left in [false, true] { assert_eq!((rival_after(F, left), rival_after(OLGA, left)), ([fine, asked, asked], [fine, asked, ended]), "left {left}"); }
 }
 
-/// Mallory only wrote behind F. She is put out, and F's keys for write and read change; by the old one for write she makes a rival, which Rita, an admin, hears first. Olga, who goes by the honest one, lets F in. F's key for admin is the same in both. F's role at Rita, and whether what F does by that key counts there.
+/// Mallory only wrote behind F. She is put out, and F's keys for write and read change; by the old one for write she makes a rival, which Rita, an admin, hears first. Olga, who goes by the honest one, lets F in. F's key for admin is the same in both. F's role at Rita, and whether what F does by that key counts there. Should be: F is an admin. An admin of F's ends it by replacing all its keys.
 #[test]
-fn a_rival_for_write_hides_no_grant_to_who_holds_the_admin_key() {
+fn a_rival_for_write_hides_a_grant_to_who_holds_the_admin_key() {
     let mut s = S::new(OLGA);
     let a = s.a;
     s.g.act(ANN, a, Kind::Lower(MAL, Write)).unwrap();
@@ -151,7 +151,7 @@ fn a_rival_for_write_hides_no_grant_to_who_holds_the_admin_key() {
     let c = s.give(ANN, NEW, Read, &[OLGA]);
     let all = s.all();
     s.hear(RITA, &all);
-    assert_eq!((s.is(RITA, F), s.counts(RITA, c), s.fork(RITA)), (Admin, true, 's'));
+    assert_eq!((s.is(RITA, F), s.counts(RITA, c), s.fork(RITA)), (None, true, 's'));
 }
 
 // ---- An actor's own word ----

@@ -23,6 +23,9 @@ F is an actor, A the thing behind it, T a thing. Mallory was behind F and is put
 
 **5. Answers of a second kind**: of several who put each other out, one answer settles one fork, and which questions come next hangs on it. Two who would say the same of everything may so be asked different things, and end with other roles (`tests/search.rs`, `orders`: `KINDS=s`, `FROM=73`). They have said different things, and each is shown the fork. Who gives the same answers reads the same.
 
+**6. A grant names keys without their level** (rule 5; `a_rival_for_write_hides_a_grant_to_who_holds_the_admin_key`). Mallory only wrote behind F. By the old key for write she makes a rival, which an admin of T hears first. A grant by who goes by the honest one gives F nothing there, though what F does by its admin key, the same in both, counts. Shown; ended by an admin of F's who replaces all its keys.
+- **Tried: each level's key by itself**, which mends this story. But then F has one role by its key for admin and another by that for write, and a node behind F has to ask for the role that its own key gives. With one role for F, somebody who only writes behind it found itself an admin's equal, and answered for ever (`KINDS=t`, `SEED=20145`). So it takes a role for each level wherever one is asked, which is more than a line.
+
 ## The road of an actor's own word (for Tess)
 Rule 2 lets F say which commits were its own though it has left T, or was put out. The word has to reach T's people, who no longer talk to F's. On paper only; none is built or modelled.
 
