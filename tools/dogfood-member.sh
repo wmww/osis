@@ -1,5 +1,5 @@
 #!/bin/sh
-# One machine's side of a dogfood build update (notes/dogfood.md, Update the build).
+# One machine's side of a dogfood build update (notes/chat.md, For an agent).
 #   tools/dogfood-member.sh build PIN                  in a claimed worktree: build osis and osis-chat at PIN into ~/osis-dogfood/bin/{osis,osis-chat}-SHORT
 #   tools/dogfood-member.sh shared PIN LISTEN            the shared node: new store shared-SHORT, its node root (node) and a link to a thing of that (card), by which who redeems it can grant it, its daemon listening at LISTEN (quic://IP:PORT)
 #   tools/dogfood-member.sh create NAME PIN ADDR SHARED  new own store NAME-SHORT dialing ADDR (URL#KEY.NAME): the shared node met by its card, a new channel, sync on it

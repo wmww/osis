@@ -1,7 +1,7 @@
 # Accounts
-> Summary: Accounts as ordinary things: the account, its actor and the home, minting, contacts, pairing, servers, revoking a node and what the revoked node can still do, what others see, the model of leaving, designs not built, costs.
+> Summary: How the library osis-account makes a person of ordinary things: the account, its actor and the home, contacts, pairing, a server that keeps them, revoking a node and what that node can still do, what others see, costs.
 
-**Principle: a person is an actor.** An account is an ordinary thing A whose grants are the person's nodes. A's actor F is the person, to everybody. Pairing and revoking a node are an ordinary grant and revoke on A. Core has no concept of an account: where the ordinary rules fall short, they are fixed for every actor.
+**Principle: a person is an actor.** An account is an ordinary thing A whose grants are the person's nodes. A's actor F is the person, to everybody. Pairing and revoking a node are an ordinary grant and revoke on A. Core has no concept of an account, and nothing in it may be explained by one: where the ordinary rules fall short, they are fixed for every actor.
 
 ## The arrangement
 `osis-account` (libs/account) makes it with the `osis` API alone. An account is two things and the actor of the first (`Account::{thing, actor, home}`):
@@ -27,16 +27,20 @@ Two texts, carried by whatever means the users have (a QR code, the clipboard).
 3. The new node joins the offer's link. Only then does the offering node grant it admin on A. So a node that never comes is granted nothing, and nothing of A reaches a node before its grant.
 4. The grant seals F's keys to it. It then acts as the person everywhere at once, with no other thing written and nobody else online.
 
-Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept. A node coming back after its revoke is paired as a new node: granting the old one again would bring back every write its key made on A after the revoke.
+Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept. A node that was revoked and comes back is granted again like any actor: that brings back nothing it wrote meanwhile (spec/validity.md §2.3). Where somebody else may have had its store, it is set up anew, as its keys never change.
 
 ## A server
-A node that keeps a person's things in a blind store gets sync on **the home and on each thing to keep, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. The one granted is the node's actor, whom the address it gives out names: so it is found by that alone, and needs to write nothing. To grant it, it must be known: a link of its to some thing is redeemed first (notes/dogfood.md).
+A node that keeps a person's things in a blind store gets sync on **the home and on each thing to keep, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. By the command line, for a chat or any thing T:
+1. On the server: `osis create --admin node` makes some thing, and `osis link make` a link to it. Whoever redeems that link knows the server's node, and can then grant it a role.
+2. The person grants sync on T to **the server's node**, not to an account of its: an address names the node, so it is found by the address alone.
+3. The person hands over T's locator, and the server redeems it with `--in root`, as it writes nothing.
+4. A link made while connected to the server, and after its grant, names the server. So who joins by that link finds it with the sharer offline.
 
 ## Revoking a node
-`Account::revoke_node` revokes it on A and replaces F's keys, and then those of every realm and client F leads to, at once. It needs nobody else online. It says erase unless the user says otherwise. It clears the dial entries on A and the profile, as none says whose it is: each node left puts its own back. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (spec/actors.md §8). For an account it means:
+`Account::revoke_node` revokes it on A, and replaces F's keys in the same call, with nobody else online. Keys further on, of a realm or a client that F leads to, it replaces where the revoking node may and knows of them. Where it may not, somebody there has to act first, which is best effort (vision/permissions.md, Indirect revocation). It says erase unless the user says otherwise. It clears the dial entries on A and the profile, as none says whose it is: each node left puts its own back. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (spec/actors.md §8). For an account it means:
 - **What the node had written as the person** stays where it came in time. A node that had it speaks for it to those who hear of the revoke first.
 - **A write nobody had received** cannot be told from one made up after. It is discarded, and the app is told. A node still in its owner's hands should be synced first; a lost one is revoked at once.
-- **On A itself** the ordinary rules of a revoke hold, with the revoker's list (notes/revoking.md).
+- **On A itself** the ordinary rules of a revoke hold, with the revoker's list (notes/permissions.md, When a role ends).
 
 ### What the revoked node X can still do
 1. Read what it held, and what comes under the keys it has until each thing's next key.
@@ -49,9 +53,6 @@ Two nodes revoking each other make a fork on A. Two leaving at once can leave A 
 
 ## What others see
 A reader of a thing sees F, never N or A: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when, and by the size of that roughly how many nodes there are (spec/actors.md, Opaque); who dials them sees how many come as F. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Commit::behind`).
-
-## The model of leaving
-(spec/keys.md §12; `git show db9ebab027:core/test/roles-model/src/leave.rs`.) A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails: not rotating first where it may (it would go on under a key A's other nodes open); counting the leaver's own nodes as holding the leave, or not waiting for the other leavers (two nodes of A drop T and no node that stays ever hears); applying the leave at once.
 
 ## Not built
 A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md. One node acting for several accounts as the app's own notion: a node's settings name one, though it may act for any whose thing it holds.

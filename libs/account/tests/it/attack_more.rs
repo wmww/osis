@@ -1,5 +1,5 @@
-//! What a member of a team learns of the others' accounts and nodes, and what a contact learns as time goes by (notes/studies/actor-keys.md,
-//! What is wanted 1): all it was sent and all its store ever held is searched. That the home a thing was made from shows is known
+//! What a member of a team learns of the others' accounts and nodes, and what a contact learns as time goes by (notes/permissions.md,
+//! The ideas): all it was sent and all its store ever held is searched. That the home a thing was made from shows is known
 //! (issues/per-thing-headers.md).
 
 use osis::internals::Internals as _;

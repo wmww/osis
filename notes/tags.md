@@ -1,5 +1,5 @@
 # Tags and realms
-> Summary: The two conventions for grouping things: a tag collects things by reference and administers nothing; a realm has roles on things for its members. Why neither needs a core rule, sharing each, what is built (osis-account `Realm`), what is open.
+> Summary: Two conventions of the first-party apps for grouping things, neither known to core: a tag collects things by reference and administers nothing; a realm has roles on things for its members. Sharing each, what is built (osis-account `Realm`), what is open.
 
 Whether users should see one word for both, or realms only as the face of things that are mint admins, is open with Tess.
 
@@ -15,13 +15,13 @@ A tag is a thing with `tag.0` and `holds.0`, usually with a name. It tags what i
 ### Sharing a tag
 - A reference grants nothing, so sharing a tag alone shares no contents. The app grants the tag's actor a role on each thing it holds, now and for each added later.
 - **Only what you may share**: that grant needs admin or may-grant on the thing. Something shared with me read-only is not shared on with my tag, and the app should show what is left out.
-- Cost: a few KB per thing once. When a member leaves, the actor's keys are replaced at once, and each thing's own key when next written.
+- Cost: a few KB per thing once. When a member is put out, the tag's actor gets new keys at once, and each thing a new key of its own when next written, where its writer has heard.
 - Adding a thing to a shared tag, or sharing a full one, changes who sees what. First-party apps ask for confirmation showing who will see it.
 
 ## Realms
 A realm is a thing marked `realm:realm^.0`: its membership is managed by its users, not tied to chat. Joining gives access to what the realm's actor has roles on. It is three things, as an account is (notes/accounts.md, The arrangement): the thing with its members, its actor, whom others grant and see, and a home. A thing without the marker is no realm.
 - **Members** are the actors with a role on its thing, accounts or other realms. Only members see who they are.
-- **Nesting, overlap, cycles and a realm as a role inside another** ("mods" holding admin) all follow from ordinary grants. Nothing in core is realm-specific: keep it so.
+- **Nesting, overlap, cycles and a realm as a role inside another** ("mods" holding admin) all follow from ordinary grants to the realm's actor. Nothing in core is realm-specific: keep it so. Nobody outside a realm can list who reaches a thing through it: an app shows the realm.
 - **An account is a realm** whose members are the person's nodes. Letting someone into it lets them into everything the account reads, so a space to share is another realm.
 - **Contents** an app shows are what the realm's home holds.
 - The marker is admin-only, so a writer cannot un-realm it. The name is the ordinary `name.0`, which writers may change.
@@ -31,7 +31,7 @@ A realm is a thing marked `realm:realm^.0`: its membership is managed by its use
 
 Built: schema/realm.osis and osis-account's `Realm`, with profiles and contacts (notes/accounts.md, Contacts).
 
-**Open**: the management screen (members, invite links, contents, sub-realms, who sees a thing through which realm). Large realms with many pure readers (notes/chat.md).
+**Open**: the management screen (members, invite links, contents, sub-realms, which realms have a role on a thing). Large realms with many pure readers (notes/chat.md).
 
 ## Conventions
 - A document made of parts (slides) gets an actor, mints its parts with it and references them. Share the whole; do not depend on sharing parts.

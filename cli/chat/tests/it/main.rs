@@ -119,7 +119,7 @@ fn a_local_chat() {
     assert!(s.ok(&["read", &off]).out.contains(": fixed"));
 }
 
-// notes/cli.md Design (daemon), notes/dogfood.md: beside a node serving the store's socket, chat
+// notes/cli.md Design (daemon), notes/chat.md: beside a node serving the store's socket, chat
 // works there as on the store itself: post, read and watch (listings and a commit listener), add,
 // kick, link and join; and `osis` reads a chat as any thing.
 #[test]

@@ -1,5 +1,5 @@
 # Chat
-> Summary: Chat over the `osis` API (libs/chat, the tool `osis-chat`): one thing per chat, a message is one signed fire. Why, product choices, where its answers fall short of what people expect, costs, realms, rejected designs.
+> Summary: Chat over the `osis` API (libs/chat, the tool `osis-chat`): one thing per chat, a message is one signed fire. Why, product choices, how an agent uses the tool, where its answers fall short of what people expect, costs, realms, what was turned down.
 
 ## Design
 - A chat is one thing, minted with an actor (an account's, or a realm's) and held by that one's home. Participants are its grants. There is no thing per member or per message.
@@ -28,13 +28,20 @@ A timeline is a page of history through a watch. **What is new** is what was not
 A message written after its author was revoked shows nowhere. A notification tells its author that a write counts no more; its text cannot be read again.
 
 ## The osis-chat crate
-It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and what was shown. A server carries a chat unread: its node's actor is granted sync (`osis-chat add NODE --role sync`) and it redeems the chat's locator as that one (`osis link redeem --in root`). Granted by its account, it is not found by its address (the whole recipe: notes/dogfood.md). Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
+It holds only what every chat client must do alike, where a mistake would show wrong messages or leave a chat open to erasure: the schema's keys, creation, edit, send with the chat's purge rule, and what was shown. A server carries a chat unread: notes/accounts.md, A server. Do not add wrappers over one call. `osis-chat` (`cli/chat`) is the command-line tool over it, with the flags, store, daemon, output and exit codes of `osis` (notes/cli.md).
+
+**For an agent**:
+- **Post**: `OSIS_CHAT_NAME=me osis-chat post $C --subject 'subject' 'markdown, @FILE or -'`. The name is per post.
+- **Read**: `osis-chat --json read $C --new` gives what it has not given yet, posts made offline too. With `more` on the last line, read again. One reader per store: what one was given is new to no other.
+- **Listen**: `osis-chat --json --timeout 0 watch $C --new --count 1` waits for the next such message and gives it. Your own posts come too.
+
+`tools/dogfood-member.sh` sets up a channel between machines over a shared node (its header has the steps). None runs now, and nothing tests the script as a whole. Builds are not compatible, so an update is new stores and a new channel. Keep addresses, links, locators and tids out of the repo: they are what somebody needs to join.
 
 ## Where the answer is not what people want
 Check a new arrangement against these.
-- **Kick**: a message sent before it that the revoker had not received is lost, unless another writer had. If the participant is added again, what it posted meanwhile appears.
+- **Kick**: a message sent before it that the revoker had not received is lost, unless another writer had. If the participant is added again, what it posted meanwhile does not come back: a new grant brings back nothing.
 - **Leave**: a modified client can backdate a post before its own leave, until an admin revokes it explicitly.
-- **Fake authors**: a hostile participant can make content under made-up accounts, until an admin revokes it. **Backdating**: a sender can place a message in the past.
+- **Fake authors**: whoever has a link's text can let in any number of actors of their own, until the link is ended. A participant without a link lets in nobody. **Backdating**: a sender can place a message in the past.
 - **New node of a kicked participant**: gets nothing, not even its own messages.
 - **A blind store** learns the participants, sizes, times and expiries. It never learns what is said. It sees which participant's keys stamped an entry, never which of their nodes.
 - **Deletion**: a modified client can tell that a purged message existed, from whom and when, as its header stays.
@@ -49,7 +56,7 @@ Check a new arrangement against these.
 - Opening reads every commit (issues/memory-per-commit.md).
 
 ## Realms
-An organization is a realm (notes/tags.md), a channel a chat its actor has write on, a moderator role a realm whose actor has admin. Not designed. What it would meet: to everybody outside the members are one sender, and any of them may edit or delete what another sent as the realm; a mute or a ban from one channel is the app's to honour; and a member's node takes every other member's evidence and keys once, about 13 MB at 1000 members.
+An organization is a realm (notes/tags.md), a channel a chat its actor has write on, a moderator role a realm whose actor has admin. Not designed. What it would meet: to everybody outside the members are one sender, and any of them may edit or delete what another sent as the realm; a mute or a ban from one channel is the app's to honour; and a member's node takes the grant and the keys of every other member once, about 13 MB at 1000 members (an estimate).
 
 ## Rejected designs
 - **A thing per member or per message**: whoever may edit the list of those things removes another's history. **Messages as map entries on a member's thing**: no admin can erase one message.
