@@ -218,11 +218,13 @@ impl Opens {
         }
     }
 
-    /// Whether `conn`'s peer, refusing T, is shown what gives this side its role there: T is held, each side has
-    /// a role on it by more than the public, and the two share nothing of it.
+    /// Whether `conn`'s peer, refusing T, is shown what gives this side its role there: T is held, and each
+    /// side has a role on it by more than the public.
+    ///
+    /// Invariant: whoever names T, and has no role there, is not told that it is held here.
     fn shows(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
-        self.set.on(t).any(|n| n.class != SourceClass::Wanted && n.gives(&c.sides.own) && n.gives(&c.sides.peer)) && !c.rec().is_some_and(|r| self.shares(r, t))
+        self.set.on(t).any(|n| n.class != SourceClass::Wanted && n.gives(&c.sides.own) && n.gives(&c.sides.peer))
     }
 
     /// The peer says this node's role on a thing ended, or its actor's keys were replaced: taken as any role commit, and

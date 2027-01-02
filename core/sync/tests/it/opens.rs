@@ -1520,6 +1520,43 @@ fn a_newer_grant_is_shown_to_who_refuses() {
     assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Show { .. })), "nothing to show");
 }
 
+// §6 Show: only a side the grants give a role is shown what gives this one its own: one without that knows the thing's ID, and says
+// that this node's role there ended, learns nothing, not even that the thing is held
+#[test]
+fn who_has_no_role_is_shown_nothing_for_refusing() {
+    for role in [None, Some(Read)] {
+        let mut w = Nodes::new(2);
+        w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
+        if role.is_some() {
+            w.writes(&[0], t(1), 2, (a(1), role));
+        }
+        let (c0, _) = w.connect(0, 1);
+        let address = Unit::Thing(t(1)).name().0[1..].try_into().unwrap();
+        w.nodes[0].took(c0, Incoming::Push(Msg::Ended { address, shown: Default::default() }));
+        w.run();
+        let shows = w.sent.iter().filter(|(i, m)| *i == 0 && matches!(m, Msg::Show { .. })).count();
+        assert_eq!(shows > 0, role.is_some(), "{role:?}: {:?}", w.sent);
+    }
+}
+
+// §6 Passing it on: a node whose role ended while a peer owes a proof holds the thing until that one can be told
+#[test]
+fn an_own_end_waits_for_who_owes_a_proof() {
+    let mut w = through_an_actor();
+    let (_, c0) = w.connect(1, 0);
+    w.nodes[0].facts.succeeded.insert(F, 1);
+    w.nodes[0].settle();
+    assert!(!w.nodes[0].opens.agreed(c0));
+    w.writes(&[0], t(1), 3, (a(0), None));
+    w.nodes[0].settle();
+    let passed = |w: &Nodes| w.nodes[0].opens.passed_on(&t(1), &[commit(3)].into());
+    assert!(!passed(&w));
+    w.nodes[1].facts.succeeded.insert(F, 1);
+    w.run();
+    assert!(passed(&w));
+    assert_eq!(w.nodes[1].facts.grants(&t(1))[&a(0)], (3, None), "told");
+}
+
 // §6 Passing it on: a node that finds its own role ended sends the write to every peer it shares the thing with,
 // and only then may let it go
 #[test]

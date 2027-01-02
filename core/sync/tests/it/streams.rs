@@ -3491,6 +3491,37 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     }), "nor what went of it, nor that it holds something of it");
 }
 
+// The same of an ephemeral entry, listed or pushed: neither it nor that one went
+#[test]
+fn a_wanter_serves_nothing_ephemeral_of_what_it_wants() {
+    for given in [false, true] {
+        let (mut p, k) = Pair::kept();
+        p.a.hold(k, Holding::Wanted);
+        let side = |class, own| Member { class, own, counts: true, given: true };
+        // (`Shared::gives` of the tests: nothing of what is wanted)
+        let (mine, theirs) = if given { (SourceClass::Store, SourceClass::Store) } else { (SourceClass::Wanted, SourceClass::Store) };
+        // a log naming a position, without which nothing ephemeral goes
+        p.a.takes(&k, 400, None);
+        let listed = p.a.log_as(k, 401, Class::Ephemeral);
+        p.a.join_as(p.now, C, k, side(SourceClass::Store, mine));
+        p.b.join_as(p.now, C, k, side(mine, theirs));
+        p.run();
+        let pushed = p.a.log_as(k, 402, Class::Ephemeral);
+        p.run();
+        for b in [listed, pushed] {
+            p.a.store.unlog_entry(&k, &b).unwrap();
+            p.run();
+        }
+        let names = |e: &(UnitName, Event)| matches!(&e.1, Event::Added { blob_id: b, .. } | Event::Deleted(b) if [listed, pushed].contains(b));
+        let told = p.seen.iter().filter(|(ab, _)| *ab).map(|(_, m)| match m {
+            Msg::Stream(s) => s.events.iter().filter(|e| names(e)).count(),
+            Msg::PullReply(r) => r.events.iter().filter(|e| names(e)).count(),
+            _ => 0,
+        }).sum::<usize>();
+        assert_eq!(told, if given { 4 } else { 0 }, "given: {given}");
+    }
+}
+
 // spec/sync-opens.md §2: nothing is pushed on a connection whose peer owes a proof, and what was held back goes
 // once it answers
 #[test]

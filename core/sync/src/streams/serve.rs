@@ -414,8 +414,11 @@ impl Streams {
                         };
                         let shown = page.inlined.contains(&b) || self.peer_holds_blob(ctx, conn, &b);
                         Event::Added { blob_id: b, blob: (!shown).then_some(bytes), wrap: entry.wrap, stamp: entry.stamp }
-                    } else {
+                    } else if ctx.shared.gives(conn, &s) {
                         Event::Deleted(b)
+                    } else {
+                        at = n;
+                        continue;
                     };
                     let inlined = matches!(&ev, Event::Added { blob: Some(_), .. });
                     if !page.take(s, ev, inlined) {
