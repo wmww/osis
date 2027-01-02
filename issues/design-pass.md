@@ -1,5 +1,5 @@
 # Design for actors, keys and the osis-perm rebuild
-> Summary: The design for actors, successions, vouches, answers, path keys, multi-actor commits, forks and snapshots, and the steps to model, spec and build it.
+> Summary: The design for actors, successions, vouches, answers, path keys, multi-actor commits, deputize, forks and snapshots, and the steps to model, spec and build it.
 > Priority: critical
 > Tags: spec, perm, keys, engine, sync
 
@@ -9,23 +9,24 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 
 **Principle:** On a thing `T`, a succession `S` of an owned actor `F` puts every unvouched commit by `F`'s replaced keys in a fork with `S`. Any standing vouch settles a commit in its favor everywhere. Only `F` itself, signing with its new keys and holding the matching role on `T`, writes an answer that settles unvouched commits against them.
 
-1. **Key-line scoping.** A node asks a commit only about successions on the line of the current end(s) of `F`'s keys that the node goes by. A rival succession not followed never puts later commits in question. Rival ends arriving together are one key fork on `F`, not a fork per commit.
-2. **Fork until vouched or answered.** For a succession `S` replacing an actor's keys with new ones, unvouched commits signed by replaced keys stand in a fork with `S` (one entry per `(F, S)` on `T`, not one per commit):
+1. **Key-line scoping and succession levels.** A node asks a commit only about successions on the line of the current end(s) of `F`'s keys that the node goes by. A rival succession not followed never puts later commits in question. Rival ends arriving together are one key fork on `F`, not a fork per commit. A write succession never puts commits at level admin or signed with the admin key of that admin set in question; a read succession puts no signed commit in question.
+2. **Fork until vouched or answered.** For a succession `S` replacing an actor's keys with new ones, unvouched commits signed by replaced keys stand in a fork with `S`. Side is tracked **per commit** in trust and validity, and shown under one `(F, S)` fork entry on `T` that lists which commits this node keeps and which it leaves out:
    - Received before `S`: the node's trust set keeps the commit standing.
    - Received after `S`: the node's trust set keeps the commit out.
    - Received together: an open fork (for role commits, with rule 6; for content, hidden until vouched or chosen).
-   - **Content and snapshots follow the same rule:** a node that already held a content commit or snapshot before `S` keeps reading it under the unanswered-`S` status until `S` is answered or the commit is vouched for. Guard: a writer does not fold an unvouched write received after `S`'s claimed timestamp into a new snapshot.
+   - **Content and snapshots follow the same rule:** a node that already held a content commit or snapshot before `S` keeps reading it under the unanswered-`S` status until `S` is answered or the commit is vouched for.
+   - **Snapshot guard and `purge_on_replace`:** a writer does not fold an unvouched write received after `S`'s claimed timestamp into a new snapshot, and such writes do not trigger `purge_on_replace` until vouched. Otherwise `purge_on_replace` snapshots immediately as normal, computed over the state excluding those unvouched writes.
    - **No timestamp-based validity cuts:** remove "what a date takes" and hidden-role-commit pending. `S`'s claimed timestamp is used only to decide what a node automatically vouches for (`vision/permissions.md`, Vouches).
 3. **Positive vouches and prior lowerings.**
    - Any node with the matching role on `T` (admin for role commits and purge requests, write for content) that received a commit in time—or behind `F` where the actor path shows an inner author still in—vouches positively for it against `S`.
    - A standing positive vouch overrides any answer for `S`, so concurrent answers and late vouches union cleanly.
-   - Commits already listed by a standing lowering of `F` on `T` (written by another admin) are immune to later successions of `F`.
+   - A standing lowering of `F` on `T` (written by another admin) protects the commits it lists from every succession of `F` that the lowering does not name.
 4. **Named ahead.** Split `roles` (role commits, purge requests, successions) from `content` in lists and vouches, and wait on missing `roles` before the commit applies or counts as received in time (issues/simplify-successions.md, 1).
 5. **Answers by `F` alone.**
    - Other admins of `T` never write negative answers for `F`'s succession.
    - `F`'s answer for `S` on `T` (signed with the new keys) ends unvouched commits by replaced keys on `T`, subject to `F` holding the matching role on `T`: admin for role commits and purge requests, write for content, or any role on `T` for a self-revoke of `F`.
    - Because an answer is a taking resting on `F`'s role on `T`, a standing revoke or self-revoke of `F` strikes it and forms an ordinary fork.
-   - A node behind `F` that did not hold `T` before `S` waits a complete pass before writing an answer on `T`, so nodes that held `T` before `S` vouch or answer first.
+   - Only a node behind `F` that held `T` before `S` automatically writes an answer on `T`. A node behind `F` that is new to `T` still vouches positively for commits whose inner author is still in, and never writes an answer automatically.
    - An answer rides inside a data-key rotation commit on `T` when one is written anyway, and names the prior answer (34 bytes) rather than re-listing earlier history.
 6. **Newcomer side selection.** In an open fork where a node holds a role on `T` on only one side, it defaults to that side (replacing `basis`-based selection). Where it holds a role on both sides, `T` is pending.
 
@@ -35,31 +36,47 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 - **Choice consistency** (issues/a-chosen-side-outside-the-open-reading.md): fix `spec/validity.md` §1.5 and §5.2 so choosing a side re-settles cleanly instead of holding up earlier trust-settled acts whose ground the choice strikes.
 - **Blind stores on forks** (issues/a-rival-of-keys-lives-on-at-a-store.md): a blind store defaults to syncing all sides (never auto-picks), and may take an explicit side choice through the API for both forks of a thing and forks of an actor's keys.
 
-## Path keys, multi-actor commits, snapshots and grants without history
+## Path keys, multi-actor commits, deputize, snapshots and grants without history
 - **Path keys** (issues/path-keys.md, notes/studies/path-keys.md):
   - A path key's signature counts as signed by the acting key that signed its certificate; an answer re-certifies surviving path keys under the new acting keys rather than naming them.
   - Write-only (never for role commits, admin-only aspects, successions, stamps or deletes), domain-bound to `(tid, actor, path key)`, wrapped under the roles secret of `T` (and inner steps under the roles secret of each owning thing).
-  - Created on **first write**, persisted per `(node, path, thing)`, replaced with a fresh path key after each succession on its path. No per-run rotation and no write-count threshold.
-  - Direct acting key + actor path signing remains for role commits, admin-only aspects, freestanding actors, and multi-thing commits.
+  - An owned actor uses a path key for single-thing content parts: created on **first write**, persisted per `(node, path, thing)`, replaced with a fresh path key after each succession on its path. No per-run rotation and no write-count threshold.
+  - Direct acting key + actor path signing is used for role commits, admin-only aspects, freestanding actors, and any author writing multiple things in one commit.
 - **Mint-admin-only optimization** (notes/studies/path-keys.md, Cost): while a thing has only its mint admin granted (the same condition as derived data keys), commits are judged through the owning thing so key successions owe no answers on `T`. The first grant to another actor carries `F`'s answer if `F`'s keys changed. Model first.
-- **Multi-actor commits** (issues/multi-actor-commits.md, notes/studies/path-keys.md): bundle into the same header change. Per-`(commit, author)` signature checking (a bad signature drops only that author's parts in that copy); mix path keys and direct acting keys; keep per-author blobs at blind stores where single-actor stamps require them, with no extra anti-linkage work.
+- **Multi-actor commits** (issues/multi-actor-commits.md, notes/studies/path-keys.md): bundle into the same header change. Per-`(commit, author)` signature checking (a bad signature drops only that author's parts in that copy); a multi-actor commit may mix path-key and direct acting-key signatures across its authors; keep per-author blobs at blind stores where single-actor stamps require them, with no extra anti-linkage work.
+- **Deputize and links** (issues/deputize.md, issues/links-and-roles-given-since.md): replace may-grant with three-way deputize (`none`, `limited`, `viral`; two ceilings per grant; links granted `limited`). A deputized grant may raise an existing lower role up to its ceiling (it never lowers an existing role), so redeeming a link that gives a higher role works directly. Lowering or revoking a joiner does not automatically end any link; ending a link is an explicit act by an admin.
 - **Snapshots** (issues/snapshots-as-plain-content.md, notes/studies/snapshots.md): Design 1 only—drop `own cover` and `Copies`, treat snapshots as plain content, and do not add per-commit timestamps or authors to snapshots (a late revoked write folded into a valid snapshot before the revoke arrived may stand).
 - **Grant without history** (issues/history-less-grant.md): one thing deep; does not cascade through owned actors.
+
+## Shown or argued impossible
+Read before looking for a rule that keeps all wishes at once:
+- `notes/actors.md`, Where the faults come from, and What no rule can give.
+- `notes/convergence-design.md`, What cannot all hold: four sets of promises.
+- `notes/studies/revoke-reach.md`: the three wishes on cancelling replaced data.
+- `git show 9513334515`, What cannot be had: a backdated hostile succession and an honest one look identical to newcomers.
+- `git show 1bd433a115:notes/studies/whose-commit.md`, Attacked: letting arrival time alone make commits count permanently (or until an optional answer) breaks convergence outside forks.
+- `notes/studies/what-stands.md` and `notes/studies/vouching.md`: what of grants/vouches on one thing is proved, and the rules turned down.
 
 ## Deferred (backlog)
 These stay separate from this rebuild: indirect revocation lag (`vision/permissions.md`; issues/revoked-party-reads-until-actors-rotate.md), revoke-reach compaction trade-offs (notes/studies/revoke-reach.md), direct-revoke vouch corners (issues/a-vouch-dated-back-settles-a-fork.md, issues/vouches-open-forks-unasked.md), session counter overlap (issues/overlap-among-valid-commits.md), revoke-list chunk-tree storage (issues/revoke-list-cost.md), resource limits (issues/resource-limits.md), CRDT put-over-expiring (issues/put-over-an-expiring-entry.md), and role commits kept while a strong reference reaches a thing (issues/revoked-holds-what-never-held-lacks.md).
 
 ## Steps
 1. **Model first (no production code yet).** Build a clean model covering all rules above together, specifically testing:
-   - unified succession/vouch/answer/fork rules, `roles`/`content` split, prior lowering immunity, Option A content and the snapshot guard;
+   - unified succession/vouch/answer/fork rules (per-commit sides, write/read successions, lowering immunity for unnamed successions, answers only from nodes that held `T` before `S`), `roles`/`content` split, Option A content and the snapshot guard with `purge_on_replace`;
    - newcomer "role on one side only" selection (including mutual-vouch cycles after a departed admin's succession, and hostile-inviter cases);
    - nested actors beside a fork (two things with roles on each other: rest and zero leaks);
    - mint-admin-only optimization (concurrent first-grant vs. revoke on the owning thing, forks on the owning thing, two-step paths);
+   - three-way deputize (two ceilings, `viral` lowered to `limited`, deputized grants raising a lower role without lowering a higher one);
    - fixes for issues/a-chosen-side-outside-the-open-reading.md and issues/a-made-up-fork-hides-text.md.
-2. **Independent attack on the model.** Have a fresh agent (no part in Step 1) try to break the model—targeting hostile actors together, rival key forks, nested actors, blind stores, and mutual-vouch cycles. Surface any structural fault to Tess rather than patching around it.
-3. **Rewrite the affected spec sections.** Update `spec/actors.md`, `spec/validity.md`, `spec/keys.md`, `spec/commits.md`, `spec/wire.md` and `spec/sync-store.md` from the new principles (removing date-takings, hidden-role-commit pending, `own cover` and `Copies`; adding path keys, multi-actor commits, one-thing-deep grants without history and blind-store explicit fork choices). Have a fresh reviewer check the spec for contradictions or remnants.
-4. **Delete old code and build the target state.** Remove obsolete code and tests first (`own cover`, `Copies`, date-takings, hidden-role-commit pending, old `Tended` carve-out), then build in one pass across `osis-wire`, `osis-commit`, `osis-perm`, `osis-keys`, `osis-engine`, `osis-sync` and the `osis` API—including path keys, multi-actor commits, the mint-admin-only optimization (if validated in Steps 1–2), blind-store explicit side choices, the `told` split (issues/engine-on-actors-unchecked.md) and issues/actor-aspects-grow.md.
+2. **Independent attack on the model.** Have a fresh agent (no part in Step 1) try to break the model—targeting hostile actors together, rival key forks, nested actors, blind stores, deputize, and mutual-vouch cycles. Surface any structural fault to Tess rather than patching around it.
+3. **Rewrite the affected spec sections.** Update `spec/actors.md`, `spec/validity.md`, `spec/keys.md`, `spec/commits.md`, `spec/wire.md`, `spec/permissions.md`, `spec/links.md` and `spec/sync-store.md` from the new principles (removing date-takings, hidden-role-commit pending, `own cover`, `Copies` and may-grant; adding path keys, multi-actor commits, three-way deputize, one-thing-deep grants without history and blind-store explicit fork choices). Have a fresh reviewer check the spec for contradictions or remnants.
+4. **Delete old code and build the target state.** Remove obsolete code and tests first (`own cover`, `Copies`, date-takings, hidden-role-commit pending, old `Tended` carve-out, may-grant, auto-ending links on joiner revoke), then build in one pass across `osis-wire`, `osis-commit`, `osis-perm`, `osis-keys`, `osis-engine`, `osis-sync`, `osis` API and CLI—including path keys, multi-actor commits, three-way deputize, the mint-admin-only optimization (if validated in Steps 1–2), blind-store explicit side choices, the `told` split (issues/engine-on-actors-unchecked.md) and issues/actor-aspects-grow.md.
 5. **Independent security attack, cleanup and merge gate.**
-   - Fresh-agent attack on the built system (`the public`, blind-store room isolation on key forks, two hostile parties together, nested actors, path keys with grants without history, privacy).
-   - Delete solved issues (`design-pass.md`, `simplify-successions.md`, `kept-where-had-in-time-alone.md`, `a-made-up-fork-hides-text.md`, `a-chosen-side-outside-the-open-reading.md`, `a-rival-of-keys-lives-on-at-a-store.md`, `snapshots-as-plain-content.md`, `history-less-grant.md`, `path-keys.md`, `multi-actor-commits.md`), retire temporary models that no longer earn gate time, and update `notes/`.
+   - Fresh-agent attack on the built system (`the public`, blind-store room isolation on key forks, two hostile parties together, nested actors, deputize, path keys with grants without history, privacy).
+   - Delete solved issues (`design-pass.md`, `simplify-successions.md`, `kept-where-had-in-time-alone.md`, `a-made-up-fork-hides-text.md`, `a-chosen-side-outside-the-open-reading.md`, `a-rival-of-keys-lives-on-at-a-store.md`, `snapshots-as-plain-content.md`, `history-less-grant.md`, `path-keys.md`, `multi-actor-commits.md`, `deputize.md`, `links-and-roles-given-since.md`), retire temporary models that no longer earn gate time, and update `notes/`.
    - Pass the merge gate.
+
+## Updates needed in `vision/` (for Tess)
+- `vision/forks.md`: forks of an actor's keys, unvouched commits by replaced keys as forks settled by vouches or the actor's answer, newcomer "role on one side only" default, and blind stores accepting explicit API side choices.
+- `vision/permissions.md`: answers, whole-path-key re-certification, and commits listed by a standing lowering staying protected across unnamed successions of that actor.
+- `vision/crypto.md`: path-key certificates encrypted under a secret readable by actors granted without history (the roles secret).
