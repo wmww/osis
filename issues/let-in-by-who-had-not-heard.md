@@ -30,7 +30,7 @@ Honest people alone lead to it in the three cases below, each a story in the mod
 - **An admin can always end it by an act of their own**: lowering `F`, by a list with what is to stay, settles a leave and whatever else of `F`'s is open for everybody. Nobody tells them to.
 - So the first is a matter of who is online. The second is the one that matters: whoever leaves a thing and later changes keys, for any reason at all, leaves the question behind, unless another admin was up in between.
 
-**A made-up leave** is the hostile twin of the second. Who holds a replaced admin key of `F` signs a self-revoke of `F` on `T`. `F` answers, but the self-revoke strikes the answer, so every newcomer finds `T` pending until an admin revokes `F` and grants it again. Where `F` is the only admin, nobody can. (`a_made_up_leave_asks_everybody_new_though_it_is_answered`)
+**A made-up leave** is the hostile twin of the second. Who holds a replaced admin key of `F` signs a self-revoke of `F` on `T`. `F` answers, but the self-revoke strikes the answer, so every newcomer finds `T` pending until an admin revokes `F` and grants it again. That settles this leave and not the next one made up (issues/attack-on-the-rules.md, B). Where `F` is the only admin, nobody can. (`a_made_up_leave_asks_everybody_new_though_it_is_answered`)
 
 The other way, an answer that ends the leave, would silently bring back an actor that did leave, where the node answering had not heard of it. A fork that is shown is the better of the two.
 

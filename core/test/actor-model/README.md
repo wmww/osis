@@ -77,6 +77,7 @@ Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `As
 - **Keys where another actor has a role behind one**: who is out on one side reads on until the fork ends, and a revoker lost between two things leaves somebody in without keys: issues/keys-between-nested-actors.md.
 - **An actor lowered by whom it had let in**, and whose keys have changed since, can speak for nobody, and those it let in cannot speak for their own ground. So who comes new is asked, with everybody honest (`who_is_let_in_by_one_who_lowered_who_let_them_in_is_asked_where_all_rests_on_that`; the search passes over it as `lowered`).
 - **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the second case of issues/keys-between-nested-actors.md with a fork in place of a loss.
+- **What an independent attack found**: issues/attack-on-the-rules.md. `tests/attack.rs` states what should hold, each story ignored until it does.
 
 ## Not modelled
 The optimization for the mint admin alone: it takes more than one rule (issues/path-keys.md). Path keys (they count as the key that signed them), who rotates data keys and when, `purge_on_replace` but for the guard, the bytes of anything.
