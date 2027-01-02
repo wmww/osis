@@ -339,10 +339,10 @@ impl Opens {
         self.records.get(&rid).is_some_and(|r| r.members.get(s).is_none_or(|m| m.counts)) && self.sides_of(rid).is_some_and(|x| self.serves_as(rid, x, s))
     }
 
-    /// `serves`, were the two sides `x`.
+    /// Whether S, shared with `rid`, would stand were the two sides `x`.
     pub(super) fn serves_as(&self, rid: RecordId, x: &Sides, s: &Unit) -> bool {
         match s {
-            Unit::Keys(_) => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
+            Unit::Keys(_) => self.set.naming.get(s).is_some(),
             // (what is shared of a wanted thing may be its kept unit)
             Unit::Thing(t) | Unit::Kept(t) => named_to(self.set.naming.get(s), s, x).is_some() || named_to(self.set.naming.get(&Unit::Thing(*t)), &Unit::Thing(*t), x) == Some(SourceClass::Wanted),
         }
@@ -999,10 +999,11 @@ impl Opens {
     /// that keeps it in a blind store, or wants T with no role to read it.
     fn founds(&self, t: &Tid) -> bool {
         let (s, u) = (Unit::Kept(*t), Unit::Thing(*t));
-        let (kept, thing) = (s.name(), u.name());
+        let kept = s.name();
         self.set.reads(t) && self.askers.get(&split(&kept).1).into_iter().flatten().any(|rid| {
             let Some((r, role)) = self.records.get(rid).zip(self.sides_of(*rid).and_then(|x| self.set.naming.get(&u).filter(|n| n.of_side(x))?.role(&x.peer))) else { return false };
-            r.asks.contains(&kept) || r.asks.contains(&thing) && role < Role::Read
+            // (else it asks for the thing unit)
+            r.asks.contains(&kept) || role < Role::Read
         })
     }
 

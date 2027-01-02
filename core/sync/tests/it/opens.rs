@@ -868,9 +868,10 @@ fn a_peer_is_waited_for_only_while_it_owes() {
     while more {
         more = w.deliver(1, 0, c1, c0);
         let o = &w.nodes[0].opens;
-        if more && o.waited(&Unit::Thing(t(1))) {
-            waited += 1;
-            assert!(o.owed(c0).is_some(), "after {:?}", w.got.last());
+        if more {
+            let waits = o.waited(&Unit::Thing(t(1)));
+            waited += usize::from(waits);
+            assert_eq!(waits, o.owed(c0).is_some(), "after {:?}", w.got.last());
         }
         more |= w.deliver(0, 1, c0, c1);
     }
@@ -1854,6 +1855,42 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     assert!(!waited(&w, 3), "one the grants do not name is waited for by nobody");
     while w.deliver(0, 1, c0, c1) | w.deliver(1, 0, c1, c0) {}
     assert!(!waited(&w, 2), "it holds none");
+}
+
+// spec/sync-set.md §3 To be waited for: a store that named the thing's kept unit is waited for on the thing unit too, until the two share the
+// kept one; not once it is gone, at whatever message
+#[test]
+fn a_store_that_named_a_unit_is_waited_for_only_while_connected() {
+    let mut named = 0;
+    for cut in 0.. {
+        let mut w = Nodes::new(2);
+        w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
+        w.writes(&[0, 1], t(1), 2, (a(1), Some(Sync)));
+        let (c1, c0) = w.open(1, 0);
+        let mut n = 0;
+        while n < cut && (w.deliver(1, 0, c1, c0) | w.deliver(0, 1, c0, c1)) {
+            n += 1;
+        }
+        named += usize::from(w.nodes[0].opens.waited(&Unit::Thing(t(1))));
+        w.cut(0, 1);
+        assert!(!w.nodes[0].opens.waited(&Unit::Thing(t(1))), "cut after {n}");
+        if n < cut {
+            break;
+        }
+    }
+    assert!(named > 0);
+}
+
+// §2 Proof: one connection shows one actor: the same again by its new keys, never another
+#[test]
+fn a_second_actor_shown_closes_the_connection() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    let (_, c1) = w.connect(0, 1);
+    for (actor, after, closed) in [(a(0), 1, false), (a(5), 0, true)] {
+        w.nodes[1].took(c1, Incoming::Request(9, Msg::Prove { id: 9, name_key: name_key(0, actor), proof: proof(actor, after) }));
+        assert_eq!(w.nodes[1].ends.conns[&c1].closed, closed, "{actor:?}");
+    }
 }
 
 // §4 Finding: two find what they share once a connection. Whatever size or list comes after takes nothing back, and has nothing

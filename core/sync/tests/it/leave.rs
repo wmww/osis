@@ -188,9 +188,13 @@ fn a_left_thing_waits_until_its_end_is_out() {
     g.untold.insert(tid(1));
     g.left.insert(tid(1), [read(1)].into());
     settle(&mut l, &mut g);
-    g.revokes.remove(&read(1));
-    settle(&mut l, &mut g);
-    assert!(g.released.is_empty() && g.shredded.is_empty(), "a peer was not told");
+    // either alone keeps it
+    for (waits, untold) in [(true, false), (false, true)] {
+        if waits { g.revokes.insert(read(1)) } else { g.revokes.remove(&read(1)) };
+        if untold { g.untold.insert(tid(1)) } else { g.untold.remove(&tid(1)) };
+        settle(&mut l, &mut g);
+        assert!(g.released.is_empty() && g.shredded.is_empty(), "its self-revoke waits {waits}, a peer was not told {untold}");
+    }
     g.untold.remove(&tid(1));
     settle(&mut l, &mut g);
     assert_eq!((g.released, g.shredded), (vec![tid(1)], vec![read(1)]));
