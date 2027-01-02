@@ -1452,8 +1452,7 @@ impl Streams {
                     };
                     // a listing under way keeps only what its end could replace (presence of
                     // `src`)
-                    let listed = listing.as_ref().is_some_and(|l| l.contains_key(s)) || join_listing.contains_key(s);
-                    if listed && kept {
+                    if kept {
                         if let Some(l) = listing.as_mut().and_then(|l| l.get_mut(s)) {
                             l.insert(*b);
                         }

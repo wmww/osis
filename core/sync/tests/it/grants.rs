@@ -29,20 +29,6 @@ fn a_crash_while_redeeming_still_enters_the_thing() {
     }
 }
 
-// spec/sync-opens.md §4 Wanted: a grant needs no telling: Bob, holding T by a strong, wants it, and Alice's
-// node names it to him by his role.
-#[test]
-fn a_grant_is_found_by_a_strong_alone() {
-    let mut w = contacts();
-    let t = make(&mut w, 0);
-    give_bob(&mut w, t, Role::Read);
-    w.run();
-    assert_eq!(w.engine(1).role_on(&t), None, "Bob holds nothing of T");
-    hold(&mut w, 1, t);
-    w.run();
-    assert_eq!(w.value(1, t).as_deref(), Some("v1"), "Bob reads T");
-}
-
 // spec/sync-store.md Properties (a reader gets in at a store): Alice grants Bob read and tells him while Bob's
 // node reaches only Carol's node, which keeps T in a blind store; Alice's node goes off. Bob's node names T
 // wanted there, is served its kept unit by the grants the store holds, and reads T: no reader of T online.

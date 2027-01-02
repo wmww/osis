@@ -453,3 +453,33 @@ fn a_node_away_past_the_floor_learns_the_destruction() {
     w.run();
     assert!(!w.engine(2).knows(&t) && !w.engine(2).has_content(&t).unwrap() && w.engine(2).grants(&t).is_empty());
 }
+
+// spec/sync-judgement.md §5: node 1, keeping S in a blind store, lets two writes of node 0's go while that is off (as a deleter holding a
+// cover node 0 lacks would have it do). By the time node 0 sees it, one expires within `MAX_DRIFT` and is not logged again, the other is, once.
+#[test]
+fn a_body_expiring_within_max_drift_is_not_logged_again() {
+    let (mut w, t, s) = three(Role::Read, 1);
+    w.power_off(2);
+    let now = w.now().0;
+    let both = ["u:soon.0", "u:late.0"].map(|ak| osis_base::Ak::new(ak).unwrap()).into_iter().zip([3, 10]).map(|(ak, k)| w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &ak, &Value::Str("x".into())).unwrap().expires(t, &ak, osis_base::Time(now + k * MAX_DRIFT_MS)).unwrap();
+        e.commit(m).unwrap().unwrap()
+    })).collect::<Vec<_>>();
+    w.run();
+    let made = |w: &mut World| both.iter().map(|c| w.engine(0).commit_blobs(c).unwrap().len()).collect::<Vec<_>>();
+    let before = made(&mut w);
+    w.power_off(0);
+    for c in &both {
+        let held = entries_of(&mut w, 1, &s, c);
+        assert!(!held.is_empty(), "node 1 holds {c:?}");
+        for b in held {
+            assert!(w.node(1).store.clone().drop_entry(&s, &b, Vec::new()).unwrap());
+        }
+    }
+    w.write(1, |_| ());
+    w.advance(5 * MAX_DRIFT_MS / 2);
+    w.power_on(0);
+    w.run();
+    assert_eq!(made(&mut w), [before[0], before[1] + 1], "the one about to expire not logged again, the other once");
+}

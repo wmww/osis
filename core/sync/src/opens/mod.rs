@@ -1156,7 +1156,7 @@ impl Opens {
         let Some(sides) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return };
         let units: Vec<Unit> = self.records.get(&id).map(|r| r.members.keys().copied().collect()).unwrap_or_default();
         for s in &units {
-            if !self.serves_as(id, &sides, s) {
+            if !self.serves_as(&sides, s) {
                 self.owe(id, s.name());
                 self.set_member(id, *s, None, moved);
             }

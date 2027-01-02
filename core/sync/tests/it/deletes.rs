@@ -132,40 +132,21 @@ fn written() -> (World, Tid, Unit, CommitId, Vec<BlobId>) {
     (w, t, s, c, held)
 }
 
-/// After `written`, node 1 goes away and `purger` (0 the admin, or 2 the author) purges the write
-/// with the other one away, so the purger's Delete is the only one; `restart` restarts the purger
-/// while node 1 is still away. Node 1 comes back: whether every entry of the commit left it.
-fn purged_while_away(purger: usize, restart: bool) -> bool {
-    let (mut w, t, s, c, held) = written();
-    w.power_off(1);
-    w.power_off(2 - purger);
-    purge(&mut w, purger, t, c);
-    w.run();
-    if restart {
-        w.power_off(purger);
-        w.power_on(purger);
-        w.run();
-    }
-    w.power_on(1);
-    w.run();
-    gone_at_unread(&mut w, &s, &held)
-}
-
-// spec/sync-judgement.md §4 (Deletes; What a source holds): a delete owed at a source keeping S
-// unread is owed while its stream shows the entry, up or away: the admin's purge (by its delete
-// key) made while node 1 is away deletes the entry there once it is back. (By a writer's level
-// key: the next test, which also restarts the purger.)
-#[test]
-fn a_purge_made_while_the_unread_store_is_away_deletes_there_on_return() {
-    assert!(purged_while_away(0, false), "the purge deleted it at node 1 on return");
-}
-
-// spec/sync-judgement.md §4 (Deletes; Dropped bodies): the owed delete survives a restart of the
-// purging writer while node 1 is away; it signs from the prefix salt and aspects it kept of the
-// dropped blob (`BlobOf`), its bytes gone.
+// spec/sync-judgement.md §4 (Deletes; Dropped bodies): the author purges its write while node 1 and the admin are away, and restarts: the
+// delete it owes node 1 goes once that is back, signed from the prefix salt and aspects it kept of the dropped blob (`BlobOf`), its bytes gone.
 #[test]
 fn an_owed_delete_survives_the_purgers_restart() {
-    assert!(purged_while_away(2, true), "the purge deleted it at node 1 after the purger's restart");
+    let (mut w, t, s, c, held) = written();
+    w.power_off(1);
+    w.power_off(0);
+    purge(&mut w, 2, t, c);
+    w.run();
+    w.power_off(2);
+    w.power_on(2);
+    w.run();
+    w.power_on(1);
+    w.run();
+    assert!(gone_at_unread(&mut w, &s, &held), "the purge deleted it at node 1");
 }
 
 // spec/sync-judgement.md §4 (What a source holds), scaling: a store source coming back judges

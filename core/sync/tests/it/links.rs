@@ -4,7 +4,7 @@
 use crate::harness::strong_in;
 use crate::harness::Step::*;
 use crate::harness::history::world_of;
-use crate::harness::{World, contacts, fixture, fixture_with, grant, play, two_nodes};
+use crate::harness::{World, contacts, fixture, grant, play, two_nodes};
 use osis_base::Role;
 use osis_blob::{ShareLink, Unit};
 use osis_sync::types::Waiting;
@@ -446,13 +446,8 @@ fn a_link_ends_at_its_end_date() {
 /// 2's join: both stand, as a leave by the link takes nobody along that it let in. At the wait's end node 0, holding node 1's join
 /// alone, ends the link by its duty (sync's `Life`): its list lacks node 2's, which falls. Then every node but node 3
 /// is reachable again, and run to quiet. Returns the world, the link, node 1's
-/// and node 2's accounts. Built once per process (`fixture_with`).
+/// and node 2's accounts.
 fn raced() -> (World, ShareLink, osis_base::ActorId, osis_base::ActorId) {
-    let (w, (link, a1, a2)) = fixture_with("links race", race);
-    (w, link, a1, a2)
-}
-
-fn race() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     let mut w = three_nodes();
     // node 2 may be told stranded on it and the target (spec/sync-status.md §4) while node 0 is cut off, and loses both by the revoke
     w.expect_lost(2);
@@ -496,13 +491,13 @@ fn race() -> (World, (ShareLink, osis_base::ActorId, osis_base::ActorId)) {
     assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 ended it at the wait's end: the seed thing went");
     w.heal();
     w.run();
-    (w, (link, a1, a2))
+    (w, link, a1, a2)
 }
 
 // spec/links.md §1 (Single use), spec/validity.md §1: of two that raced, the one whose join the sharer had goes on reading, and the
-// other does not (`raced`).
+// other does not, and is told (spec/sync-opens.md §6) the revoke that drops its join.
 #[test]
-fn of_a_single_use_race_the_one_the_sharer_had_reads_on() {
+fn of_a_single_use_race_the_one_the_sharer_had_reads_on_and_the_other_is_told() {
     let (mut w, link, a1, a2) = raced();
     for i in [0, 1] {
         let r = w.engine(i).grants(&link.target);
@@ -517,15 +512,7 @@ fn of_a_single_use_race_the_one_the_sharer_had_reads_on() {
     w.run();
     assert_eq!(w.engine(1).get(&link.target, &ak).unwrap(), Some(osis_base::Value::Int(7)), "the winner reads it");
     assert_eq!(w.engine(2).get(&link.target, &ak).unwrap(), None, "the loser does not");
-}
-
-// spec/links.md §1 (Single use), spec/sync-opens.md §6: the race's loser is told the
-// revoke that drops its join (`raced`), and has no role on the target any more.
-#[test]
-fn of_a_single_use_race_the_loser_is_told() {
-    let (mut w, link, a1, a2) = raced();
     w.advance(3_600_000);
-    assert!(w.engine(0).grants(&link.target).contains_key(&a1));
     let r = w.engine(2).grants(&link.target);
     assert!(!r.contains_key(&a2) && w.engine(2).role_on(&link.target).is_none(), "node 2: {r:?}");
 }

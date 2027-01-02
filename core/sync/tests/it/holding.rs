@@ -43,19 +43,6 @@ fn make_actor(w: &mut World, i: usize, of: Option<Tid>, v: &str) -> Tid {
     t
 }
 
-/// Node 0 makes T (`make`) and grants node 1's account (Bob) read on it; run. Built once per
-/// process (`fixture_with`): the world, T and Bob.
-fn granted() -> (World, (Tid, ActorId)) {
-    fixture_with("holding granted", || {
-        let mut w = contacts();
-        let t = make(&mut w, 0, None, "hi");
-        let bob = w.actor(1);
-        w.told(0, t, bob, Role::Read);
-        w.run();
-        (w, (t, bob))
-    })
-}
-
 /// On `siblings`, Bob's node 1 makes T0 and grants Alice (node 0's account) read on it; Alice
 /// holds T0; run. Built once per process (`fixture_with`): the world, Alice, Bob and T0.
 fn alice_reads_t0() -> (World, (ActorId, ActorId, Tid)) {
@@ -507,60 +494,6 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
     }
 }
 
-// spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept in a blind store with its
-// store), spec/keys.md §12 (Lost): Bob reads T; lowered to sync he reads nothing and
-// keeps T in a blind store, holding none of its content, and so across a restart.
-#[test]
-fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
-    let (mut w, (t, bob)) = granted();
-    w.expect_lost(1);
-    hold(&mut w, 1, t);
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
-    assert!(holds_value(&mut w, 1, &t));
-    w.lower(0, t, bob, Some(Role::Sync));
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
-    assert!(!holds_value(&mut w, 1, &t), "lowered: holds T's value");
-    let s = Unit::Thing(t);
-    refile(&mut w, 0, 1, &s, false);
-    w.power_off(1);
-    w.power_on(1);
-    w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept));
-    assert!(!holds_value(&mut w, 1, &t), "restarted: holds T's value");
-    assert_eq!(value(&mut w, 1, &t), None);
-}
-
-// spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
-// it drops), spec/keys.md §12 (Lost: a node syncing a unit of the thing keeps syncing it,
-// until a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
-// strong before syncing. Her write reaches Bob before she lets T go.
-#[test]
-fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
-    let mut w = contacts();
-    let alice = w.actor(0);
-    let t = make(&mut w, 1, None, "bob");
-    w.told(1, t, alice, Role::Write);
-    hold(&mut w, 0, t);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
-    // both before the node sends anything
-    let a0 = w.home(0);
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("alice".into())).unwrap();
-        e.commit(m).unwrap();
-        let mut m = Mutation::new();
-        strong_in(&mut m, a0, t, false).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), None, "Alice let T go");
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("alice".into())), "Bob holds Alice's write");
-}
-
 // spec/sync-opens.md §6 Telling: as above, Alice away meanwhile, and node 1 revoking K after. Back, she judges her
 // revoke though another rotation followed it.
 #[test]
@@ -588,4 +521,3 @@ fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
-

@@ -336,11 +336,11 @@ impl Opens {
 
     /// Whether what `rid` shares of S stands by the grants held here now.
     pub(super) fn serves(&self, rid: RecordId, s: &Unit) -> bool {
-        self.records.get(&rid).is_some_and(|r| r.members.get(s).is_none_or(|m| m.counts)) && self.sides_of(rid).is_some_and(|x| self.serves_as(rid, x, s))
+        self.records.get(&rid).is_some_and(|r| r.members.get(s).is_none_or(|m| m.counts)) && self.sides_of(rid).is_some_and(|x| self.serves_as(x, s))
     }
 
-    /// Whether S, shared with `rid`, would stand were the two sides `x`.
-    pub(super) fn serves_as(&self, rid: RecordId, x: &Sides, s: &Unit) -> bool {
+    /// Whether S, shared, would stand were the two sides `x`.
+    pub(super) fn serves_as(&self, x: &Sides, s: &Unit) -> bool {
         match s {
             Unit::Keys(_) => self.set.naming.get(s).is_some(),
             // (what is shared of a wanted thing may be its kept unit)

@@ -1233,7 +1233,7 @@ fn nothing_is_owed_under_a_unit_read_no_more() {
     w.g.conns.remove(&K);
     w.judge(S, cid(1), covered(cid(2)));
     w.g.heard.insert(S, true);
-    w.g.put_record(S, false, BlobId([3; 32]), |x| drop(x.shown.insert(K)));
+    w.g.put_record(S, false, BlobId([3; 32]), |x| _ = x.shown.insert(K));
     w.g.set_reads(S, true);
     w.settle();
     assert_eq!(w.read.owed_pending(), 2);
