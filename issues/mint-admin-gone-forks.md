@@ -1,5 +1,5 @@
 # A thing whose mint admin is gone ends up forked for good
-> Summary: Global key-unit tracking causes nearly every thing whose mint admin lost its role to fork permanently on the next succession; fix by scoping tracked successions per thing and stopping once an actor has no role on the thing.
+> Summary: Global key-unit tracking causes nearly every thing whose mint admin lost its role to fork permanently on the next succession; fix by scoping tracked successions per thing, stopping once an actor has no role on the thing, and letting re-grants act going forward without reopening earlier ended grants.
 > Priority: critical
 > Tags: perm, keys, security, spec, sync
 
@@ -15,36 +15,44 @@ Every grant on a thing T descends from its mint admin F. Under global key-unit t
 
 Keeping F responsible for vouching after its role ends (`Rule::Mine`, issues/attack-on-the-rules.md) fails on two counts: F's nodes would have to remember every thing F gave away and push vouches to them on every key change (against *Revoked is never held*), and it still breaks whenever those nodes are gone.
 
-At root, **an actor whose role on T has ended should stop affecting T** during normal operation. A naive validity rule ("ignore S if F has no role on T without S") fails: a hostile party holding F's old keys could forge a grant to another hostile party and a revoke of F, making F appear gone and causing honest nodes (even F's own) to ignore S.
+At root, **an actor whose role on T has ended should stop affecting T** during normal operation.
+
+### Why "read T without S" eviction is ruled out
+Evicting S whenever T holds no commit signed with S's keys and F has no role on T *when read without S* breaks security against an active hijack:
+- Suppose F is still admin of T and replaces its keys (S) on a node that does not sync T, so T holds no commit signed with S's keys yet. Olga, Dan and T's blind store receive S on Day 1.
+- On Day 2, a hostile party holding F's old keys forges a grant to another hostile party and a revoke of F, and sends both to Olga, Dan and the blind store.
+- Reading T without S gives F no role on T, so Olga, Dan and the blind store all silently evict S, accept the hijack with no fork shown, and seal new data keys to the hostile party—even though they already held S before the hijack existed.
+- Worse, a surviving node of F that holds T and receives S together with the hijack reads T without S, sees F as revoked, drops T, and never writes an answer.
 
 ## Target design: per-thing succession tracking
-Scope which successions apply to T to T's own unit instead of evaluating every node's global set of key units against T:
+Scope which successions apply to T to T's own unit instead of evaluating a node's global set of key units against T:
 
-1. **Per-thing succession set.** T's role entries include references to the successions that apply to T (32-byte references to deduplicated succession blobs). Judging T reads *only* T's commits and T's tracked successions—never successions the node happens to hold because of some other thing. Convergence stays exact: two nodes holding T's commits and tracked successions (with the same trust) read T alike.
-2. **While F has a role on T (on any side):** nodes holding T (including blind stores) watch F's key unit and bring F's new successions into T immediately. So revoking a party behind F still takes effect on T even if the revoker's node does not sync T.
-3. **Once F has no role on T (on any side):** nodes holding T (including blind stores) stop watching F's key unit for T and **refuse bare successions of F** on T. A new succession of F can enter T after that only alongside:
-   - a role commit on T signed with those new keys (such as F's answer contesting a hijack, which requires F's new keys so readers and outsiders cannot forge it), or
-   - a new admin grant on T naming those new keys (re-granting F).
-4. **Drop `Rule::Mine` and "the road of an actor's own word".** An actor whose role on T has ended keeps nothing of T and owes no vouches on T when its keys change later.
+1. **Per-thing succession set.** T's role entries include references to the successions that apply to T (32-byte references to deduplicated succession blobs). Judging T reads *only* T's commits and T's tracked successions—never successions the node happens to hold because of another thing. Lowerings and vouches on T name only successions already tracked in T, and naming S in a lowering or vouch does not pull S into T.
+2. **While F has a role on T:** nodes holding T (including blind stores) watch F's key unit and bring F's new successions into T immediately. So revoking a party behind F still takes effect on T even if the revoker's node does not sync T.
+3. **Once F has no role on T:** nodes stop watching F's key unit for T and refuse bare successions of F on T:
+   - **Readers and writers** (which have a trust set) check their own reading: they refuse bare S when F has no role in their reading, and drop an already-held bare S (not backed by an answer from F) if F ends up with no role in their reading. This heals the offline-reader race (had Olga's grant, then S, then Olga's revoke of F), while keeping S in a Day-2 hijack (had S before the hijack's grant, so F keeps admin in their reading).
+   - **Blind stores** (which use the open reading and have no trust set) refuse bare S when F has no role on any side (so in an honest hand-over, S never enters), and keep any S they already took in (they cannot tell a mid-rotation revoke from a Day-2 hijack).
+4. **Contesting a hijack (answers pull S in).** Even when F has no role on T at a node (for example, a hijack reached that node before S did), that node accepts S when it arrives with an **answer** for S on T signed with S's new keys. That turns the hijack into a visible fork once any surviving node of F opens T and answers, while preventing readers or outsiders (who lack S's new keys) from weaponizing F's public key unit against T.
+5. **Re-granting F later acts going forward only.** If Olga later grants a departed actor F a role on T again naming F's newer keys, neither that grant nor ordinary commits made under it pull S in to question F's commits from before F lost its role (otherwise re-granting a departed mint admin forks T again and F's vouch is circular through Olga's grant). Only an explicit answer for S by F, or S having entered T while F still held a role under the old keys, puts the old keys' commits in question.
+6. **Drop `Rule::Mine` and "the road of an actor's own word".** An actor whose role on T has ended keeps nothing of T and owes no vouches on T when its keys change later.
 
 ## What this gives, and remaining trade-offs
 - **Honest hand-overs never fork:** once F has no role on T, F's future successions never enter T—even if Olga or Dan share other things with F. Blind stores stop following F's key unit for T and never resume serving F.
-- **No bystander weaponization:** a reader or peer on T who sees F's public key unit cannot push a bare succession of F into T after F's role ended, because they cannot sign a role commit on T with F's new keys.
-- **Active hijacks still caught:** while F has a role on T, S enters T immediately. If a hijack signed by old keys raced ahead of S, F contests it by pushing an answer signed with the new keys alongside S (forming the unavoidable fork of notes/impossible.md).
-- **Offline non-admin race heals:** if a reader or writer was offline for Olga's revoke of F, picked up bare S locally from F's key unit, and then syncs T with Olga or a store, they refuse bare S and deliver the revoke; once F has no role on T and no commit on T references S, the node drops bare S from T.
-- **Offline admin race (residual):** if an admin of T was offline for Olga's revoke of F, receives S via another thing, and writes a vouch naming S *before* syncing T with anyone holding the revoke, that vouch pulls S into T.
-- **Leave-before-sync race (residual):** if F leaves T and rotates keys before the leave reaches a node, that node sees S before the leave and sees a local fork (without pushing bare S to nodes that heard the leave first).
-- **Re-granting a departed mint admin:** if Olga later grants F a role on T again after F rotated keys, the grant brings F's new keys into T; since F is now back on T, F's nodes sync T and vouch for F's earlier commits with the new keys.
+- **No bystander weaponization:** a reader or peer on T who sees F's public key unit cannot push a bare succession of F into T after F's role ended, because they cannot sign an answer with S's new keys.
+- **Hijack split before F answers:** if Node 1 received S before a hijack and Node 2 received the hijack before S, Node 1 stays protected and shows the fork while Node 2 temporarily accepts the hijack (having refused bare S). Node 2 finds out as soon as a surviving node of F opens T and writes an answer signed with S's new keys. If no node of F ever opens T again, Node 1 staying safe while Node 2 stays on the hijack is still strictly better than both nodes and blind stores silently surrendering to the hijack.
+- **Revoked mid-rotation (narrow race):** if S entered T while F still had admin and Olga revokes F *before* F answers S, S stays unanswered on T at blind stores and newcomers—the unavoidable cost of blocking the Day-2 hijack, which produces the same commits.
+- **Offline non-admin race heals; offline admin race (residual):** a reader or writer that picked up bare S locally before receiving Olga's revoke drops bare S once Olga's revoke arrives. An admin that was offline for Olga's revoke and writes a vouch naming S before syncing T does not pull S into T by naming it alone, unless S is already tracked on T.
+- **Leave-before-sync race (residual):** if F leaves T and replaces its keys before the leave reaches a node, that node sees S before the leave and sees a local fork without pushing bare S to nodes that heard the leave first.
+- **Re-granting a departed mint admin:** works cleanly with no fork and no circular vouch, since the new grant and commits under it act going forward only.
 - **Hostile departed mint admin:** can still actively push an answer + S (or a backdated revoke under old keys, `any_ex_admin_forks_a_thing_by_an_earlier_date`) to fork T for newcomers. This is mathematically unavoidable without an external witness or chain (notes/impossible.md).
 
 ## Next steps (model and attack first)
-Before updating spec or code, model and independently attack per-thing succession tracking in `core/test/actor-model`:
-1. Remove `Rule::Mine` and add per-thing succession tracking (refusing bare S when F has no role on T on any side; accepting S with a role commit signed by S's new keys or an admin grant naming S).
+Model and independently attack this design in `core/test/actor-model` before updating spec or code:
+1. Remove `Rule::Mine`, add per-thing succession tracking (reader/writer own-reading refusal + dropping bare S; blind-store open-reading refusal + keeping already-held S; accepting S with an explicit answer for S), scope lists/vouches to T's tracked successions, and make re-grants + ordinary commits under them act going forward only.
 2. Verify all stories in `core/test/actor-model/tests/mint_admin.rs` pass with `FINE` (no fork, no pending, blind store does not serve F), including when Olga or Dan also hold S from another thing.
-3. Model and attack the tricky cases:
-   - offline reader/writer dropping bare S after receiving Olga's revoke (and checking interaction with sync / judging-again);
-   - offline admin race (and whether waiting a complete pass before vouching against bare S narrows it safely);
-   - re-granting a departed mint admin after key rotation;
-   - a succession that entered T *before* F was revoked while still unanswered;
-   - hostile rival successions after F left T vs. while F still has a role on T;
-   - blind store refusal of bare S vs. acceptance of S + F's answer in an active hijack.
+3. Model and attack the hard cases:
+   - Day-2 hijack after S reached Olga, Dan and the blind store (verifying all three block the hijack and F's late-syncing node still answers);
+   - hijack split (Node 1 had S first, Node 2 had hijack first, then F answers and Node 2 sees the fork);
+   - offline reader/writer dropping bare S after receiving Olga's revoke;
+   - re-granting a departed mint admin at newer keys and writing ordinary commits under the new grant (verifying no fork and no circularity);
+   - hostile rival successions after F left T vs. while F still has a role on T.
