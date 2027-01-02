@@ -129,7 +129,8 @@ impl Value {
     }
 
     // Structure helpers (spec/wire.md §1): each crate maps `None` to its own error.
-    /// A uint, saturating at `i64::MAX` (structure uints stay below 2^63).
+    /// A uint of a structure, which stays below 2^63: above that it is saturated, so a value of a user's is no such.
+    #[doc(hidden)]
     pub fn uint(n: u64) -> Value {
         Value::Int(i64::try_from(n).unwrap_or(i64::MAX))
     }

@@ -2,6 +2,7 @@
 //! its writer, and whoever may goes on.
 
 use super::*;
+use osis_schema::codec::Uint;
 use osis_base::{Clock, KeyId, Value};
 use osis_commit::CommitBlob;
 use osis_crdt::{Op, PathOp, PathSeg};
@@ -30,7 +31,7 @@ fn showing(pack: &Package, keep: &[&str]) -> Package {
 
 /// A key record of `t` by one who made `key`, and its ID.
 fn record(t: &Tid, key: &DataKey, n: u64) -> (KeyId, ct::KeyRecord) {
-    let r = ct::KeyRecord { suite: 1, n, check: key.check(t), floor: 0, base: None };
+    let r = ct::KeyRecord { suite: 1.into(), n: Uint::new(n).unwrap(), check: key.check(t), floor: 0.into(), base: None };
     (osis_keys::key_id(t, &r), r)
 }
 
@@ -100,7 +101,7 @@ fn a_key_numbered_past_its_basis() {
     let t = w.is("t");
     w.lies(1, "t", |k, keys, _| {
         let mut r = keys.records.remove(k).unwrap();
-        r.n = u64::MAX;
+        r.n = Uint::capped(u64::MAX);
         keys.records.insert(osis_keys::key_id(&t, &r), r);
     });
     w.tell();

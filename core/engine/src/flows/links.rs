@@ -265,7 +265,7 @@ impl Engine {
             Ending::Link(l) => self.end_link(l),
             Ending::Left(t, a) => match self.core.grant_now(t, a) {
                 None => self.lower(t, &Lowering { actor: *a, new: None, retain: Some(false) }),
-                Some(g) => self.grant(t, *a, &Grant { role: g.role, may_grant: false, floor: g.floor }),
+                Some(g) => self.grant(t, *a, &Grant { may_grant: false, ..crate::apply::validity::schema_grant(&g) }),
             },
         }
     }

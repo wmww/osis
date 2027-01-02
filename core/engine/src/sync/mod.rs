@@ -281,7 +281,8 @@ impl Engine {
             Some(v) => <ct::Caps as osis_schema::Codec>::from_value(&v).unwrap_or_default(),
             None => ct::Caps::default(),
         };
-        Ok(Arc::new(Caps { policy: c.policy, things: c.things.into_iter().map(|(t, x)| (t.0, ThingCaps { entries: x.entries, bytes: x.bytes })).collect() }))
+        let things = c.things.into_iter().map(|(t, x)| (t.0, ThingCaps { entries: x.entries.get(), bytes: x.bytes.get() })).collect();
+        Ok(Arc::new(Caps { policy: c.policy.into_iter().map(|(k, n)| (k, n.get())).collect(), things }))
     }
 
     /// Whether blob `b` carries a record kept only for its entry here (`Loose`).

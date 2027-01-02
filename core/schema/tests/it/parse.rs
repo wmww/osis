@@ -133,6 +133,7 @@ fn validation_rules() {
         ("type x = struct { a 0: int = 1 }; type y = struct { b 0: x = {} };", "lacks field a"),
         ("type x = struct { a 0: option<int> = some(1) }; type y = struct { b 0: x = {} };", "lacks field a"),
         ("type x = struct { a 0: int, reserved 9223372036854775808 };", "out of range"),
+        ("type x = struct { a 0: float = 9007199254740993 };", "no float is 9007199254740993"),
         ("purge_by(writer) ephemeral aspect x:a+.0: int;", "takes no purge_by"),
         ("expires(5s) ephemeral signal x:a+~0: int;", "nothing to expire"),
         ("ephemeral aspect x+.0: int;", "core aspects are durable"),

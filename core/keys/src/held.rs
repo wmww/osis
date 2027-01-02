@@ -51,7 +51,7 @@ pub struct Said {
 impl Said {
     /// Role commit `commit`'s, by its header and its parts as held: `keys`.
     pub fn of(own: Counts, commit: CommitId, supersedes: &[KeyId], keys: &Keys, untrue: Found) -> Said {
-        let record = |r: &KeyRecord| Record { n: r.n, floor: r.floor, derived: r.base.is_some(), commits: [commit].into() };
+        let record = |r: &KeyRecord| Record { n: r.n.get(), floor: r.floor.get(), derived: r.base.is_some(), commits: [commit].into() };
         Said {
             own,
             supersedes: supersedes.to_vec(),

@@ -8,6 +8,7 @@ use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
 use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
+use osis_schema::codec::Uint;
 use osis_base::{ActorId, Tid, CommitId, Role};
 use osis_keys::Readers;
 use osis_perm::{Grant as PermGrant, WriteId};
@@ -85,7 +86,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<ActorId>, target: Ti
     let keys = match grant.role >= Role::Read {
         false => None,
         true => {
-            let floor = grant.floor.unwrap_or(0).max(author_floor);
+            let floor = grant.floor.map_or(0, Uint::get).max(author_floor);
             let mut w = KeyWrite::new(&tx.core.st, target, |r: &mut Readers| {
                 r.insert(actor, floor);
             });

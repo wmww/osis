@@ -9,7 +9,7 @@ use osis_base::{ActingKeyId, Ak, BlobId, CommitId, KeyId, Float, Ref, Role, Stro
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A type a key's value or a path's position reads and writes as: `Value` for any value, the plain
-/// types (`String`, `bool`, `i64`, `u64`, `f64`, `Vec<u8>`), references (`Strong`, `Weak`, `Ref`), `Option`, `Vec`, sets and maps of
+/// types (`String`, `bool`, `i64`, `f64`, `Vec<u8>`), references (`Strong`, `Weak`, `Ref`), `Option`, `Vec`, sets and maps of
 /// those, and what a schema generates.
 pub trait Codec: Sized {
     /// `from_value` validates the raw value completely, so typed keys skip the schema's typed
@@ -92,34 +92,58 @@ impl Codec for f64 {
     }
 }
 
-impl Codec for u64 {
-    fn to_value(&self) -> Value {
-        Value::Int(i64::try_from(*self).unwrap_or(i64::MAX))
+/// A number from 0 to 2^63 - 1, which an int holds (spec/data-model.md §5): core's own counts. A `u64` holds as many
+/// again that no int does, so it is no `Codec`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Uint(u64);
+
+impl Uint {
+    /// `None` above 2^63 - 1.
+    pub fn new(n: u64) -> Option<Uint> {
+        i64::try_from(n).is_ok().then_some(Uint(n))
     }
-    fn from_value(v: &Value) -> Result<u64, PathError> {
-        match v {
-            Value::Int(i) if *i >= 0 => Ok(i.unsigned_abs()),
-            _ => Err(mismatch("non-negative int")),
-        }
+    /// `n`, or 2^63 - 1 where that is less: of a number that came of a `Uint`, or a bound above which there is nothing.
+    pub fn capped(n: u64) -> Uint {
+        Uint(n.min(i64::MAX as u64))
+    }
+    pub fn get(self) -> u64 {
+        self.0
     }
 }
 
+impl From<u32> for Uint {
+    fn from(n: u32) -> Uint {
+        Uint(n.into())
+    }
+}
+
+impl Codec for Uint {
+    fn to_value(&self) -> Value {
+        Value::uint(self.0)
+    }
+    fn from_value(v: &Value) -> Result<Uint, PathError> {
+        v.as_uint().map(Uint).ok_or_else(|| mismatch("non-negative int"))
+    }
+}
+
+// (a time above 2^63 - 1 is written as that: issues/a-time-past-the-last-int.md)
 impl Codec for Time {
     fn to_value(&self) -> Value {
-        self.0.to_value()
+        Value::uint(self.0)
     }
     fn from_value(v: &Value) -> Result<Time, PathError> {
-        u64::from_value(v).map(Time)
+        Uint::from_value(v).map(|n| Time(n.0))
     }
 }
 
 #[doc(hidden)]
 impl Codec for Ts {
     fn to_value(&self) -> Value {
-        self.to_u64().to_value()
+        Value::uint(self.to_u64())
     }
     fn from_value(v: &Value) -> Result<Ts, PathError> {
-        Ts::from_u64(u64::from_value(v)?).ok_or_else(|| mismatch("ts"))
+        Ts::from_u64(Uint::from_value(v)?.0).ok_or_else(|| mismatch("ts"))
     }
 }
 
@@ -267,8 +291,13 @@ pub mod rt {
     pub use osis_base::Value;
     use super::*;
 
+    /// A literal field ID, refused as it is compiled where no int holds it.
+    pub const fn field_id(id: u64) -> u64 {
+        assert!(id <= i64::MAX as u64, "a field ID above 2^63 - 1");
+        id
+    }
     pub fn struct_value(fields: Vec<(u64, Value)>) -> Value {
-        Value::Map(fields.into_iter().map(|(id, v)| (id.to_value(), v)).collect())
+        Value::Map(fields.into_iter().map(|(id, v)| (Value::uint(id), v)).collect())
     }
     pub fn struct_map(v: &Value) -> Result<&osis_base::ValueMap, PathError> {
         match v {
@@ -277,7 +306,7 @@ pub mod rt {
         }
     }
     pub fn field<T: Codec>(m: &osis_base::ValueMap, id: u64) -> Result<T, PathError> {
-        let x = m.get(&id.to_value()).ok_or_else(|| PathError::new(crate::Path::root(), PathErrorKind::MissingField(id)))?;
+        let x = m.get(&Value::uint(id)).ok_or_else(|| PathError::new(crate::Path::root(), PathErrorKind::MissingField(id)))?;
         T::from_value(x).map_err(|e| e.within(Step::Field(id)))
     }
     pub fn payload<T: Codec>(case: u64, p: &Option<Box<Value>>) -> Result<T, PathError> {
@@ -307,7 +336,7 @@ macro_rules! codec_struct {
         #[doc(hidden)]
         impl $(<$($g: $crate::Codec),*>)? $crate::Codec for $name $(<$($g),*>)? {
             fn to_value(&self) -> $crate::codec::rt::Value {
-                $crate::codec::rt::struct_value(vec![$(($id, $crate::Codec::to_value(&self.$f))),*])
+                $crate::codec::rt::struct_value(vec![$((const { $crate::codec::rt::field_id($id) }, $crate::Codec::to_value(&self.$f))),*])
             }
             #[allow(unused_variables)]
             fn from_value(v: &$crate::codec::rt::Value) -> ::core::result::Result<Self, $crate::PathError> {

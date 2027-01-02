@@ -2,7 +2,7 @@
 //! spec/wire.md §3) and their typed keys. Byte lengths the spec fixes are enforced here (a wrong
 //! length is a type mismatch); unknown agility cases are `UnknownCase` (parked).
 
-use crate::codec::{Codec, mismatch, rt};
+use crate::codec::{Codec, Uint, mismatch, rt};
 use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
@@ -80,13 +80,13 @@ codec_struct! {
     /// A role grant; `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md
     /// §8).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Grant { 0 role: Role, 1 may_grant: bool, 2 floor: Option<u64> }
+    pub struct Grant { 0 role: Role, 1 may_grant: bool, 2 floor: Option<Uint> }
 }
 codec_struct! {
     /// One data key as everyone holding the grants sees it (spec/keys.md §1); `base`: the mint
     /// admin's acting key for read it derives from (spec/keys.md §2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 floor: u64, 4 base: Option<ActingKeyId> }
+    pub struct KeyRecord { 0 suite: Uint, 1 n: Uint, 2 check: [u8; 32], 3 floor: Uint, 4 base: Option<ActingKeyId> }
 }
 codec_struct! {
     /// A seal, by the key it holds and its actor.
@@ -161,13 +161,13 @@ codec_struct! {
 codec_struct! {
     /// One thing's limits at a node keeping it in a blind store, in place of the policy's.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct ThingCaps { 0 entries: u64, 1 bytes: u64 }
+    pub struct ThingCaps { 0 entries: Uint, 1 bytes: Uint }
 }
 codec_struct! {
     /// A node's entry in `caps^.0` (spec/data-model.md §9): what peers may make the node store of
     /// the units it keeps in a blind store; per-thing limits apply to each unit the thing owns.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Caps { 0 policy: BTreeMap<String, u64>, 1 things: BTreeMap<Weak, ThingCaps> }
+    pub struct Caps { 0 policy: BTreeMap<String, Uint>, 1 things: BTreeMap<Weak, ThingCaps> }
 }
 codec_struct! {
     /// A program that may use the node from elsewhere (`CLIENTS`): the hash of the secret it shows (`Secret::hash`), until when it may
@@ -192,7 +192,7 @@ impl Codec for crate::History {
     fn to_value(&self) -> Value {
         match self {
             crate::History::Forever => rt::enum_value(0, None),
-            crate::History::AfterReplaced(d) => rt::enum_value(1, Some(d.to_value())),
+            crate::History::AfterReplaced(d) => rt::enum_value(1, Some(Value::uint(*d))),
         }
     }
     fn from_value(v: &Value) -> Result<crate::History, PathError> {
@@ -200,19 +200,35 @@ impl Codec for crate::History {
             Value::Enum(0, None) => Ok(crate::History::Forever),
             Value::Enum(1, p) => {
                 let d: &Value = p.as_deref().ok_or_else(|| PathError::new(Path::root(), PathErrorKind::MissingPayload(1)))?;
-                u64::from_value(d).map(crate::History::AfterReplaced).map_err(|e| e.within(crate::Step::Case(1)))
+                Uint::from_value(d).map(|d| crate::History::AfterReplaced(d.get())).map_err(|e| e.within(crate::Step::Case(1)))
             }
             _ => Err(rt::unknown_case(v)),
         }
     }
 }
-codec_struct! {
-    /// What a thing promises for replaced content of an aspect (`history`, absent: none
-    /// promised), the expiry a writer gives its writes there as a duration from the write (none:
-    /// no expiry), `final`: a writer refuses to replace a fire there, and `purge_on_replace`:
-    /// its writers' deltas there are purged on replace, whatever `history` says.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct RetentionEntry { 0 history: Option<crate::History>, 1 expires: Option<u64>, 2 r#final: bool, 3 purge_on_replace: bool }
+/// What a thing promises for replaced content of an aspect (`history`, absent: none
+/// promised), the expiry a writer gives its writes there as a duration from the write (none:
+/// no expiry), `final`: a writer refuses to replace a fire there, and `purge_on_replace`:
+/// its writers' deltas there are purged on replace, whatever `history` says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RetentionEntry {
+    pub history: Option<crate::History>,
+    pub expires: Option<u64>,
+    pub r#final: bool,
+    pub purge_on_replace: bool,
+}
+
+/// A duration that no int holds is written as the longest one does, which no writer may set (`FOREVER`: spec/history.md §3 The
+/// setting), so a setting of one is refused and never kept as another.
+#[doc(hidden)]
+impl Codec for RetentionEntry {
+    fn to_value(&self) -> Value {
+        rt::struct_value(vec![(0, self.history.to_value()), (1, self.expires.map(Value::uint).to_value()), (2, self.r#final.to_value()), (3, self.purge_on_replace.to_value())])
+    }
+    fn from_value(v: &Value) -> Result<RetentionEntry, PathError> {
+        let m = rt::struct_map(v)?;
+        Ok(RetentionEntry { history: rt::field(m, 0)?, expires: rt::field::<Option<Uint>>(m, 1)?.map(Uint::get), r#final: rt::field(m, 2)?, purge_on_replace: rt::field(m, 3)? })
+    }
 }
 
 impl From<crate::History> for RetentionEntry {
@@ -404,7 +420,7 @@ impl Codec for Notification {
     fn to_value(&self) -> Value {
         // a kind this build does not know is never written: written, it would be a fire of none
         let kind = self.kind.as_ref().map_or(Value::Enum(u64::MAX, None), Codec::to_value);
-        rt::struct_value(vec![(0, kind), (1, self.message.to_value()), (2, self.details.to_value()), (3, self.count.to_value()), (4, self.first.to_value()), (5, self.last.to_value()), (6, self.things.to_value()), (7, self.actors.to_value()), (8, self.commit.to_value())])
+        rt::struct_value(vec![(0, kind), (1, self.message.to_value()), (2, self.details.to_value()), (3, Value::uint(self.count)), (4, self.first.to_value()), (5, self.last.to_value()), (6, self.things.to_value()), (7, self.actors.to_value()), (8, self.commit.to_value())])
     }
     fn from_value(v: &Value) -> Result<Notification, PathError> {
         let m = rt::struct_map(v)?;
@@ -417,7 +433,7 @@ impl Codec for Notification {
             Some(_) => return Err(mismatch("enum").within(crate::Step::Field(0))),
             None => return Err(PathError::new(Path::root(), PathErrorKind::MissingField(0))),
         };
-        Ok(Notification { kind, message: rt::field(m, 1)?, details: rt::field(m, 2)?, count: rt::field(m, 3)?, first: rt::field(m, 4)?, last: rt::field(m, 5)?, things: rt::field(m, 6)?, actors: rt::field(m, 7)?, commit: rt::field(m, 8)? })
+        Ok(Notification { kind, message: rt::field(m, 1)?, details: rt::field(m, 2)?, count: rt::field::<Uint>(m, 3)?.get(), first: rt::field(m, 4)?, last: rt::field(m, 5)?, things: rt::field(m, 6)?, actors: rt::field(m, 7)?, commit: rt::field(m, 8)? })
     }
 }
 

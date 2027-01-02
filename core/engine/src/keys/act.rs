@@ -7,6 +7,7 @@ use crate::engine::maps::JSet;
 use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
+use osis_schema::codec::Uint;
 use osis_base::memo::{Effects, Verdicts};
 use osis_base::{Gives, SuccessionId, ActorId, ActingKeyId, CommitId, KeyId, ActingKeySet, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
@@ -432,10 +433,10 @@ impl KeyWrite {
     }
 
     /// A new key, superseding every current one; `anew`: for a grant without history. Its `n`.
-    pub(crate) fn rotate(&mut self, tx: &mut Tx<'_>, anew: bool) -> Result<u64> {
+    pub(crate) fn rotate(&mut self, tx: &mut Tx<'_>, anew: bool) -> Result<Uint> {
         let readers = self.readers.clone();
         let (id, made) = self.with(tx, |w, _| w.rotate(&readers, anew))?;
-        let n = made.keys.records.get(&id).map_or(1, |r| r.n);
+        let n = made.keys.records.get(&id).map_or(1.into(), |r| r.n);
         self.made = merged(std::mem::take(&mut self.made), made);
         Ok(n)
     }

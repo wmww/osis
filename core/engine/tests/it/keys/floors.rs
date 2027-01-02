@@ -90,7 +90,7 @@ fn on_t(w: &mut World) -> Vec<Package> {
 #[test]
 fn a_grant_with_a_floor_above_every_key() {
     let mut w = shared(4, &[("#1", Admin), ("#2", Write)]);
-    w.grants_with(1, "t", "#3", &ct::Grant { floor: Some(1 << 40), ..grant(Read) }, History::All);
+    w.grants_with(1, "t", "#3", &ct::Grant { floor: osis_schema::codec::Uint::new(1 << 40), ..grant(Read) }, History::All);
     w.tell();
     let before = w.rotations(0, "t");
     w.writes(2, "t", "two").unwrap();

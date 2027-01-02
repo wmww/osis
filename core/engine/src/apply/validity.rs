@@ -8,6 +8,7 @@ use crate::engine::held::{Grants, Point};
 use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, State, Tx, View};
 use crate::error::{Error, Result};
+use osis_schema::codec::Uint;
 use osis_base::{ActorId, Ak, CommitId, Role, Tid, Value};
 use osis_commit::{Decoded, Header, Kind};
 use osis_crdt::{Dot, Fragment};
@@ -32,12 +33,12 @@ pub(crate) fn grant_of(v: &Value) -> Option<Grant> {
 
 /// A grant's value as the walk reads it.
 pub(crate) fn perm_grant(e: &ct::Grant) -> Grant {
-    Grant { role: e.role, may_grant: e.may_grant, floor: e.floor }
+    Grant { role: e.role, may_grant: e.may_grant, floor: e.floor.map(Uint::get) }
 }
 
 /// The value perm's grant reads back as (`perm_grant`).
 pub(crate) fn schema_grant(e: &Grant) -> ct::Grant {
-    ct::Grant { role: e.role, may_grant: e.may_grant, floor: e.floor }
+    ct::Grant { role: e.role, may_grant: e.may_grant, floor: e.floor.map(Uint::capped) }
 }
 
 /// The header's list (inline, or resolved from its link), sharing its IDs.

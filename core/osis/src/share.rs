@@ -5,6 +5,7 @@
 use crate::error::{Error, Result};
 use crate::handle::{Osis, Reads, sync_err};
 use crate::read::Grant;
+use osis_schema::codec::Uint;
 use osis_base::{ActorId, Role, Tid, Time};
 use osis_engine::flows;
 use osis_schema::core_types as ct;
@@ -410,7 +411,7 @@ impl Osis {
 
 /// `Osis::set_role` to a role.
 fn give(e: &mut osis_engine::Engine, thing: Tid, actor: ActorId, g: Grant, o: RoleOpts) -> Result<()> {
-    let cur = e.grants(&thing).remove(&actor).map(|c| ct::Grant { role: c.role, may_grant: c.may_grant, floor: c.floor });
+    let cur = e.grants(&thing).remove(&actor).map(|c| ct::Grant { role: c.role, may_grant: c.may_grant, floor: c.floor.map(Uint::capped) });
     if !g.history && cur.as_ref().is_some_and(|c| c.floor.is_none()) {
         return Err(Error::Invalid(format!("{actor} already reads what was written on {thing} before: showing it is never undone")));
     }

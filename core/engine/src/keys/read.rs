@@ -187,7 +187,7 @@ impl State {
             let false_one = |(k, r): (&KeyId, &osis_schema::core_types::KeyRecord)| r.base.is_some_and(|b| derived.values().any(|x| x.0 == b) && !derived.contains_key(k));
             // one superseding a derived key recorded beside it is the thing's second at its first role commit
             let beside = u64::from(records.clone().any(|(_, r)| r.base.is_some()));
-            let bounded = records.clone().filter(|(_, r)| r.base.is_none()).all(|(_, r)| out.log.bounds(c, r.n.saturating_sub(beside)));
+            let bounded = records.clone().filter(|(_, r)| r.base.is_none()).all(|(_, r)| out.log.bounds(c, r.n.get().saturating_sub(beside)));
             let sound = bounded && !records.clone().any(false_one);
             let counts = |by, falls: &dyn Fn(&CommitId) -> bool| match sound && self.key_part_valid(by, c, m, ai) {
                 true => out.log.counts(c, |e| !falls(e)),

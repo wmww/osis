@@ -81,16 +81,16 @@ pub fn well_formed(thing: &Tid, supersedes: &[KeyId], keys: &Keys, secrets: Opti
         return bad("two new keys");
     }
     for (id, r) in &keys.records {
-        if r.suite != u64::from(osis_crypto::SUITE_1) {
-            return Err(Error::Suite(r.suite));
+        if r.suite.get() != u64::from(osis_crypto::SUITE_1) {
+            return Err(Error::Suite(r.suite.get()));
         }
         if key_id(thing, r) != *id {
             return bad("a record under another ID");
         }
-        if r.n == 0 || r.floor > r.n {
+        if r.n.get() == 0 || r.floor > r.n {
             return bad("a record's n and floor");
         }
-        if r.base.is_some() && (r.n != 1 || r.floor != 0) {
+        if r.base.is_some() && (r.n.get() != 1 || r.floor.get() != 0) {
             return bad("a derived key's record");
         }
     }

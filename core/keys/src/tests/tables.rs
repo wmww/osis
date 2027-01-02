@@ -270,7 +270,7 @@ fn spent_keys() {
 
 /// A part recording one key of thing 1, sealed to actor 2, carrying an older key.
 fn part() -> (Keys, Secrets, KeyId) {
-    let r = KeyRecord { suite: 1, n: 2, check: [3; 32], floor: 0, base: None };
+    let r = KeyRecord { suite: 1.into(), n: 2.into(), check: [3; 32], floor: 0.into(), base: None };
     let id = key_id(&tid(1), &r);
     let to_two = at(id, act(2));
     let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(to_two, aids(&[20]))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
@@ -292,12 +292,12 @@ fn refiled(k: &mut Keys, f: impl FnOnce(&mut KeyRecord)) {
 fn refused_parts() {
     type Change = fn(&mut Keys, &mut Secrets);
     let table: &[(&str, Change)] = &[
-        ("a record under another ID", |k, _| k.records.values_mut().for_each(|r| r.floor = 1)),
-        ("a record's n and floor", |k, _| refiled(k, |r| r.n = 0)),
-        ("a record's n and floor", |k, _| refiled(k, |r| r.floor = 3)),
-        ("two new keys", |k, _| { let mut other = k.clone(); refiled(&mut other, |r| r.n = 7); k.records.extend(other.records) }),
+        ("a record under another ID", |k, _| k.records.values_mut().for_each(|r| r.floor = 1.into())),
+        ("a record's n and floor", |k, _| refiled(k, |r| r.n = 0.into())),
+        ("a record's n and floor", |k, _| refiled(k, |r| r.floor = 3.into())),
+        ("two new keys", |k, _| { let mut other = k.clone(); refiled(&mut other, |r| r.n = 7.into()); k.records.extend(other.records) }),
         ("a derived key's record", |k, _| refiled(k, |r| r.base = Some(aid(1)))),
-        ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n, r.floor) = (Some(aid(1)), 1, 1))),
+        ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n, r.floor) = (Some(aid(1)), 1.into(), 1.into()))),
         ("what a seal is to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
         ("seals and what they are to", |k, _| drop(k.sealed_to.insert(at(key(1), act(3)), aids(&[20])))),
         ("seals and what they are to", |_, s| s.seals.clear()),
@@ -317,7 +317,7 @@ fn refused_parts() {
         assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Malformed(what)), "row {i}");
     }
     let (mut k, s, _) = part();
-    refiled(&mut k, |r| r.suite = 2);
+    refiled(&mut k, |r| r.suite = 2.into());
     assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));
 }
 
@@ -345,7 +345,7 @@ fn what_needs_write() {
     assert!(needs(&(keys, secrets), &granted), "a rotation");
     // recording a derived key with the mint admin's seal and history
     let (mut keys, mut secrets, id) = part();
-    refiled(&mut keys, |r| (r.base, r.n) = (Some(aid(20)), 1));
+    refiled(&mut keys, |r| (r.base, r.n) = (Some(aid(20)), 1.into()));
     let frozen = *keys.records.keys().next().unwrap();
     keys.sealed_to = [(at(frozen, act(2)), aids(&[20]))].into();
     secrets.seals = secrets.seals.into_values().zip([act(2), act(7)]).map(|(v, a)| (at(frozen, a), v)).collect();

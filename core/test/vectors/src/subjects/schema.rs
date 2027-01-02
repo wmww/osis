@@ -18,11 +18,11 @@ fn tid(n: u8) -> Tid {
 fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let grant = |role| Grant { role, may_grant: false, floor: None };
     let act = |n| ActorId::from_bytes([n; 32]);
-    let grants: Grants = BTreeMap::from([(act(5), Grant { may_grant: true, floor: Some(3), ..grant(Role::Write) }), (ActorId::PUBLIC, grant(Role::Read)), (act(6), grant(Role::Admin))]);
+    let grants: Grants = BTreeMap::from([(act(5), Grant { may_grant: true, floor: Some(3.into()), ..grant(Role::Write) }), (ActorId::PUBLIC, grant(Role::Read)), (act(6), grant(Role::Admin))]);
     let of = |n| ActingKeyId([n; 32]);
     let sealed = || Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))));
     let key = |n| KeyId([n; 32]);
-    let record = |n, floor, base| KeyRecord { suite: 1, n, check: [8; 32], floor, base };
+    let record = |n: u32, floor: u32, base| KeyRecord { suite: 1.into(), n: n.into(), check: [8; 32], floor: floor.into(), base };
     let seal_to = |actor| SealId { key: key(1), actor };
     let keys = Keys {
         records: BTreeMap::from([(key(1), record(2, 1, None)), (key(2), record(1, 0, Some(of(3))))]),
@@ -48,7 +48,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         ("tag", "tag.0", TAG.encode(&Tag { color: Some("#ff8800".into()) })),
         ("dial", "dial.0", DIAL.encode(&BTreeMap::from([([35; 32], Dial { key: vec![36; 32], urls: vec!["peer://203.0.113.7:4040".to_string()] })]))),
         ("settings", "settings^.0", SETTINGS.encode(&tid(37).into())),
-        ("caps", "caps^.0", CAPS.encode(&BTreeMap::from([(act(38), Caps { policy: BTreeMap::from([("cap_bytes".to_string(), 1000)]), things: BTreeMap::from([(tid(33).into(), ThingCaps { entries: 5, bytes: 6 })]) })]))),
+        ("caps", "caps^.0", CAPS.encode(&BTreeMap::from([(act(38), Caps { policy: BTreeMap::from([("cap_bytes".to_string(), 1000.into())]), things: BTreeMap::from([(tid(33).into(), ThingCaps { entries: 5.into(), bytes: 6.into() })]) })]))),
         ("clients", "clients^.0", CLIENTS.encode(&BTreeMap::from([(act(34), Client { secret_hash: [35; 32], until: Some(Time(1_700_000_000_000)), thing: tid(36).into() })]))),
     ]
 }

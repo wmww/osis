@@ -10,6 +10,7 @@ use crate::{Readers, Ring};
 use osis_base::{ActorId, ActingKeyId, KeyId, Tid, encode};
 use osis_crypto::{CryptoRng, DataKey, SUITE_1, SealSlot, Secret32, make_seal, seal_hidden, seal_history};
 use osis_schema::Codec;
+use osis_schema::codec::Uint;
 use osis_schema::core_types::{Hidden, HistoryEntry, KeyRecord, Keys, SealId, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,7 +51,8 @@ impl KeyWriter<'_> {
         let Plan { n, floor, supersedes, seals } = plan(self.keys, readers, self.actors, anew);
         let key = DataKey::new(Secret32::random(self.rng));
         let mut out = Made { supersedes: supersedes.into_iter().collect(), ..Made::default() };
-        let id = self.record(&mut out, &key, KeyRecord { n, floor, ..blank(&key, &self.thing) });
+        let (Some(n), Some(least)) = (Uint::new(n), Uint::new(floor)) else { return Err(Error::Unable("a key after the last number there is")) };
+        let id = self.record(&mut out, &key, KeyRecord { n, floor: least, ..blank(&key, &self.thing) });
         for (actor, to) in seals {
             self.seal(&mut out, &key, Seal { key: id, actor, to })?;
         }
@@ -166,5 +168,5 @@ pub fn hide(ring: &Ring, thing: &Tid, ak: &str, key: &KeyId, value: &impl Codec,
 
 /// The record of `key` as the first of `thing`.
 fn blank(key: &DataKey, thing: &Tid) -> KeyRecord {
-    KeyRecord { suite: u64::from(SUITE_1), n: 1, check: key.check(thing), floor: 0, base: None }
+    KeyRecord { suite: u32::from(SUITE_1).into(), n: 1.into(), check: key.check(thing), floor: 0.into(), base: None }
 }

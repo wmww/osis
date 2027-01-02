@@ -476,8 +476,16 @@ fn lit_value(s: &Schema, work: &mut usize, lit: &Lit, ty: &Type) -> Result<Value
         (Type::Any, _) => any_value(lit)?,
         (Type::Int, Lit::Int(n)) => Value::Int(int(n)?),
         (Type::Float, Lit::Float(f)) => Value::float(*f),
-        #[allow(clippy::cast_precision_loss)]
-        (Type::Float, Lit::Int(n)) => Value::float(int(n)? as f64),
+        (Type::Float, Lit::Int(n)) => {
+            #[allow(clippy::cast_precision_loss)]
+            let f = int(n)? as f64;
+            // (every float of such a size is whole)
+            #[allow(clippy::cast_possible_truncation)]
+            if f as i128 != *n {
+                return Err(format!("no float is {n}"));
+            }
+            Value::float(f)
+        }
         (Type::String | Type::Text, Lit::Str(x)) => Value::Str(x.clone()),
         (Type::Blob, Lit::Hex(b)) => Value::Bytes(b.clone()),
         (Type::Bool, Lit::Bool(b)) => Value::Bool(*b),

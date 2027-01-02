@@ -553,9 +553,9 @@ fn a_nodes_caps_are_its_actors_entry() {
     let a = db(1);
     let t = a.commit_with(|w| w.create_held()).unwrap();
     a.commit_with(|w| w.at(a.node_root(), ct::SETTINGS).set(&osis::Weak(t))).unwrap();
-    let caps = ct::Caps { policy: [("bytes".to_string(), 7)].into(), ..Default::default() };
+    let caps = ct::Caps { policy: [("bytes".to_string(), 7.into())].into(), ..Default::default() };
     a.commit_with(|w| w.at(t, ct::CAPS).path(osis::p![a.actor()]).set(&caps)).unwrap();
-    assert_eq!(a.engine(|e| e.caps()).unwrap().policy, caps.policy);
+    assert_eq!(a.engine(|e| e.caps()).unwrap().policy, [("bytes".to_string(), 7)].into());
 }
 
 // notes/api-design.md, What is not known is said: ending a link this node knows nothing of says so, and one whose end is held is over.
