@@ -33,7 +33,7 @@ impl S {
     }
     fn rival(&mut self, ts: u64) -> Id {
         let (a, n) = (self.a, self.w.commits.len());
-        self.g.push(Commit { on: a, author: F, keys: [FIRST].into(), level: Admin, ts, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![Seal { of: F, set: n, role: Admin, to: MAL, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
+        self.g.push(Commit { on: a, author: F, keys: [FIRST].into(), level: Admin, ts, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![Seal { of: F, set: n, role: Admin, had: Admin, to: MAL, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
     }
     fn put_out(&mut self) -> Id { let a = self.a; self.g.act(ANN, a, Kind::Lower(MAL, None)).unwrap(); self.next() }
     fn next(&self) -> Id { (0..self.w.commits.len()).rev().find(|&c| self.w.is_next(c)).unwrap() }

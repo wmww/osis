@@ -95,9 +95,11 @@ How each is read:
 - **Whether who made an end is in** can be told by who is behind the actor that they came by. To others it is its keys that say so, and once these are replaced nothing does. So whoever can tell gives their word for the end, as for any commit by replaced keys, once.
 - **Who is not behind H** cannot tell one end of H from another, so none is out of date to them for a rival. They seal to the keys that the newest grant to H is to, as rule 5 has it: no rival made from older keys than those gets a seed. Where that leaves several, they go by what came first. Nor can they tell why H was left out: to them that is over once H has other keys.
 - **Left out stays so down the line**: a new key leaves out whom all that it replaces left out.
+- **What another side went on from is this side's end still.** Who goes by a rival of H's keys takes what is done by H's own for another side's, and not for the work of somebody who is out: a fork of H's keys is a fork as any, and shown.
 - **Levels** go each by itself: a seed for read may go where that for admin may not.
 - **A seal to several keys together is good while one of them is**, as whoever opens it has that one. An actor that no longer opens it by its current keys alone is given another.
-- **The end that stays** in a join is, of several good ones, that by the last of those who made them, in an order of people that is the same for all. They write the join; where an end is open to who is out, anybody does.
+- **The end that stays** in a join is, of several good ones, that by the last of those who made them, in an order of people that is the same for all. They write the join; where an end is open to who is out, anybody does. All who can tell know which it will be, among those that open to them, so what is sealed to one that will not stay is not good from the start, and not only once the join is there.
+- **A key that is there already is given to new ones only after a pass**: whoever made H's new keys seals F's older ones to them once others could answer, as another end of H's may be the one that stays, and a good key of F's would be spoiled with it. What is made at once is sealed to each other at once.
 - **A join** asks only about commits by the keys that go. It is another side's, or nobody's, where the keys that stay are.
 - **Who is in by an actor alone waits** where the keys speak of that actor. Were they to go on from older keys, two such people would do so in turn for ever. So an admin who says falsely that H's keys were not good keeps F's from those who are in by H alone, until she is put out. Who is in by their own key waits for nobody, as nothing can be wrong with theirs.
 
@@ -108,13 +110,12 @@ How each is read:
 #### Why it comes to rest
 Argued. Let no role commit come any more, no reading of who is in change, and every write reach everybody at some time. Writes may be made apart, and all at the same moment.
 
-- **What is good stays.** A good key is sealed to good ones only. None of them is replaced, as 10 replaces what is not good and what leads to that, and a join touches no keys. So an actor that once has a good end, known to all, has it for good.
-- **Each exchange gives one more actor a good end.** Take those who replace keys before they hear of each other, and the last of them in the order of people. What that person wrote at once is sealed to good keys and to each other alone, and by 10 theirs stays for every actor that they replaced.
-- **Who is in question is left out once.** The first key that says so has every later one say so, by 12, whoever makes it. So two sides take one turn each.
+- **What is good stays.** A good key is sealed to good ones only, none of which is replaced: 10 replaces what is not good and what leads to that, and a join touches no keys. Nothing that may yet go is added to it, as a seed of an older key waits for a pass.
+- **Each exchange gives one more actor a good end.** Who can replace a key sees all that it leads to, so after an exchange all judge alike. Of those who then replace keys before they hear of each other, take the last in the order of people. What that person wrote at once is sealed to good keys and to each other alone, and theirs is what stays of every actor that they replaced.
+- **Who is in question is left out once**, and every later key says so again, by 12. So two sides take one turn each.
 - **Who finds themselves left out without a word** goes on from older keys once, and their new key speaks of everybody. Only somebody who lies makes a key that does not.
-- Seals are added to a good end once for each actor.
 
-So it ends after no more exchanges than there are actors and levels, and two turns for each actor in question. What it needs of the rules, all but the first found by a play that went round without it: that all on a ring see all of it, which holds, as a role to read shows who has one; that who was left out for a reason waits; that nobody passes over an end that others go by, unless they can put another in its place; and that a join gives no new keys. With new ones, three people behind F and five behind H who write at the same moment went round for ever, as each join made the other actor's keys bad and all replaced these at once (`TOGETHER=1 SEED=140`, run).
+So it ends after no more exchanges than there are actors and levels, and two turns for each actor in question. Run: of 77 layouts of two or three things whose actors read each other, with five people who all write at the same moment, each rests within 6 exchanges (`who_writes_at_the_same_moment_comes_to_rest` has two). Without any one of these it goes round for ever, and each was found so: that a join gives no new keys; which end stays being known before the join; the pass before an older key is given to new ones; that who was left out for a reason waits; that nobody passes over an end that others go by, unless they can put another in its place.
 
 **What one act costs**: one succession for each actor that leads to what it changed (`spread`). Each person who hears of the act before hearing what others did writes as many again, and these are joined. So nobody but the author of an act replaces before a complete pass.
 
@@ -150,7 +151,9 @@ Each is a variant of `Rule` in `src/world.rs`, and can be left out. "Search": wh
 | 10, all at once | `Whole` | `one_act_changes_each_actors_keys_once` | no |
 | 11, to the keys granted to | `ToKeys` | `who_is_not_behind_an_actor_seals_to_whoever_was_first_and_to_rivals_together` | no |
 | 11, together | `Together` | `who_is_not_behind_an_actor_seals_to_whoever_was_first_and_to_rivals_together` | no |
+| 11, after a pass | `Answered` | `who_writes_at_the_same_moment_comes_to_rest` | with `TOGETHER`, in plays that take minutes |
 | 12 | `Left` | `who_is_in_question_has_nobody_change_keys_for_ever`, `two_sides_of_one_actor_rest_and_who_is_out_on_both_opens_nothing` | no |
+| 10, which end stays | `Stay` | `who_writes_at_the_same_moment_comes_to_rest` | no |
 | 10, a join | | `a_made_up_rival_changes_no_keys` | |
 | 13 | `Aside` | `each_side_replaces_by_its_own_reading` | no |
 | the same | `Lasts` | `an_end_is_another_sides_only_while_there_is_one` | no |
@@ -188,7 +191,7 @@ The random plays say little of keys beside a fork: the stories carry that. A pla
 - **Two leaves of an admin that cross are a fork**, as two lists are: each names what its writer knew. F is out by either, and who comes new may be asked which, for good where nobody puts F out as well.
 - **An answer falls with what puts its actor out** (`an_answer_falls_with_what_puts_its_actor_out`): issues/attack-on-the-rules.md, What is left. Nothing can be done about it.
 - **What the rules on keys leave**: who is not behind an actor may go by a rival of its keys that they heard of first; who is said to have bad keys waits; and the price of 12: issues/keys-between-nested-actors.md.
-- **Seen in the search and left**: two people who each put the other out twice, by lists that name nothing, and a third who comes new and cannot pick the side that one of them reads (`KINDS=u SEED=1003`: no keys in it, so of rules 7 to 9). And an end that the other side of a fork replaced, and that a node was never given, which it goes by beside its own (`SEED=846`): nothing is sealed to it alone, so it opens nothing.
+- **Seen in the search and left**: two people who each put the other out twice, by lists that name nothing, and a third who comes new and cannot pick the side that one of them reads (`KINDS=u SEED=1003`: no keys in it, so of rules 7 to 9). And an end that the other side of a fork replaced, and that a node was never given, which it goes by beside its own (`SEED=846`): nothing is sealed to it alone, so it opens nothing. And somebody without the key for admin, as a liar's rival has it in question whether H was raised to that (`SEED=20144`): the price of 12. Not traced: a thing that reads otherwise by itself than with all others (`SEED=20864`, the one in 6,300 plays that did).
 - **What an independent attack found** on all but the keys of nested actors: issues/attack-on-the-rules.md. `tests/attack.rs` has its stories.
 - **What a second one found** in the rules as they are here, and what of it is open, and what the plays pass over: the same issue; `tests/attack2.rs`.
 

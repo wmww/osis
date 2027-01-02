@@ -9,6 +9,8 @@ pub struct View {
     pub me: Actor,
     /// When each commit came: one number for all that came together.
     pub held: BTreeMap<Id, u64>,
+    /// When it last made a complete pass: what it wrote since, nobody can have answered.
+    pub passed: u64,
     /// Came, and waits for what it names.
     pub waits: BTreeSet<Id>,
     /// When the node first had a role on a thing. Before, it has no side there, whatever it held.
@@ -135,11 +137,13 @@ impl World {
         self.path_in(com.author, &com.path, level, things, sides, mine, false)
     }
     /// Whether who made a succession is out here by a fork further in alone: they came by an actor that has the role, and it is in question who is behind that one.
-    fn is_out_by_a_fork(&self, now: &Now, s: Id) -> bool {
+    fn is_out_by_a_fork(&self, v: &View, now: &Now, s: Id) -> bool {
         let com = &self.commits[s];
         let Kind::Next(_, l) = com.kind else { return false };
         let Some((g, _)) = com.path.first() else { return false };
-        now.things[com.on].role(*g) >= l.max(Role::Write) && com.path.iter().zip(com.path.iter().skip(1)).any(|((g, _), (x, _))| self.behind[*g].filter(|_| now.mine.contains_key(g)).is_some_and(|t| {
+        // (by an end of its actor's keys that is not the one gone by, where the node cannot tell them apart)
+        let rival = |g: Actor, keys: &Set| self.behind[g].is_some() && !now.mine.contains_key(&g) && !self.share(&self.goes_by(v, com.on, g, true).0, keys, l.max(Role::Write)) && self.share(&self.ends(g, &v.ids(), &|l| l).0, keys, l.max(Role::Write));
+        now.things[com.on].role(*g) >= l.max(Role::Write) && com.path.iter().any(|(g, keys)| rival(*g, keys)) || now.things[com.on].role(*g) >= l.max(Role::Write) && com.path.iter().zip(com.path.iter().skip(1)).any(|((g, _), (x, _))| self.behind[*g].filter(|_| now.mine.contains_key(g)).is_some_and(|t| {
             let r = &now.things[t];
             r.loops().into_iter().chain(r.decided()).flatten().any(|n| matches!(n, Node::Takes(c) if r.up(n) && matches!(self.commits[c].kind, Kind::Lower(y, m) if y == *x && m < l.max(Role::Write))))
         }))
@@ -286,7 +290,7 @@ impl World {
             // (who made it knew of the lowering by which this one is out here)
             let knew = |x: Actor, l: Role| com.against.iter().any(|&t| (forked.contains(&Node::Takes(t)) || !self.on(Rule::Lasts)) && matches!(self.commits[t].kind, Kind::Lower(y, m) if y == x && m < l) && r.up(Node::Takes(t)));
             let theirs = if is_in { com.seals.iter().any(|x| r.role(x.to) < x.role && knew(x.to, x.role)) } else { com.path.first().is_some_and(|x| knew(x.0, com.level)) };
-            if (theirs || !is_in && self.is_out_by_a_fork(now, s)) && self.on(Rule::Aside) { aside.insert(s); } else if !is_in || self.on(Rule::Kept) && self.kept_back(v, now, &ring, s) { out.insert(s); }
+            if (theirs || !is_in && self.is_out_by_a_fork(v, now, s)) && self.on(Rule::Aside) { aside.insert(s); } else if !is_in || self.on(Rule::Kept) && self.kept_back(v, now, &ring, s) { out.insert(s); }
         }
         (out, aside)
     }
@@ -302,11 +306,11 @@ impl World {
             top >= need && self.line([k]).into_iter().any(|x| x != k && self.opens(ring, f, x, need)) && !(g != v.me && k != FIRST && self.commits[k].seals.iter().any(|x| x.to == g)) && !self.left_out(v, now, t, s, g, l)
         }))
     }
-    /// Whether `g` has a role by each of the ends of its keys that this node goes by: a grant is to some of them, and who goes by another alone finds it without.
-    fn granted_to_each(&self, v: &View, r: &Reading, t: Thing, g: Actor, l: Role) -> bool {
+    /// Whether `g` has a role by each of these ends of its keys: a grant is to some of them, and who goes by another alone finds it without.
+    fn granted_to_each(&self, v: &View, r: &Reading, t: Thing, g: Actor, l: Role, ends: &Set) -> bool {
         if g == self.mint[t] || self.behind[g].is_none() { return true; }
         let gives: Vec<Id> = v.held.keys().copied().filter(|&c| self.commits[c].on == t && matches!(self.commits[c].kind, Kind::Give(a, x) if a == g && x >= l) && r.up(Node::Gives(c))).collect();
-        self.goes_by(v, t, g, true).0.into_iter().all(|e| gives.iter().any(|&c| self.is_to(c, &[e].into())))
+        ends.iter().all(|&e| gives.iter().any(|&c| self.is_to(c, &[e].into())))
     }
     /// The ends of `g`'s keys that a seed of the actor of `t` goes to: to who is behind `g`, or whose user chose, those gone by. Anybody else goes by the newest grant to `g` that stands:
     /// those that it is to, where there are any.
@@ -329,17 +333,24 @@ impl World {
         let named: Vec<&Seal> = com.seals.iter().filter(|s| s.to == g).collect();
         if !named.iter().any(|s| s.role < l) { return false; }
         let n = now.neutral(self, v, t);
-        if n.least.get(&g).is_none_or(|&r| r < l) || !self.granted_to_each(v, n, t, g, l) { return true; }
+        if n.least.get(&g).is_none_or(|&r| r < l) || !self.granted_to_each(v, n, t, g, l, &self.goes_by(v, t, g, true).0) { return true; }
+        // (for want of a role, by who knew of all the grants there are: they go by another end of its keys, which these are not to)
+        let since = || v.held.keys().any(|&c| self.commits[c].on == t && self.key(c) > self.key(e) && matches!(self.commits[c].kind, Kind::Give(a, r) if a == g && r >= l) && now.things[t].counts(c));
+        if named.iter().any(|s| s.had < l) && com.by != v.me && !since() && !self.granted_to_each(v, n, t, g, l, &self.ends(g, &v.ids(), &|l| l).0) { return true; }
         let Some(b) = self.behind[g] else { return false };
         let mine = self.ends_to(v, now, t, g);
         if !v.behind.contains(&g) {
             let given = v.held.keys().flat_map(|&c| &self.commits[c].seals).any(|s| (s.of, s.to) == (com.author, g) && self.key_of(s.set, l) == self.key_of(e, l) && s.role >= l && self.share(&s.ends, &mine, l));
-            return !given && named.iter().any(|s| s.role == Role::None && self.share(&s.ends, &mine, l));
+            return !given && named.iter().any(|s| s.role < l && s.had >= l && self.share(&s.ends, &mine, l));
         }
-        // (one that came of its own is no other; who has no side goes by both)
+        // (the first says its own ends of `g`'s, the rest others that it knew of; who has no side goes by both)
+        let short: Vec<&Seal> = named.into_iter().filter(|s| s.role < l && s.had >= l).collect();
+        let own = com.seals.iter().find(|s| s.to == g).map(|s| self.line(s.ends.iter().copied())).unwrap_or_default();
         mine.iter().any(|&m| {
             let line = self.line([m]);
-            named.iter().any(|s| s.role == Role::None && s.ends.iter().all(|x| line.contains(x))) && named.iter().any(|s| s.ends.iter().any(|&x| !line.contains(&x) && !self.line([x]).contains(&m)))
+            let on = |s: &Seal| s.ends.iter().all(|x| line.contains(x));
+            short.iter().any(|s| on(s)) && com.seals.iter().filter(|s| s.to == g).any(|s| s.ends.iter().any(|&x| !line.contains(&x) && !self.line([x]).contains(&m)))
+                || short.iter().any(|s| on(s) && !s.ends.iter().all(|x| own.contains(x)))
         }) && self.undecided(now.neutral(self, v, b))
     }
     /// A thing as it reads from no side at all, and by every end of an actor's keys: what is open there is open to somebody, and the rest is the same for all.

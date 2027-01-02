@@ -72,6 +72,10 @@ pub enum Rule {
     ToKeys,
     /// Keys: with a key that is due go all that lead to it.
     Whole,
+    /// Keys: of several good ends, the one that will stay counts as the end before the others are joined to it.
+    Stay,
+    /// Keys: a seed of older keys goes to new ones only once others could answer these.
+    Answered,
     /// Keys: who was left out stays so until what that was for is over.
     Left,
     /// Keys: an end that does not open to who is to have it is to them as one made by who is out.
@@ -92,9 +96,9 @@ pub enum Rule {
     Each,
 }
 
-pub const RULES: [Rule; 38] = {
+pub const RULES: [Rule; 40] = {
     use Rule::*;
-    [Mine, Known, Began, Apart, Order, Line, Before, Level, Side, Last, Shown, Guard, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Newcomer, Aside, Lasts, Replace, Hands, Sound, ToKeys, Whole, Left, Kept, Upheld, Together, Deep, Deputy, Under, Tell, Each]
+    [Mine, Known, Began, Apart, Order, Line, Before, Level, Side, Last, Shown, Guard, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Newcomer, Aside, Lasts, Replace, Hands, Sound, ToKeys, Whole, Stay, Answered, Left, Kept, Upheld, Together, Deep, Deputy, Under, Tell, Each]
 };
 
 /// What a grant lets its actor grant others, up to its own role: nothing; with nothing; with anything.
@@ -123,8 +127,9 @@ pub enum Kind {
 /// One step of the path that says who wrote a commit, to those behind the step before it: an actor, and its key sets that signed.
 pub type Step = (Actor, Set);
 /// A seed of actor `of`'s set `set`, for the levels up to `role`, sealed to the keys `ends` of actor `to`.
+/// Where that is less than `had`, the role that whoever wrote it took `to` to have, its keys were the reason.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Seal { pub of: Actor, pub set: Id, pub role: Role, pub to: Actor, pub ends: Set }
+pub struct Seal { pub of: Actor, pub set: Id, pub role: Role, pub had: Role, pub to: Actor, pub ends: Set }
 
 #[derive(Clone, Debug)]
 pub struct Commit {

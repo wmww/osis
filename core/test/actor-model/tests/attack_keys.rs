@@ -45,7 +45,7 @@ fn lowers(g: &mut Game, p: Person, t: Thing, a: Actor) -> Id {
 fn rival(g: &mut Game, a: Actor, to: &[Person]) -> Id {
     g.at += 1;
     let (n, on) = (g.w.commits.len(), g.w.behind[a].unwrap());
-    let seals = [MAL].iter().chain(to).map(|&p| Seal { of: a, set: n, role: Admin, to: p, ends: [FIRST].into() }).collect();
+    let seals = [MAL].iter().chain(to).map(|&p| Seal { of: a, set: n, role: Admin, had: Admin, to: p, ends: [FIRST].into() }).collect();
     g.push(Commit { on, author: a, keys: [FIRST].into(), level: Admin, ts: g.at, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals, deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
 }
 /// Mallory lowers `a` by her own first key, at an old date, and names what it wrote before that.
@@ -269,7 +269,7 @@ fn nobody_keeps_new_keys_to_herself() {
 /// Three things whose actors have roles on each other at mixed levels. Ann puts Ben out of one. How many successions she writes at once, though one for each actor would do.
 #[test]
 fn one_act_changes_each_actors_keys_once() {
-  for (off, n) in [(vec![], 3), (vec![Rule::Whole], 7)] {
+  for (off, n) in [(vec![], 3), (vec![Rule::Whole], 6)] {
     let mut g = set(&[ANN, ANN, ANN], &[(ANN, X, BEN, Admin), (ANN, X, K, Write), (ANN, Y, F, Write), (ANN, Y, K, Admin), (ANN, Z, F, Admin), (ANN, Z, H, Admin)], &off);
     g.act(ANN, X, Kind::Lower(BEN, None)).unwrap();
     assert_eq!((nexts(&g, F) + nexts(&g, H) + nexts(&g, K), g.faults), (n, vec![]));
@@ -288,6 +288,48 @@ fn two_by_their_own(ann_stays: bool, back: Role, off: &[Rule]) -> (Vec<usize>, V
 }
 #[test]
 fn two_in_by_their_own_actors_alone_change_keys_once() { for stays in [true, false] { for back in [Read, Write, Admin] { assert_eq!(two_by_their_own(stays, back, &[]), (vec![1, 1, 1], vec![])); } } }
+
+/// X and Y, and maybe Z, whose actors read each other; everybody in `people` has a role that replaces keys on some of them. Somebody is put out, whom all hear of at once; then all write at the same moment, each having heard
+/// what was there before. After how many such rounds nobody writes, of 7.
+fn all_at_once(grants: &[(Person, Thing, Actor, Role)], things: usize, off: &[Rule]) -> usize {
+    let minted = [ANN, BEN, OLGA];
+    let mut g = set(&minted[..things], grants, off);
+    let c = lowers(&mut g, ANN, X, MAL);
+    let mut all: Set = (0..c + 1).collect();
+    let l = [ANN, BEN, OLGA, PAT, 5];
+    for n in 0..7 {
+        let was = all.len();
+        let ids: Vec<Id> = all.iter().copied().collect();
+        for p in l { g.hear(p, &ids); }
+        for p in l { g.says(p); }
+        all.extend(l.iter().flat_map(|&p| g.view(p).held.keys().copied()).collect::<Vec<_>>());
+        if all.len() == was { return n; }
+    }
+    7
+}
+#[test]
+fn who_writes_at_the_same_moment_comes_to_rest() {
+    let all = [(ANN, X, MAL, Admin), (ANN, X, BEN, Write), (ANN, X, PAT, Write), (ANN, X, 5, Write), (ANN, X, H, Read), (ANN, X, K, Read), (BEN, Y, OLGA, Write), (BEN, Y, PAT, Write), (BEN, Y, F, Read), (BEN, Y, K, Read),
+        (OLGA, Z, F, Read), (OLGA, Z, H, Read)];
+    assert_eq!((all_at_once(&all, 3, &[]), all_at_once(&all, 3, &[Rule::Answered])), (4, 7));
+    let three = [(ANN, X, MAL, Admin), (ANN, X, BEN, Write), (ANN, X, PAT, Write), (ANN, X, 5, Write), (ANN, X, H, Read), (ANN, X, K, Read), (BEN, Y, 5, Write), (BEN, Y, F, Read), (BEN, Y, K, Read),
+        (OLGA, Z, ANN, Write), (OLGA, Z, BEN, Write), (OLGA, Z, PAT, Write), (OLGA, Z, F, Read), (OLGA, Z, H, Read)];
+    assert_eq!((all_at_once(&three, 3, &[]), all_at_once(&three, 3, &[Rule::Stay])), (5, 7));
+}
+
+/// Ann only writes X. Olga, its admin, puts Mallory out, and each replaces F's keys not having heard the other's: Olga all of them, so Ann's are no end. Then Olga puts Pat out, leaves, and is lost before she changes any. No
+/// admin is left. Whether Pat still opens the keys of F that Ann goes by: she holds the key for write of Olga's set, and can go on from that one.
+#[test]
+fn a_writer_goes_on_from_the_set_that_others_go_by() {
+    let mut g = set(&[OLGA], &[(OLGA, X, ANN, Write), (OLGA, X, PAT, Read), (OLGA, X, MAL, Admin)], &[]);
+    let c = lowers(&mut g, OLGA, X, MAL);
+    for p in [ANN, OLGA] { g.hear(p, &[c]); g.says(p); }
+    for a in [PAT, OLGA] { let c = lowers(&mut g, OLGA, X, a); g.hear(OLGA, &[c]); }
+    let all: Vec<Id> = g.view(OLGA).held.keys().copied().collect();
+    g.hear(ANN, &all);
+    g.rest(&[ANN]);
+    assert_eq!((opens(&g, PAT, F, ANN), g.faults), (false, vec![]));
+}
 
 // ---- By hand ----
 fn env(k: &str, or: u64) -> u64 { std::env::var(k).ok().and_then(|x| x.parse().ok()).unwrap_or(or) }
@@ -355,8 +397,8 @@ impl Play {
         let c = Commit { on: 0, author: by, keys: [set].into(), level, ts, kind: Kind::Text, roles: Set::new(), content: Set::new(), against: Set::new(), path, seals: vec![], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: p };
         let c = if w.behind[by].is_some() && self.r.below(2) == 0 {
             let on = self.g.w.behind[by].unwrap();
-            let mut seals = vec![Seal { of: by, set: n, role: level, to: p, ends: [FIRST].into() }];
-            if self.r.below(2) == 0 { let q = self.r.below(PEOPLE); seals.push(Seal { of: by, set: n, role: level, to: q, ends: [FIRST].into() }); }
+            let mut seals = vec![Seal { of: by, set: n, role: level, had: level, to: p, ends: [FIRST].into() }];
+            if self.r.below(2) == 0 { let q = self.r.below(PEOPLE); seals.push(Seal { of: by, set: n, role: level, had: level, to: q, ends: [FIRST].into() }); }
             let against = if self.r.below(2) == 0 { lowers.into_iter().filter(|&x| self.g.w.commits[x].on == on).collect() } else { Set::new() };
             Commit { on, kind: Kind::Next([set].into(), level), against, seals, ..c }
         } else {
@@ -425,13 +467,14 @@ fn run(seed: u64, lies: usize, off: &[Rule]) -> (Play, Vec<String>) {
         // (all at the same time, each having heard what there was before)
         if !turns {
             for &q in &l { if all.iter().any(|c| !p.g.view(q).held.contains_key(c) && !p.g.view(q).waits.contains(c)) { p.g.hear(q, &all); moved = true; } }
-            for &q in &l { moved |= p.g.says(q); }
+            for &q in &l { p.g.pass(q); moved |= p.g.says(q); }
             all = l.iter().flat_map(|&q| p.held(q)).chain(all).collect::<Set>().into_iter().collect();
             if moved { continue; }
             break;
         }
         for &q in &l {
             if all.iter().any(|c| !p.g.view(q).held.contains_key(c) && !p.g.view(q).waits.contains(c)) { p.g.hear(q, &all); moved = true; }
+            p.g.pass(q);
             moved |= p.g.says(q);
             all = all.into_iter().chain(p.held(q)).collect::<Set>().into_iter().collect();
         }

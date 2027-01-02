@@ -112,7 +112,7 @@ impl Play {
         let against: Set = if is { Set::new() } else { next.iter().copied().chain(all.iter().copied().filter(|&c| matches!(w.commits[c].kind, Kind::Lower(..)))).collect() };
         let on = if is { w.behind[by].unwrap() } else { t };
         let n = w.commits.len();
-        let seals = if is { vec![Seal { of: by, set: n, role: level, to: p, ends: [FIRST].into() }] } else { vec![] };
+        let seals = if is { vec![Seal { of: by, set: n, role: level, had: level, to: p, ends: [FIRST].into() }] } else { vec![] };
         let c = self.g.push(Commit { on, author: by, keys: [set].into(), level, ts, kind, roles, content, against, path: if owned { vec![(p, [FIRST].into())] } else { vec![] }, seals, deputy, history: true, under: Option::None, tells: vec![], by: p });
         self.hidden.push(c);
     }
@@ -220,7 +220,7 @@ impl Play {
             // something of F's is kept back, and one who is in by themselves names it
             9 => { let c = self.forged(f, Kind::Give(6, Admin), false); let w = self.forged(6, Kind::Vouch(Option::None), false); self.g.w.commits[w].roles.insert(c); let l = self.held(0); self.g.hear(6, &l); let to = self.some(&all); for &q in &to { self.g.hear(q, &[w]); self.says(q); } }
             // F's keys are replaced by who was behind it, by a date before all or now
-            10 => { let (n, ts) = (self.g.w.commits.len(), if self.r.below(2) == 0 { 1 } else { self.g.at }); let z = self.g.push(Commit { on: a, author: f, keys: [FIRST].into(), level: Admin, ts, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(5, [FIRST].into())], seals: vec![Seal { of: f, set: n, role: Admin, to: 5, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: 5 }); self.hidden.push(z); let to = self.some(&all); for &q in &to { self.g.hear_made_up(q, &[z]); self.says(q); } }
+            10 => { let (n, ts) = (self.g.w.commits.len(), if self.r.below(2) == 0 { 1 } else { self.g.at }); let z = self.g.push(Commit { on: a, author: f, keys: [FIRST].into(), level: Admin, ts, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(5, [FIRST].into())], seals: vec![Seal { of: f, set: n, role: Admin, had: Admin, to: 5, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: 5 }); self.hidden.push(z); let to = self.some(&all); for &q in &to { self.g.hear_made_up(q, &[z]); self.says(q); } }
             // what F wrote late comes to one who has not heard, and then the keys, and that one compacts
             11 => if here(self, who) { let c = self.forged(f, Kind::Text, false); self.g.hear(who, &[c]); let l = self.held(p); self.give_out(&l, &[who]); self.g.compact(who, t); }
             // two admins put each other out, neither having heard, and a third who is out revokes one of them

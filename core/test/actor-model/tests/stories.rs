@@ -754,7 +754,7 @@ fn rival_of_nobodys_side(off: &[Rule]) -> (bool, Vec<String>) {
     const P: Person = DAN - 1;
     g.bad = [P].into();
     let (n, at) = (g.w.commits.len(), g.at);
-    let z = g.push(Commit { on: y, author: h, keys: [FIRST].into(), level: Admin, ts: at, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(P, [FIRST].into())], seals: vec![Seal { of: h, set: n, role: Admin, to: P, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: P });
+    let z = g.push(Commit { on: y, author: h, keys: [FIRST].into(), level: Admin, ts: at, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(P, [FIRST].into())], seals: vec![Seal { of: h, set: n, role: Admin, had: Admin, to: P, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: P });
     g.hear(BEN, &[z]);
     g.says(BEN);
     g.tell(BEN, &[ANN, OLGA]);

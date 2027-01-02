@@ -380,6 +380,7 @@ impl Game {
                 // (after a complete pass: what the one before wrote is there)
                 let all: Vec<Id> = l.iter().flat_map(|&p| self.views[p].held.keys().copied()).collect::<Set>().into_iter().collect();
                 if all.iter().any(|c| !self.views[p].held.contains_key(c)) { self.hear(p, &all); moved = true; }
+                self.pass(p);
                 moved |= self.says(p);
             }
             self.check();

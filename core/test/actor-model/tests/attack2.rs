@@ -47,7 +47,7 @@ impl S {
     /// Mallory replaces F's keys from this set, for herself.
     fn rival_of(&mut self, set: Id, ts: u64, level: Role) -> Id {
         let (a, n) = (self.a, self.w.commits.len());
-        self.g.push(Commit { on: a, author: F, keys: [set].into(), level, ts, kind: Kind::Next([set].into(), level), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![Seal { of: F, set: n, role: level, to: MAL, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
+        self.g.push(Commit { on: a, author: F, keys: [set].into(), level, ts, kind: Kind::Next([set].into(), level), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![Seal { of: F, set: n, role: level, had: level, to: MAL, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
     }
     /// Somebody puts another out of A, and F's keys change. That succession.
     fn put_out(&mut self, p: Person, x: Person) -> Id { let a = self.a; self.g.act(p, a, Kind::Lower(x, None)).unwrap(); self.next() }

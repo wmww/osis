@@ -23,6 +23,3 @@ Who is out can make rivals of F's keys from the old ones without end. Each costs
 
 ## 4. Said falsely that an actor's keys were not good
 An admin of X who is in can leave H out of F's new keys and say that H's were not good. Who is in by H alone waits, as they would for an honest one. Nobody who is in by their own key does. Whoever holds F's keys and is behind H too sets it right unasked. Where nobody is, it ends when H changes its keys or she is put out. It is not shown. **Direction**: who is behind H can see that the keys were good, and can be told.
-
-## Somebody honest replaces keys for ever
-Found by the random plays of everybody honest, with two things that have roles on each other, and not traced: `tests/search.rs`, `one`, `KINDS=t`, `SEED=20490`. One person alone replaces F's key for write again and again, each time from the one before. One in 500 such plays. It is against Why it comes to rest in core/test/actor-model/README.md. With two who lie: `KINDS=u`, `SEED=20144` and `SEED=20386`.
