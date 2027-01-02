@@ -649,10 +649,13 @@ impl Ground for Live<'_, '_> {
         }
         Ok(())
     }
+    fn repairs(&mut self, p: &PieceLink) -> Option<osis_base::Role> {
+        self.cx.engine.repairs(p)
+    }
     fn repair(&mut self, c: &CommitId, b: &BTreeSet<BlobId>) -> Result<()> {
         let Some(h) = self.cx.engine.header(c) else { return Ok(()) };
         let things: BTreeSet<Tid> = h.aspects.iter().map(|a| a.tid).collect();
-        // a rewrite refused (no write here now, a value too large) leaves it
+        // a rewrite refused (a value too large) leaves it
         self.cx.engine.relink(b, &things).isolate()?;
         Ok(())
     }

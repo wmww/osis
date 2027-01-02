@@ -9,7 +9,7 @@ use crate::sync::{PartSet, Unit, Wrap};
 use crate::engine::Engine;
 use crate::error::Result;
 use osis_base::memo::Memo;
-use osis_base::{BlobId, CommitId, Link, Tid};
+use osis_base::{BlobId, CommitId, Link, Role, Tid};
 use osis_crypto::Secret32;
 use std::sync::Arc;
 
@@ -63,6 +63,11 @@ impl Engine {
             out.dedup();
             Ok(out)
         })
+    }
+
+    /// The role by which this node may write a value linking `p` again (`relink`): none where it may not now.
+    pub fn repairs(&self, p: &PieceLink) -> Option<Role> {
+        p.thing.and_then(|t| self.judged(|st| st.writes_as(&t)))
     }
 
     /// What lies one step below piece `p` (`Engine::piece_below`), through the memo.

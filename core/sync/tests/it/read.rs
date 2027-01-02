@@ -140,6 +140,8 @@ struct Fake {
     /// Sources showing an entry of S this node wants and lacks (`Ground::shows_wanted`).
     wanted_shown: Stamped<(Source, Unit), ()>,
     writers: Stamped<Unit, ()>,
+    /// The role this node may repair with (`Ground::repairs`).
+    repairs: Stamped<(), Role>,
     own: Stamped<(Unit, CommitId), Vec<Entry>>,
     tombs: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// Own entries naming no commit held here (a commit forgotten with a released thing).
@@ -269,6 +271,9 @@ impl Ground for Fake {
     fn take_piece(&mut self, _s: &Unit, b: &BlobId) -> Result<()> {
         self.sent.push(Sent::TakePiece(*b));
         Ok(())
+    }
+    fn repairs(&mut self, _p: &PieceLink) -> Option<Role> {
+        self.repairs.get(&()).copied()
     }
     fn repair(&mut self, c: &CommitId, b: &BTreeSet<BlobId>) -> Result<()> {
         self.sent.extend(b.iter().map(|b| Sent::Repair(*c, *b)));
@@ -608,6 +613,7 @@ impl W {
         let mut g = Fake::default();
         g.set_writes(S, true);
         g.set_writes(S2, true);
+        g.repairs.insert((), Role::Write);
         let mut w = W { g, read: Read::default(), pulls: true, taken: Vec::new() };
         w.source(S, K, KC, true);
         w.source(S2, K, KC, true);
@@ -2168,6 +2174,25 @@ fn a_piece_every_source_deleted_is_repaired_once() {
     w.settle();
     w.exchange();
     assert_eq!(w.g.sent.iter().filter(|m| **m == Sent::Repair(cid(1), bid(10))).count(), 1, "{:?}", w.g.sent);
+}
+
+// spec/sync-store.md §1 (Repair): only while this node may write the aspect, and asked for again once it may, or by a
+// higher role (an admin-only aspect needs one).
+#[test]
+fn a_lost_piece_is_repaired_once_this_node_may_write() {
+    let mut w = with_pieces(&[10], &[]);
+    w.g.heard.insert(S, true);
+    w.g.repairs.remove(&());
+    w.g.piece_seen.insert((K, S, bid(10)), (false, true));
+    w.settle();
+    for (role, asked) in [(None, 0), (Some(Role::Write), 1), (Some(Role::Admin), 2), (None, 2), (Some(Role::Admin), 3)] {
+        match role {
+            Some(r) => w.g.repairs.insert((), r),
+            None => w.g.repairs.remove(&()),
+        };
+        w.settle();
+        assert_eq!(sent_of(&w, |m| matches!(m, Sent::Repair(..))), asked, "{role:?}");
+    }
 }
 
 // spec/sync-store.md §1 (Repair): what a repair encrypted afresh is never repaired by way of it: a

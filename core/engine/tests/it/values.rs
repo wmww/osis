@@ -653,6 +653,8 @@ fn a_chunk_lost_at_a_peer_is_written_again() {
         };
         hand(&mut nodes, 0, 1);
         let writer = usize::from(role == osis_base::Role::Write);
+        let may = [0, 1].map(|i| nodes[i].engine.repairs(&osis_engine::sync::PieceLink::new(osis_base::Link { hash: [0; 32], blob: osis_base::BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16] }, Some(t), true)));
+        assert_eq!(may, [Some(osis_base::Role::Admin), (writer == 1).then_some(role)]);
         // the writer changes a byte, so its commit links the rest of the first value's chunks
         let mut now = bytes(1);
         now[700_000] ^= 1;

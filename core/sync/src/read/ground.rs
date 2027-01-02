@@ -10,7 +10,7 @@
 use crate::session::RequestId;
 use crate::store::{Source, Stand};
 use crate::types::{ConnId, Entry, Result, Unit};
-use osis_base::{BlobId, CommitId, Tid, Time, Ts};
+use osis_base::{BlobId, CommitId, Role, Tid, Time, Ts};
 use osis_engine::sync::{Bodies, BodyFacts, BodyId, Entry as Body, Loss, PartSet, PieceLink, RecordId, SealedSet, Strip};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -304,6 +304,11 @@ pub trait Ground {
     fn take_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let _ = (s, b);
         Ok(())
+    }
+    /// The role by which this node may write a value linking `p` again now, if it may (`Engine::repairs`).
+    fn repairs(&mut self, p: &PieceLink) -> Option<Role> {
+        let _ = p;
+        None
     }
     /// Repairs pieces `b` of own commit `c` in one commit (spec/sync-store.md §1 Repair,
     /// `Engine::relink`).

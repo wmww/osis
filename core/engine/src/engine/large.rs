@@ -564,9 +564,9 @@ impl Engine {
     /// held one). For each aspect whose newest own commit linking one is held: every large position
     /// of the current value whose tree holds one is written again (`Op::Put` at that position:
     /// no reset, so every other write stays), with the lost blobs re-encrypted and the own
-    /// commit's purge-by and expiry. Needs write on the thing and the aspect's schema registered
-    /// here. One commit, if any. Partway through an input, at its end (`engine::own`); of an aspect that has to wait,
-    /// at the end of the first input that leaves it free.
+    /// commit's purge-by and expiry. Only where this node may write now (`Engine::repairs`, which the caller
+    /// follows). One commit, if any. Partway through an input, at its end (`engine::own`); of an aspect a pending
+    /// commit writes, at the end of the first input that leaves it free.
     pub fn relink(&mut self, lost: &BTreeSet<BlobId>, things: &BTreeSet<Tid>) -> Result<Option<CommitId>> {
         if self.partway() {
             self.core.own_owed.relinks.insert((lost.clone(), things.clone()));
@@ -598,22 +598,16 @@ impl Engine {
         m.fresh.clone_from(&held);
         let mut waits = BTreeSet::new();
         for (tid, ak) in cands {
-            if is_role_aspect(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
+            if is_role_aspect(ak.as_str()) || self.judged(|st| st.writes_as(&tid)) < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
             }
-            // judged with no commit pending on the aspect (spec/sync-store.md §1), and only
-            // while a snapshot of it would not wait (`write::may_write_on`: every write it would carry
-            // may go now). It writes the live value alone,
+            // judged with no commit pending on the aspect (spec/sync-store.md §1). It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)
             let k = (tid, ak.clone());
-            use crate::engine::write::{MayWrite, may_write_on};
-            let may = self.read(|tx| Ok(if pending_on(tx, &k.0, &k.1)? { MayWrite::Later } else { may_write_on(tx.core, &k.0) }))?;
-            if may != MayWrite::Yes {
-                if may == MayWrite::Later {
-                    waits.insert(tid);
-                }
+            if self.read(|tx| pending_on(tx, &k.0, &k.1))? {
+                waits.insert(tid);
                 continue;
             }
             // one field failing (a blob not held, a value too large) leaves the others

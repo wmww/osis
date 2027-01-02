@@ -8,7 +8,7 @@ use crate::store::{Source, Stand};
 use crate::types::{Entry, Result, Unit};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId, Role, Tid};
 use osis_engine::sync::{BodyFacts, BodyId, Dup, Entry as Body, Loss, PieceLink, RecordId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -53,7 +53,8 @@ pub(crate) enum Act {
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
     TakePiece(BlobId),
     /// A piece of an own body every source showing it deleted (spec/sync-store.md §1 Repair).
-    Repair(BlobId),
+    /// By the role this node may write it with now: called for again as that changes.
+    Repair(Role),
     /// An own entry of a blob naming no commit leaves: a freed link's (spec/sync-compaction.md §1
     /// Freed links).
     DropBlob(BlobId),
@@ -521,7 +522,7 @@ fn stamped(g: &mut impl Ground, s: &Unit, e: &Entry) -> bool {
 /// One piece of the must-hold bodies at S (spec/sync-judgement.md §1: their linked blobs go under S beside them): a held
 /// one with no own entry is logged, a missing one is taken from a peer's entry here or fetched
 /// where a source shows it. A held one some source shows deleted and none present is lost
-/// (`Act::Repair`; spec/sync-store.md §1 Repair), judged once S's sources are heard out; read
+/// (`Act::Repair`; spec/sync-store.md §1 Repair), judged once S's sources are heard out and while this node may write it; read
 /// repairs it in the own bodies linking it that a repair did not write.
 pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<PieceJudged> {
     osis_base::costs::count("read: piece judged", 1);
@@ -565,8 +566,8 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     if up.iter().any(|at| g.blob_shown(at, s, &b)) || !deleted.iter().any(|at| up.contains(at)) {
         return Ok(j);
     }
-    if g.heard_out(s)? {
-        j.acts.insert(Act::Repair(b));
+    if let Some(role) = g.repairs(p) && g.heard_out(s)? {
+        j.acts.insert(Act::Repair(role));
     }
     Ok(j)
 }

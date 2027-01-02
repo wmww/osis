@@ -104,6 +104,13 @@ impl State {
     pub(crate) fn usable(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
         role.map(|r| if r >= Role::Write && self.awaits_setting(t) { Role::Read } else { r })
     }
+
+    /// The role this node may write `t` with now, unasked: it holds a key to write under, or is to make one first
+    /// (`keys::act::ready`).
+    pub(crate) fn writes_as(&self, t: &Tid) -> Option<Role> {
+        let may = self.exists(t) && self.writes_keys(t) && (self.may_encrypt(t) || self.rotation_why(t).is_some());
+        may.then(|| self.node_role(t)).flatten()
+    }
 }
 
 impl crate::Engine {

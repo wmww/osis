@@ -15,7 +15,7 @@
 use super::judge::{Act, PieceJudged};
 use crate::types::Unit;
 use osis_base::memo::{Effects, Stamped, Verdicts};
-use osis_base::{BlobId, CommitId};
+use osis_base::{BlobId, CommitId, Role};
 use osis_engine::sync::BodyId;
 use osis_engine::sync::PieceLink;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,25 +41,25 @@ struct Linked {
 
 impl Linked {
     /// What the piece calls for: an acting one's judgement's acts, a dormant one's none; a lost
-    /// one's repair by what links it, so one more linker calls for it again.
+    /// one's repair by the role it is written with and what links it, so another role or one more linker calls for it again.
     fn calls(&self) -> Calls {
         match &self.judged {
-            Some(j) if !self.by.is_empty() => (j.acts.clone(), if self.lost() { self.by.clone() } else { BTreeSet::new() }),
+            Some(j) if !self.by.is_empty() => (j.acts.clone(), self.lost().map(|r| self.by.iter().map(|by| (r, *by)).collect()).unwrap_or_default()),
             _ => Calls::default(),
         }
     }
     fn kids(&self) -> Arc<Vec<PieceLink>> {
         self.judged.as_ref().map(|j| j.kids.clone()).unwrap_or_default()
     }
-    fn lost(&self) -> bool {
-        self.judged.as_ref().is_some_and(|j| j.acts.iter().any(|a| matches!(a, Act::Repair(_))))
+    fn lost(&self) -> Option<Role> {
+        self.judged.as_ref()?.acts.iter().find_map(|a| if let Act::Repair(r) = a { Some(*r) } else { None })
     }
 }
 
 pub(crate) type Key = (Unit, BlobId);
 
-/// What a piece calls for: its acts, and what links it while it is lost.
-type Calls = (BTreeSet<Act>, BTreeSet<Linker>);
+/// What a piece calls for: its acts, and while it is lost, what links it with the role to repair it by.
+type Calls = (BTreeSet<Act>, BTreeSet<(Role, Linker)>);
 
 /// Acts of pieces, each by the piece it is of.
 pub(crate) type PieceActs = Vec<(Key, Act)>;
