@@ -1,6 +1,6 @@
 # What the rules on an actor's keys leave
-> Summary: Four limits of the rules on keys in core/test/actor-model, which were written anew after an attack: who is not behind an actor goes by whichever of its rival keys they heard of first; made-up rivals cost a join each, without bound; who is told falsely that an actor's keys were bad waits; and who is in question between two sides that share an actor's keys gets none until the fork ends, which is provisional until Tess has seen it.
-> Priority: normal
+> Summary: What the rules on keys in core/test/actor-model leave, which were written anew after an attack: honest people who all write at the same moment can still replace keys for ever, not traced; who is not behind an actor goes by whichever of its rival keys they heard of first; made-up rivals cost a join each, without bound; who is told falsely that an actor's keys were bad waits; and who is in question between two sides that share an actor's keys gets none until the fork ends, which is provisional until Tess has seen it.
+> Priority: critical
 > Tags: keys, perm, security, tess-call
 
 F is an actor behind which is X, H one behind which is Y, and H has a role on X. The rules: core/test/actor-model/README.md, The keys of an actor. Stories: its `tests/attack_keys.rs`. Why no other foundation does better: notes/studies/nested-keys.md.
@@ -23,3 +23,6 @@ Who is out can make rivals of F's keys from the old ones without end. Each costs
 
 ## 4. Said falsely that an actor's keys were not good
 An admin of X who is in can leave H out of F's new keys and say that H's were not good. Who is in by H alone waits, as they would for an honest one. Nobody who is in by their own key does. Whoever holds F's keys and is behind H too sets it right unasked. Where nobody is, it ends when H changes its keys or she is put out. It is not shown. **Direction**: who is behind H can see that the keys were good, and can be told.
+
+## 5. Who writes at the same moment can still replace keys for ever
+Everybody honest, three things whose actors have roles on each other, and all write at once after each exchange: the same people make the same 15 successions of four actors again in every exchange, each of all the ends of the one before. `tests/attack_keys.rs`, `play`, `TOGETHER=1 SEED=167`, 1 of 300 such plays; minutes long, as each exchange costs more. Not traced. Whoever writes one after another rests in all plays run. It is against Why it comes to rest in core/test/actor-model/README.md, so some step of that argument, or what the model makes of it, is wrong.

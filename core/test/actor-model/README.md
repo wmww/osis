@@ -108,7 +108,7 @@ How each is read:
 **Data keys** are the same but for who and when, which is not modelled: any writer of T replaces T's before their next write, by 9 to 11. Nothing is sealed to a data key, so none leads to another and there is no ring. 12 is not needed for rest there, as nobody replaces one but to write: without it two sides behind F who both write T replace its key at each turn; with it F loses what is written on T until the fork ends. That choice is open.
 
 #### Why it comes to rest
-Argued. Let no role commit come any more, no reading of who is in change, and every write reach everybody at some time. Writes may be made apart, and all at the same moment.
+Argued, and **one play is against it** where all write at the same moment (`TOGETHER=1 SEED=167`): issues/keys-between-nested-actors.md, 5. Let no role commit come any more, no reading of who is in change, and every write reach everybody at some time. Writes may be made apart, and all at the same moment.
 
 - **What is good stays.** A good key is sealed to good ones only, none of which is replaced: 10 replaces what is not good and what leads to that, and a join touches no keys. Nothing that may yet go is added to it, as a seed of an older key waits for a pass.
 - **Each exchange gives one more actor a good end.** Who can replace a key sees all that it leads to, so after an exchange all judge alike. Of those who then replace keys before they hear of each other, take the last in the order of people. What that person wrote at once is sealed to good keys and to each other alone, and theirs is what stays of every actor that they replaced.
