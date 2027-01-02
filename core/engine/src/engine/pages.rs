@@ -70,12 +70,14 @@ struct PageSet {
     /// Its placement is missing or damaged, to be laid out anew by the next transaction that
     /// writes the state, at its end (`unplaced`, `rebuild_placement`): a read never writes.
     relay: bool,
+    /// Bytes of pages read and written since last asked (`StatePages::moved`).
+    moved: usize,
 }
 
 impl PageSet {
     /// A set with no page loaded and its placement not read.
     fn new(id: u32, salt: [u8; 32], path: Vec<Step>, enc: Encoding) -> PageSet {
-        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), relay: false }
+        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), below: Vec::new(), place: Place::Unread, stretches: BTreeMap::new(), relay: false, moved: 0 }
     }
     fn prefix(&self) -> Vec<u8> {
         self.id.to_be_bytes().to_vec()
@@ -168,6 +170,10 @@ impl StatePages {
     pub fn note_as_changed(&self, f: &mut Fragment, delta: &Fragment) -> bool {
         self.sets.keys().for_each(|p| f.note_as_changed(p, delta));
         !delta.reduced(&self.paths).nothing_loaded()
+    }
+    /// The bytes of pages read and written since the last call.
+    pub(crate) fn moved(&mut self) -> usize {
+        self.sets.values_mut().map(|s| std::mem::take(&mut s.moved)).sum()
     }
     /// Whether every page is loaded into `f`.
     pub fn whole(&self, f: &Fragment) -> bool {
@@ -380,6 +386,7 @@ fn put_row(f: &mut Fragment, set: &mut PageSet, bound: &mut Bound, key: Vec<u8>,
     // counted: scale tests read the number of pages loaded
     let _s = osis_base::costs::span("state page load");
     let (range, p) = charge_row(bound, row)?;
+    set.moved += row.len();
     if set.row_key(range.0.as_ref()) != key {
         return Err(Error::Corrupt("state page key"));
     }
@@ -756,6 +763,7 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
             continue;
         }
         let bytes = page_row(&r, &page(c, nested, &r)?)?;
+        set.moved += bytes.len();
         if bytes.len() <= page_bytes().saturating_mul(2) {
             txn.table_put(t, &key, bytes, shred)?;
             continue;

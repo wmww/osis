@@ -37,7 +37,8 @@ pub(crate) fn ask<R>(core: &mut Core, txn: &mut Transaction<'_>, tid: &Tid, ak: 
     if f.is_some() {
         core.states.insert(k.clone(), f);
     }
-    if let Some(idx) = idx {
+    if let Some(mut idx) = idx {
+        core.states_moved += idx.moved();
         core.pages.insert(k, idx);
     }
     out
@@ -131,6 +132,7 @@ impl Tx<'_> {
                 Some(crate::apply::stored_fragment(self, &c, ai)?.ok_or(Error::Corrupt("state body"))?)
             }
         };
+        self.core.states_moved += f.as_ref().map_or(0, Fragment::approx_bytes);
         self.core.states.insert(k, f);
         Ok(())
     }
@@ -219,7 +221,9 @@ impl Tx<'_> {
     fn with_pages<T>(&mut self, tid: &Tid, ak: &Ak, g: impl FnOnce(&mut Transaction<'_>, &mut pages::StatePages, &mut Fragment) -> Result<T>) -> Result<Option<T>> {
         let k = (*tid, ak.clone());
         let (Some(idx), Some(Some(f))) = (self.core.pages.get_mut(&k), self.core.states.get_mut(&k)) else { return Ok(None) };
-        g(&mut self.txn, idx, f).map(Some)
+        let out = g(&mut self.txn, idx, f);
+        self.core.states_moved += idx.moved();
+        out.map(Some)
     }
 
     /// Loads the whole state of `(tid, ak)` into the cache.
@@ -357,6 +361,7 @@ impl Tx<'_> {
             Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, if !paged && self.core.pages.contains_key(&(*tid, ak.clone())) { Shred::Yes } else { shred })?,
             None => self.txn.remove_aspect(tid, ak, shred)?,
         }
+        self.core.states_moved += f.as_ref().map_or(0, Fragment::approx_bytes);
         self.core.states.insert((*tid, ak.clone()), f);
         Ok(())
     }
@@ -372,6 +377,7 @@ impl Tx<'_> {
             if let Some(s) = unit_state {
                 self.txn.put_aspect(tid, ak, &AspectUnit { state: s }, shred)?;
             }
+            self.core.states_moved += idx.moved();
             self.core.states.insert(k, f);
             return Ok(());
         }

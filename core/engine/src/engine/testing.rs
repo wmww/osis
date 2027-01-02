@@ -635,6 +635,12 @@ impl Engine {
     }
 
 
+    /// How many aspects' states are kept decoded, and about the bytes counted of them (`Core::trim_states`).
+    #[doc(hidden)]
+    pub fn states_kept(&mut self) -> (usize, &mut usize) {
+        (self.core.states.len(), &mut self.core.states_moved)
+    }
+
     /// The form this node's own session commits write under: for tests forging one.
     #[doc(hidden)]
     pub fn own_session_form(&self) -> osis_commit::Form {
@@ -783,7 +789,7 @@ impl super::Core {
             // its record is compared as the timeline's answers
             trusted: _,
             // caches of the store and of what is compared here
-            states: _, store_rows: _, pages: _, decoded: _, touches: _, bounds: _, tree_roots: _, units: _, facade: _, closure: _,
+            states: _, states_moved: _, store_rows: _, pages: _, decoded: _, touches: _, bounds: _, tree_roots: _, units: _, facade: _, closure: _,
             // a transaction's work, empty between them
             work: _, own_owed: _, own_partway: _,
             // who listens, and what a read of this run missed

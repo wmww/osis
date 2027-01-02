@@ -763,3 +763,30 @@ fn a_write_that_changes_nothing_keeps_no_chunk() {
     assert_eq!(write(&mut p, t, "t:tags.0", vec![], Op::Add(large)), None, "it is a member already");
     assert_eq!((p.backend.held_split().1, p.backend.held_split().2), (held.1, held.2));
 }
+
+// What is kept decoded of states is counted as it is written, loaded and read by pages, and all of it goes once that is much:
+// each reads the same after.
+#[test]
+fn decoded_states_are_let_go() {
+    let (mut p, t) = one();
+    let text = |p: &mut Peer, at: usize, x: &str| _ = write(p, t, "t:text.0", vec![], Op::Insert { at, items: vec![s(x)] }).unwrap();
+    write(&mut p, t, "t:tags.0", vec![], Op::Add(s("a tag"))).unwrap();
+    let was = *p.engine.states_kept().1;
+    text(&mut p, 0, &"lorem ipsum ".repeat(1_000));
+    let written = *p.engine.states_kept().1 - was;
+    assert!(written >= 12_000, "{written} counted of a state written");
+    p.engine.forget_cached(&t, &ak("t:text.0"));
+    let was = *p.engine.states_kept().1;
+    text(&mut p, 6_000, "!");
+    let read = *p.engine.states_kept().1 - was;
+    // two pages of about 3 KB read, and one written
+    assert!((8_000..written).contains(&read), "{read} counted of the pages an edit reads and writes");
+    let (kept, moved) = p.engine.states_kept();
+    assert!(kept > 1);
+    *moved = usize::MAX / 2;
+    write(&mut p, t, "t:tags.0", vec![], Op::Add(s("another"))).unwrap();
+    assert_eq!(p.engine.states_kept().0, 1, "what the last write read alone");
+    text(&mut p, 0, "?");
+    let now = p.engine.get_full(&t, &ak("t:text.0")).unwrap();
+    assert!(matches!(now, Some(Value::Str(x)) if x.len() == 12_002 && x.starts_with("?lorem") && x.get(6_001..6_002) == Some("!")));
+}

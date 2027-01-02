@@ -315,6 +315,11 @@ pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitI
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
 
+/// About the bytes of decoded states kept from one transaction to the next (`Core::trim_states`), counted as they are read
+/// and written, as weighing a state at each write would cost the whole of it. Performance switch: at 0 each transaction reads
+/// its states from the store; at infinity every state touched since the open stays in memory.
+const STATES_MAX: usize = 16 << 20;
+
 /// In-memory state over the store: caches and indexes, rebuilt by `load`. The indexes are
 /// persistent (`maps`): a failed transaction puts them back. Cloned only by
 /// `test_copy`.
@@ -327,7 +332,10 @@ pub struct Core {
     /// The monotonic clock as the step began (`Engine::step_to_now`): what the step's
     /// notifications are noted at (`Events::notify`).
     pub(crate) mono: osis_base::Mono,
+    /// The states read and written, decoded (`Tx::load_lazy`), a paged one as far as it was loaded.
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
+    /// About the bytes put in `states` since it was last emptied (`trim_states`).
+    pub(crate) states_moved: usize,
     /// The tables a transaction's end acts on (`tables`).
     pub(crate) tables: tables::Tables,
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
@@ -600,6 +608,16 @@ impl Core {
         self.work.dirty = true;
     }
 
+    /// As a transaction or read begins: every decoded state is forgotten once `STATES_MAX` bytes of them were read and
+    /// written. Never within one, which holds what it loaded.
+    fn trim_states(&mut self) {
+        if self.states_moved > STATES_MAX {
+            self.states.clear();
+            self.pages.clear();
+            self.states_moved = 0;
+        }
+    }
+
     /// The running transaction committed: what it changed is forgotten.
     fn committed(&mut self) {
         self.closure.committed();
@@ -736,6 +754,7 @@ impl Core {
             latest: clock::Latest::default(),
             mono,
             states: HashMap::new(),
+            states_moved: 0,
             place: 0,
             erased: 0,
             pages: HashMap::new(),

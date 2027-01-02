@@ -265,6 +265,7 @@ impl Engine {
         self.open_check()?;
         let reads = osis_store::Reads::start();
         let stretch = memo::Undoable::start();
+        self.core.trim_states();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
         let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, held_pages: Default::default() };
@@ -429,6 +430,7 @@ impl Engine {
         debug_assert!(!self.core.ix.unstored(), "a stored fact changed outside a transaction: its row is never written");
         // changes made outside a transaction are not this one's to undo
         self.core.committed();
+        self.core.trim_states();
         // partway through an input past a writer step's outermost transaction (`own`)
         self.core.work.own_wait = self.core.batch || self.depth > 1;
         // rolled back, it moves again what it moved (`memo::Undoable`)
