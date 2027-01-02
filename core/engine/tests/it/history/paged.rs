@@ -1047,12 +1047,13 @@ fn doubled(delta: &osis_crdt::Fragment, before: &osis_crdt::Fragment, was: &Valu
 /// created in one record, and has lost its first place by moves another holds.
 fn beaten_beside(run: &mut Run) -> BTreeSet<&'static str> {
     use osis_crdt::{Fragment, Kind, Place, Stamp};
+    type ByKey = BTreeMap<Value, (bool, BTreeSet<Stamp>)>;
     let t = run.p.things[THING];
     let made: Vec<CommitId> = run.p.made.iter().map(|x| x.pack.id).collect();
     let mut out = BTreeSet::new();
     for a in aspects() {
         // by entry and element, and by key there: whether it holds the creation, and its moves
-        let mut at: BTreeMap<(osis_crdt::Dot, Vec<Place>), BTreeMap<Value, (bool, BTreeSet<Stamp>)>> = BTreeMap::new();
+        let mut at: BTreeMap<(osis_crdt::Dot, Vec<Place>), ByKey> = BTreeMap::new();
         for e in run.lp.peers.iter_mut().map(|p| &mut p.engine) {
             for f in made.iter().filter_map(|c| e.body_fragment(c, &t, &ak(a)).ok().flatten()) {
                 for (_, m) in f.collections() {
@@ -1071,7 +1072,7 @@ fn beaten_beside(run: &mut Run) -> BTreeSet<&'static str> {
                 }
             }
         }
-        let beaten = |keys: &BTreeMap<Value, (bool, BTreeSet<Stamp>)>| {
+        let beaten = |keys: &ByKey| {
             let moves: BTreeSet<&Stamp> = keys.values().flat_map(|x| &x.1).collect();
             moves.len() > 1 && keys.values().any(|x| x.0 && x.1.len() < 2)
         };
