@@ -7,7 +7,8 @@
 
 - Then the state in memory is not the one the join had: "joined: state not pruned" (`ops::joined`), and past that "a page changed and was not written" (`pages::check_written`).
 - Replay: `OSIS_PAGED_START=70654 OSIS_PAGED_SEEDS=1`, `what_is_undone_reads_as_before_large`. The reads there are the same either way. By reading the code, an element without a place stands at the end (spec/crdt.md §6.2) and one with its creation's does not, so nodes may show one text in two orders (not seen). Only a hostile writer makes it, and nothing of a value goes.
+- That property ends a story where a check stops on it, if an entry's dot has two keys and one record holds moves that beat a creation in another.
 
 **Why no mend at the place**: settling as a page is loaded is what put-in pages ended: it moves what another page holds (notes/engine-paged-design.md, The rule). Loading all of such an entry's pages together is an exception for lies alone. A mark in the stored page that a place is beaten would be one more thing a page says of another.
 
-**Direction**: one record per dot, as issues/one-dot-under-many-keys.md says. Then nothing is settled between records.
+**Direction**: an entry has one record: issues/what-a-map-entry-is.md. Then nothing is settled between records.

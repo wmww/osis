@@ -22,7 +22,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds.
 - [least-role] **Who acts as a thing's actor has the lesser of its grant and their own role on that thing**: holds.
 - [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except two-lacking-each-others-grants-do-not-meet, role-commit-past-a-message.
-- [edits-merge] **Edits merge with no user intervention, recursively**: holds except put-over-an-expiring-entry.
+- [edits-merge] **Edits merge with no user intervention, recursively**: holds except what-a-map-entry-is.
 - [commit-any-parts] **A commit has any number of parts on any number of things**: holds except revoke-list-cost (rule: a revoke listing over two million commits cannot be written).
 
 ## Forks (spec/validity.md §5)

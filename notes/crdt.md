@@ -35,7 +35,7 @@
 **Map entries**
 - **A map entry is identified by its dot and key together.** With the dot alone, what a removal removed would depend on which bodies a node holds.
 - One key may have several records, made concurrently. A write to the key goes into all of them, so removing one record takes exactly what its remover saw. Cost: such writes are repeated per record until the key is removed.
-- **One dot under two keys** is a lie, as an entry is created once. Its records are joined as one union per level of maps (`state::settle_dot`), never each and then together: that doubled the work with each level, so 500 bytes held a reader for seconds and 2 KB for good. Left: issues/one-dot-under-many-keys.md.
+- **One dot under two keys** is a lie, as an entry is created once. Its records are joined as one union per level of maps (`state::settle_dot`), never each and then together: that doubled the work with each level, so 500 bytes held a reader for seconds and 2 KB for good. Left: issues/what-a-map-entry-is.md.
 
 **Sets, bags, enums**
 - Payloads are filed per enum case. Otherwise an edit of case A's payload beside a switch to B would flip the value back to A half written.

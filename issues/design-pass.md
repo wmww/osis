@@ -64,7 +64,7 @@ Read before looking for a rule that keeps all wishes at once:
 - `notes/studies/what-stands.md` and `notes/studies/vouching.md`: what of grants/vouches on one thing is proved, and the rules turned down.
 
 ## Deferred (backlog)
-These stay separate from this rebuild: indirect revocation lag (`vision/permissions.md`; issues/revoked-party-reads-until-actors-rotate.md), revoke-reach compaction trade-offs (notes/studies/revoke-reach.md), direct-revoke vouch corners (issues/a-vouch-dated-back-settles-a-fork.md, issues/vouches-open-forks-unasked.md), session counter overlap (issues/overlap-among-valid-commits.md), revoke-list chunk-tree storage (issues/revoke-list-cost.md), resource limits (issues/resource-limits.md), CRDT put-over-expiring (issues/put-over-an-expiring-entry.md), and role commits kept while a strong reference reaches a thing (issues/revoked-holds-what-never-held-lacks.md).
+These stay separate from this rebuild: indirect revocation lag (`vision/permissions.md`; issues/revoked-party-reads-until-actors-rotate.md), revoke-reach compaction trade-offs (notes/studies/revoke-reach.md), direct-revoke vouch corners (issues/a-vouch-dated-back-settles-a-fork.md, issues/vouches-open-forks-unasked.md), session counter overlap (issues/overlap-among-valid-commits.md), revoke-list chunk-tree storage (issues/revoke-list-cost.md), resource limits (issues/resource-limits.md), what a map entry is (issues/what-a-map-entry-is.md), and role commits kept while a strong reference reaches a thing (issues/revoked-holds-what-never-held-lacks.md).
 
 ## Steps
 1. **Model first (no production code yet).** Build a clean model covering all rules above together, specifically testing:

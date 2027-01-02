@@ -7,8 +7,8 @@
 
 - Seen for a list under an enum's case. Registers, and maps and enums of registers, read right: 14 of 48 mixes tried were undone, all as before, and the others refused as their values end apart (spec/history.md §14 Undo expiry). Nothing was lost.
 - Replay: `an_undo_at_a_key_one_of_whose_records_ends` (core/engine/tests/it/history/paged.rs); `tests_undo::a_value_of_another_shape_comes_back`, its redo for commits of two writes too; `what_is_undone_reads_as_before_large` from 60365 and 70796.
-- So that property fails about once in 800 seeds.
+- That property passes over it, where the undone commit wrote so and the items are the whole difference.
 
 **Why no mend at the place**: restoring each record from what it alone held ties their registers, as all an undo writes has one stamp, so an older value may win. One entry for both (the direction below) replaces a record somebody may have written into since. Which of those an undo may take is a question for the rule, not the code.
 
-**Direction**: a key that an undo both writes into and brings an entry back for comes back as one entry, with what it read before. Or, before that: a key has one record (issues/one-dot-under-many-keys.md has the like for a dot).
+**Direction**: issues/what-a-map-entry-is.md, the first way or the third.

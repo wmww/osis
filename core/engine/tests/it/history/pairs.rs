@@ -48,7 +48,7 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("revoked", "undo", 2),
     ("revoked", "revoked", 1),
     ("revoked", "permanent", 1),
-    // the entry went with the put that made it (issues/put-over-an-expiring-entry.md)
+    // the entry went with the put that made it (issues/what-a-map-entry-is.md)
     ("purge", "write in another's entry", 1),
     ("expiry", "write in another's entry", 1),
 ];

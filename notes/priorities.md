@@ -19,7 +19,7 @@
 
 Until 4, no mend of today's rules on successions, vouches, whose a commit is, snapshots' own covers, or may-grant: what bottoms out there is noted in its issue.
 
-**Values kept in pages wait for Tess's design pass**: what is left comes from a key, or a dot, having more than one record (issues/one-dot-under-many-keys.md). Until then osis is not to hold the only copy of anything.
+**Values kept in pages wait for Tess's design pass**: what is left comes from a key, or a dot, having more than one record (issues/what-a-map-entry-is.md). Until then osis is not to hold the only copy of anything.
 
 **Beside it**: What is idle costs disk alone (notes/studies/idle-memory.md, The path): its step 1 with the rebuild of osis-perm, step 3 as a trial after that. Then bugs in core with a plain cause. A third to a half of the workers cut and simplify code, tests and prose.
 
