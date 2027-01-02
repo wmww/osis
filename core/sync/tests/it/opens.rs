@@ -372,8 +372,9 @@ impl Kept {
 
     fn check(&mut self, o: &Opens, facts: &Facts, conns: impl Iterator<Item = ConnId>) {
         let units: BTreeSet<Unit> = facts.was.units.keys().copied().chain(o.shared()).chain(facts.strongs.iter().flat_map(|x| [Unit::Thing(*x), Unit::Kept(*x)])).collect();
-        // (of thousands, some)
-        for s in units.into_iter().take(300) {
+        // (of thousands, some, of every kind)
+        let every = units.len() / 300 + 1;
+        for s in units.into_iter().step_by(every) {
             self.asked.extend([Asks::Waited(s), Asks::Naming(s), Asks::Leavers(s), Asks::Holding(s), Asks::Sources(s), Asks::Sourced(s)]);
             for at in unrecorded(|| o.sources_of(&s)) {
                 self.asked.extend([Asks::Member(s, at), Asks::On(at)]);
