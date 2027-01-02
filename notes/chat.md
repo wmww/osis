@@ -46,7 +46,7 @@ Check a new arrangement against these.
 ## Costs
 - A message is about 4 KB sent and stored at every node, for good, nearly all of it signature (notes/thing-cost.md).
 - **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent (issues/revoke-list-cost.md).
-- Opening reads every commit (issues/start-cost-grows-with-held.md).
+- Opening reads every commit (issues/memory-per-commit.md).
 
 ## Realms
 An organization is a realm (notes/tags.md), a channel a chat its actor has write on, a moderator role a realm whose actor has admin. Not designed. What it would meet: to everybody outside the members are one sender, and any of them may edit or delete what another sent as the realm; a mute or a ban from one channel is the app's to honour; and a member's node takes every other member's evidence and keys once, about 13 MB at 1000 members.

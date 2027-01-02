@@ -12,7 +12,7 @@ vision/perf.md settles the rest: a cost growing only with one thing's role chang
 **Three causes**: rules whose inputs are history or actors (only a spec change helps); values rerun too widely (issues/derived-state-recomputed.md); whole loads where pages were meant (issues/paged-state-loaded-whole.md, issues/long-text-cost.md).
 
 ## Faces
-With history: issues/memory-per-commit.md, issues/engine-transaction-as-large-as-its-reach.md. With units and things: issues/start-cost-grows-with-held.md, issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md. And:
+With history: issues/memory-per-commit.md, issues/engine-transaction-as-large-as-its-reach.md. With units and things: issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md. And:
 - **A node that joins** fetches and judges the whole role timeline, and the successions of every actor on the grants, before it reads the newest page.
 - **An aspect written in parts** (a map, a list) reads every body when a role change brings writes back or a winner falls. It needs an index from a write to the bodies it superseded. And store writes per message grow with the aspect, though stored size does not. Not checked since f14d35bf71.
 - **A thing's keys are read again whole**, with those of every actor its seals lead to, when one of its role commits moves (`State::read_roles`), so a joiner taking n of them one by one does n² work (read).
@@ -21,6 +21,7 @@ With history: issues/memory-per-commit.md, issues/engine-transaction-as-large-as
 - **A connection that ends** walks every unit shared on any other (`Streams::closed`) and every kept unit shared (`Opens::found_again`), though it shared nothing (read).
 - **Leftovers written in one transaction** (`Dating::rewritten_since`, engine retention/dating.rs) are read whole for each aspect it changed (read, no case counted): n² where a purge strips n aspects' snapshots at once. By aspect, as `Commits::changed_from` has them.
 - **Whom the node acts as** (`State::behind`) is walked over every thing with an actor each time a grant on one of these moves. No count has many of them.
+- **What a node trusts is one record** that lists every thing ever read (`Kept::read`) and is written whole as it moves (read): n things made write n² names.
 - **While a fork stands or a role commit is hidden**, each role commit on whatever thing moves the one stamp of all sides (`Perms::sides_moved`), so every part and key read by sides is judged again. A stamp per thing would do.
 
 **An account's things read whole.** By sampling an account holding 100, then 1000 things it made. Each runs again at every new thing, role change and thing let go of, over every thing the account is named on:

@@ -22,7 +22,7 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 - **A signature is 3.3 KB**, so most of a small commit. Among readers it carries one; a blind store also needs its stamp, 3.35 KB with its actor and key. What could be saved: issues/signature-cost.md.
 - A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs.
 - A first grant of read to another account is a signature, two seals and history entries.
-- Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
+- Memory grows by about 25 KB per small commit and 90 KB per thing on each node: issues/memory-per-commit.md.
 
 ## What each cost is for
 Load-bearing, though it looks removable:

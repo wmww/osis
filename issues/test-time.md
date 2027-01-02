@@ -11,7 +11,7 @@ The gate is CPU-bound, so only less work shortens it (`tools/heavy --report` for
 3. **One thing's role history** in `RoleLog::newest` (osis-keys): asked at each role change, and it walks each held role commit back to the start, so a change costs the square of them. Two fifths of `counts::beside_a_long_role_history`.
 4. **Each sync step** costs the same whatever it brings (issues/derived-state-recomputed.md), spread evenly: read's settle is a sixth of osis-sync's tests, status an eighth, and no one thing in them stands out. Half of its tests in all.
 5. **The sweeps of `faults::`** play everything before their part afresh, for each of three ways to fail: about a tenth of them. Keep the world at each part's start.
-6. **Each CLI call opens the store** and judges everything held (issues/start-cost-grows-with-held.md), so a test of k calls is square in k.
+6. **Each CLI call opens the store** and judges everything held (issues/memory-per-commit.md), so a test of k calls is square in k.
 
 Rejected:
 - Fake or remembered crypto in tests: tests and product would differ.

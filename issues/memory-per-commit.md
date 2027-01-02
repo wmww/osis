@@ -1,15 +1,18 @@
-# Memory per held commit is 20 times what is stored
-> Summary: An idle commit costs memory for as long as it is held: about 60 KB across two nodes when last measured, against 3 KB on disk. Only what is being synced, looked up or written should. A million commits would be tens of GB.
+# What is idle costs memory, and a start judges all of it again
+> Summary: An idle commit costs about 25 KB of memory on each node and an idle thing about 90 KB, for as long as they are held, and opening a store judges every one again. Only what is being synced, looked up or written should cost memory, and a start only what is not at rest.
 > Priority: normal
-> Tags: engine, sync, performance
+> Tags: engine, sync, perm, performance
 
-**What it should be** (Tess): memory goes to what is being synced, looked up or written. An idle thing or commit costs disk alone. Nothing in the model stands against it: this is how the engine and sync are built.
+**What it should be** (Tess): memory goes to what is being synced, looked up or written. An idle thing or commit costs disk alone. vision/perf.md asks for tens of millions of things on a node.
 
-**Cause**: the store holds the commits, but what was worked out of them is kept in memory alone, with what each answer read, so that it is judged again when that moves. A commit settled long ago keeps all of it. The same cause makes a start judge everything anew: issues/start-cost-grows-with-held.md, whose way (answers and what they read kept in the store under durable names, loaded on first touch) would end both.
+**Cause** (measured and read): what was worked out of each held commit and thing lives in memory alone, with what each answer read, for as long as it is held, so that it is judged again when that moves. Nothing of it is on disk, so a start works it out anew: 1.2 ms a commit, 6 ms or more a thing.
 
-A face of issues/work-grows-past-change.md. Measured with `tools/memprof` over osis-sync `memory::memory_per_commit_probe`; linear in commits held.
-- **Followers, a third, unbounded**: about eight followed values per commit and node, in sync's read (`bodies`, `judged`, `local`, blob lists) and the engine (`per_unit/rows.rs`), each keeping its reads for as long as the commit is held, settled or not. Memory should follow what is live or changing: settled commits followed by coarser keys. A design question, modelled first.
-- **The engine's structures per commit, a fifth**: perm's facts per content write (`MemStore`), which the store could give (notes/perm.md, The delta-facts seam); evidence; decoded headers.
-- **Caches, a third, bounded** at 16 MB each, about 100 MB per node when full: a budget question for phones, not a leak.
+**The way**: notes/studies/idle-memory.md. What is at rest is rows, and what moves finds what rests on it by an index. Steps, in order:
+1. osis-perm keeps nothing of content and reads one thing at a time: issues/design-pass.md, Steps, 4.
+2. Tables follow only the commits they can say something of (`asks`, `purge grades`, perhaps three more), and `Core::states`, which keeps every aspect's state once touched, gets a bound.
+3. Validity of commits at rest without a follower, with the check that every read has a way back. This tries the design: nothing after it starts before it holds.
+4. The other engine tables; then the engine's indexes read from their rows; then sync's read and status.
 
-Not checked since 9a635dabdb.
+**Without a clear answer yet**: the study, Open.
+
+A face of issues/work-grows-past-change.md. Measure with `tools/memprof` (notes/complaints/idle-memory.md says what it needs first).
