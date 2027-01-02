@@ -43,14 +43,14 @@ They run when Tess asks, and only while nobody else builds or tests. Draw every 
 
 ## Test design
 Why tests are shaped so: notes/principles.md, Testing. When writing one:
-- It names the spec rule or property it checks, and fails with that rule's code undone.
-- Oracles compare observables: reads, grants, promised history, errors. Best-effort calls (undo availability, `commits()`, `changed()`, `Change.origin`) are never compared across nodes. An excuse comes from the generated history, never from the node under test.
+- It fails with the code it is about undone.
+- Oracles compare observables: reads, grants, promised history, errors. Best-effort calls (undo availability, `commits()`, `changed()`, `Change.origin`) are never compared across nodes. What an oracle excuses comes from the generated history, never from the node under test.
 - A generator does not steer around a known difference: a failure is a design question.
 - A test asserting an absence first asserts the presence that makes it meaningful (the node had entered, it read before).
 - An ignore takes every assertion in the test with it: split out a check of another property first.
 - Before deleting a harness, every open issue whose replay uses it gets a minimal example or another replay.
 
-**Keeping it cheap**: test rules at the engine or perm layer, or through a sync module's plain-value functions; use a full world only where crossing modules is the point. Copy a shared starting world. Use a size just past the threshold the test is about (stored states page past 3 KiB), or small pages (`PageParams::set_test`). Shrink, merge, move or delete a test over about 1 s.
+**Keeping it cheap**: take the lowest boundary that sees the decision (notes/test-design.md, Five kinds), and copy a shared starting world. Use a size just past the threshold the test is about (stored states page past 3 KiB), or small pages (`PageParams::set_test`). Shrink, merge, move or delete a test over about 1 s.
 
 ## What finds bugs
 Reading finds most: reviews, audits and simplification passes found several times more product bugs than every seed run together. Next come new targeted tests for a change and dogfooding. Rerunning old seed ranges finds almost nothing. About half of past product faults were wrong rules the code followed, often where two rules met, and more than a third needed a revoke or lowering to happen at all: check a new rule against revoke, expiry, partial data and restarts before building it. So keep a job's sizes small, study an area after its second seed fix, and spend time on reading. In osis-sync, ask what a hostile peer or a revoked party controls: state it grows without bound, authority or information it states without proof, clocks and restarts.

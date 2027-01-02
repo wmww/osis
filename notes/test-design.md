@@ -1,7 +1,7 @@
 # Test design
 > Summary: The five kinds of test, each one's boundary, oracle and cost; the harnesses kept; history tests in detail; how an area's tests are replaced when it is rewritten; what keeps the suite small.
 
-A test checks a property or a decision, at a boundary that survives a rewrite, by the cheapest system that reaches it. A test written from a wrong rule passes: what caught such rules was a property (nodes holding the same commits read alike; the index equals a rebuild; no storm) over a combination nobody had written a test for, or reading.
+A test checks a property or a decision, at a boundary that survives a rewrite, by the cheapest system that reaches it. What caught wrong rules was a property (nodes holding the same commits read alike; the index equals a rebuild; no storm) over a combination nobody had written a test for, or reading.
 
 ## Five kinds
 | kind | boundary | oracle | cost a test |
