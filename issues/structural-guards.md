@@ -15,7 +15,7 @@ Most faults were found the day a test first reached them, by an oracle that alre
 
 ## Rejected
 - **Names from outside as a type**: every field of every part is its writer's choice, so the wrapper would be on everything and unwrapped by habit. A secret store whose every getter takes the thing does it.
-- **Deletion by default** (shred every replaced content row): deletes `Shred` from about 160 call sites, but rotates the root at every commit, and the root may sit in slow hardware. Measure root writes first.
+- **Deletion by default** (shred every replaced content row): deletes `Shred` from about 160 call sites, but rotates the root at every commit, and the root may sit in slow hardware. Measure root writes first. (Removals alone, all of them shredded: 1% more disk writes over osis-sync's tests, 15% over osis's.)
 - **A key that seals once**: deriving the same key again defeats it; the ledger sees that.
 - **"Not held" as a third answer everywhere**: tried on 8 sites, fits 2. The reasons are usually three or more, so each wants its own enum.
 - **A detector of loops across nodes in the product**: needs causes carried in commits.
