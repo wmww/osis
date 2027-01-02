@@ -58,22 +58,38 @@ pub enum Rule {
     Lasts,
     /// Keys: an end made by somebody out is replaced, where a node holds its keys.
     Replace,
-    /// Keys: a node that holds the thing behind an actor pending replaces none of its keys.
+    /// Keys: a node that holds the thing behind an actor pending replaces and seals none of its keys.
     Pending,
-    /// Keys: a seed is sealed to no key that is due itself.
+    /// Keys: a seal to another side's end of some actor makes nothing due while that fork lasts.
+    Theirs,
+    /// Keys: but only to one that is open to nobody who is in on no side.
+    Only,
+    /// Keys: who made an end and hears that they are out seals it to those who are in.
+    Hands,
+    /// Keys: a seed is sealed to no key that is due itself, or whose own seed is sealed to one that is, and so on.
     Sound,
-    /// Keys: a seed is sealed to nobody whose own keys lead back to what it replaces.
-    LeadsBack,
     /// A thing read by itself is read with all that is behind the actors on it, and on these things, and so on.
     Deep,
+    /// A deputized grant gives as an admin's does, up to what it may.
+    Deputy,
+    /// Content counts by who wrote it, whatever became of the key that it is under.
+    Under,
+    /// Data keys: who opens one under which something counts tells it to those of their side who do not.
+    Tell,
     /// Writers: signed with a key of each end held.
     Each,
 }
 
-pub const RULES: [Rule; 27] = {
+pub const RULES: [Rule; 32] = {
     use Rule::*;
-    [Line, Before, Level, Side, Last, Shown, Guard, Over, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Chain, Newcomer, Aside, Lasts, Replace, Pending, Sound, LeadsBack, Deep, Each]
+    [Line, Before, Level, Side, Last, Shown, Guard, Over, Immune, Against, InTime, Inner, Wait, Answer, Alone, Rests, Had, Chain, Newcomer, Aside, Lasts, Replace, Pending, Theirs, Only, Hands, Sound, Deep, Deputy, Under, Tell, Each]
 };
+
+/// What a grant lets its actor grant others, up to its own role: nothing; with nothing; with anything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Deputy { #[default] None, Limited, Viral }
+/// What an act needs of the grant that it rests on.
+pub type Need = (Role, Deputy);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -116,6 +132,14 @@ pub struct Commit {
     /// From the author inwards, to the writer's own actor.
     pub path: Vec<Step>,
     pub seals: Vec<Seal>,
+    /// A grant or a lowering: what it lets or leaves grant.
+    pub deputy: Deputy,
+    /// A grant: whether it gives what was written before.
+    pub history: bool,
+    /// Content: the role commit whose data key it is under; none: the thing's first.
+    pub under: Option<Id>,
+    /// The data keys that it tells an actor: of these role commits, or the first.
+    pub tells: Vec<(Option<Id>, Actor)>,
     /// Who made it, which no reader knows.
     pub by: Person,
 }
@@ -140,6 +164,11 @@ impl World {
     pub fn leaves(&self, c: Id) -> bool { matches!(self.commits[c].kind, Kind::Lower(a, _) if a == self.commits[c].author) }
     /// The role it takes to vouch for a commit, and to end it: for a vouch, that of the key it is signed with, as it speaks for no more than that.
     pub fn need(&self, c: Id) -> Role { match self.commits[c].kind { Kind::Text | Kind::Snapshot(_) => Role::Write, Kind::Vouch(_) | Kind::Seal => self.commits[c].level, _ => Role::Admin } }
+    /// What a grant below admin needs, of somebody who is no admin: a grant that lets grant it.
+    pub fn as_deputy(&self, c: Id) -> Option<Need> {
+        let com = &self.commits[c];
+        match com.kind { Kind::Give(_, l) if l < Role::Admin => Some((l, if com.deputy == Deputy::None { Deputy::Limited } else { Deputy::Viral })), _ => None }
+    }
     /// The same where `by`'s own word is asked: of its leave, any role.
     pub fn need_of(&self, c: Id, by: Actor) -> Role { if self.leaves(c) && self.commits[c].author == by { Role::Sync } else { self.need(c) } }
     /// What a commit cannot be judged without: the keys that signed it, and the role commits it names; for a succession, those that made it due.

@@ -127,6 +127,8 @@ impl Game {
             let t = w.commits[c].on;
             let r = &now.things[t];
             if self.bad.contains(&w.commits[c].by) || now.pending.contains(&t) || now.role(t) < w.need(c) || matches!(w.commits[c].kind, Kind::Vouch(_) | Kind::Seal) { continue; }
+            // (nor for what falls for want of its author's role, whoever's it is)
+            if r.role(w.commits[c].author) < w.need_of(c, w.commits[c].author) { continue; }
             // (nobody speaks for what takes the role that they would speak by)
             if matches!(w.commits[c].kind, Kind::Lower(a, _) if now.mine.contains_key(&a)) { continue; }
             if !r.up(Node::Own(c)) && r.asks[&c].iter().all(|&s| self.had(p, c, s)) && !w.entries(&self.views[p], t).iter().any(|e| matches!(e.fork, Fork::Roles(_) | Fork::Keys(_))) { bad.push(format!("lost: {c} counted at {p}, who had it in time, and is its author's no more")); }
@@ -176,6 +178,7 @@ impl Game {
                 let act = |c: &Id| matches!(self.w.commits[*c].kind, Kind::Give(..) | Kind::Lower(..));
                 let forked = [p, q].iter().flat_map(|&x| self.w.entries(&self.views[x], t)).any(|e| match &e.fork { Fork::Roles(_) => true, Fork::Keys(a) => *a == self.w.commits[c].author && !self.w.goes(&self.views[q], t, *a).0.is_subset(&self.w.commits[c].keys), Fork::Commits(..) => false } || e.kept.iter().chain(&e.out).chain(&e.open).any(act))
                     || self.w.goes(&self.views[q], t, self.w.commits[c].author).0.iter().any(|&e| e != FIRST && self.bad.contains(&self.w.commits[e].by));
+                let forked = forked || self.views[q].now().things[t].role(self.w.commits[c].author) < Role::Write;
                 if !forked && !self.views[q].now().pending.contains(&t) && self.views[q].role(t) > Role::None && !self.counts(q, c) { self.fault(format!("live: {c}, written by {p} once all had met, does not count at {q}")); }
             }
         } }
@@ -194,11 +197,12 @@ impl Game {
         for x in bad { self.fault(x); }
     }
 
-    /// A thing read by itself reads as all things read together, from what was found before and from nothing.
+    /// A thing read by itself reads as all things read together, from what the node found before of who made each succession: that is a side of its own, and
+    /// from nothing it may come out otherwise where things have roles on each other (README.md; `FRESH`, by hand).
     pub fn check_alone(&mut self) {
         if self.w.behind.iter().flatten().count() < 2 { return; }
         let mut bad = vec![];
-        for p in self.honest() { for t in 0..self.w.mint.len() { for kept in [true, false] {
+        for p in self.honest() { for t in 0..self.w.mint.len() { for kept in [true, false].into_iter().take(1 + std::env::var_os("FRESH").is_some() as usize) {
             let v = &self.views[p];
             let (all, one) = (&v.now().things[t], self.w.read_alone(v, t, self.at, kept));
             if v.held.keys().any(|&c| all.counts(c) != one.things[t].counts(c)) { bad.push(format!("alone: {t} reads otherwise by itself at {p}, from what was found before: {kept}, at {}", self.at)); }
@@ -217,11 +221,14 @@ impl Game {
     }
 
     // ---- Keys ----
-    /// Whether nobody of these can replace the keys of `g`, though they are due.
+    /// Whether nobody of these can replace the keys of `g`, or those of one level that are due.
     fn stuck(&self, l: &[Person], g: Actor) -> bool {
         let Some(t) = self.w.behind[g] else { return false };
-        let can = |x: Person| { let (v, ring) = (&self.views[x], self.w.ring(x, self.views[x].held.keys().copied())); v.now().mine.get(&g).is_some_and(|&r| r >= Role::Write) && self.w.goes_by(v, t, g, true).0.iter().any(|&e| self.w.opens(&ring, g, e, Role::Write)) };
-        !l.iter().any(|&x| can(x))
+        let has = |x: Person, e: Id, l: Role| { let v = &self.views[x]; v.now().mine.get(&g).is_some_and(|&r| r >= l) && self.w.opens(&self.w.ring(x, v.held.keys().copied()), g, e, l) };
+        let any = l.iter().any(|&x| self.w.goes_by(&self.views[x], t, g, true).0.iter().any(|&e| has(x, e, Role::Write)));
+        let due: BTreeSet<(Id, Role)> = l.iter().filter(|&&x| !self.views[x].now().pending.contains(&t)).flat_map(|&x| self.due(x, g)).map(|x| (x.0, x.1.max(Role::Write))).collect();
+        // (by who finds it due: one on another side, to whom it is not, leaves it)
+        !any || due.into_iter().any(|(e, d)| !l.iter().any(|&x| has(x, e, d) && self.due(x, g).contains(&(e, d))))
     }
     /// The actors that `q` may act by, as far as `p` can tell: where `p` does not read what is behind one, it may.
     pub fn may_be(&self, p: Person, q: Person) -> BTreeMap<Actor, Role> {
@@ -234,6 +241,15 @@ impl Game {
             l.extend(more);
         }
     }
+    /// Whether `q`, or an actor that they may act by, is in on some side of a fork of what is behind `g`, or of what is behind an actor there
+    /// (issues/keys-between-nested-actors.md, 1).
+    fn on_a_side(&self, p: Person, q: Person, g: Actor) -> bool {
+        let (w, v) = (&self.w, &self.views[p]);
+        let Some(t) = w.behind[g].filter(|_| v.now().mine.contains_key(&g)) else { return false };
+        let forked = |t: Thing| w.entries(v, t).iter().any(|e| matches!(e.fork, Fork::Roles(_)));
+        let near: Vec<Thing> = v.now().things[t].held_by().filter_map(|a| w.behind[a]).chain([t]).collect();
+        near.into_iter().any(|t| forked(t) && w.on_some_side(v, t, &|r| r.role(q) >= Role::Read))
+    }
     /// The last commit of `p` seals nothing to anybody out by its own reading.
     pub fn check_seals(&mut self, p: Person) {
         let c = self.w.commits.len() - 1;
@@ -244,7 +260,7 @@ impl Game {
             // (by what `p` knows of: who was let in again meanwhile opens more, and is in)
             let ring = self.w.ring(q, self.views[p].held.keys().copied().filter(|&x| x < c));
             let seals = self.w.commits[c].seals.clone();
-            for s in seals { if may.get(&s.of).is_none_or(|&l| l < Role::Read) && s.ends.iter().any(|&e| self.w.opens(&ring, s.to, e, Role::Read)) { self.fault(format!("seal: {c} by {p} seals {}'s keys to {}, which {q} opens, who is out there", s.of, s.to)); } }
+            for s in seals { if may.get(&s.of).is_none_or(|&l| l < Role::Read) && !self.on_a_side(p, q, s.to) && s.ends.iter().any(|&e| self.w.opens(&ring, s.to, e, Role::Read)) { self.fault(format!("seal: {c} by {p} seals {}'s keys to {}, which {q} opens, who is out there", s.of, s.to)); } }
         }
     }
     /// No end that somebody honest goes by is open to one who is out for everybody behind the actor, where one of these could replace it.
@@ -275,6 +291,8 @@ impl Game {
         for &p in l { let (w, v, now) = (&self.w, &self.views[p], self.views[p].now()); for (&f, &role) in &now.mine {
             let Some(t) = w.behind[f].filter(|t| !now.pending.contains(t)) else { continue };
             let ring = w.ring(p, v.held.keys().copied());
+            // (nor one who is on a side of a fork behind some actor that others, who hold the keys, are not on)
+            if now.mine.keys().filter_map(|&g| w.behind[g]).any(|t| !now.things[t].decided().is_empty() && w.entries(v, t).iter().any(|e| matches!(e.fork, Fork::Roles(_)))) { continue; }
             // (one who lies and is in may keep new keys to themselves until they are put out)
             let ends = w.goes(v, t, f).0;
             let lies = |g: Actor| w.behind[g].is_some_and(|t| w.goes(v, t, g).0.iter().any(|&e| w.line([e]).iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by))));
@@ -335,7 +353,7 @@ impl Game {
         println!("mint {:?} behind {:?} bad {:?}", self.w.mint, self.w.behind, self.bad);
         for (i, c) in self.w.commits.iter().enumerate() {
             let keys: Vec<String> = c.keys.iter().map(|&k| if k == FIRST { "first".into() } else { k.to_string() }).collect();
-            println!("{i}: on {} as {} ({}) by {} at {} {:?} roles {:?} content {:?} against {:?} path {} seals {:?}", c.on, c.author, keys.join(","), c.by, c.ts, c.kind, c.roles, c.content, c.against, c.path.len(), c.seals.iter().map(|s| (s.of, s.set, s.role, s.to)).collect::<Vec<_>>());
+            println!("{i}: on {} as {} ({}) by {} at {} {:?} roles {:?} content {:?} against {:?} path {} seals {:?}", c.on, c.author, keys.join(","), c.by, c.ts, c.kind, c.roles, c.content, c.against, c.path.len(), c.seals.iter().map(|s| (s.of, s.set, s.role, s.to, s.ends.iter().map(|&e| if e == FIRST { 0 } else { e }).collect::<Vec<_>>())).collect::<Vec<_>>());
         }
         for p in 0..self.views.len() {
             let v = &self.views[p];

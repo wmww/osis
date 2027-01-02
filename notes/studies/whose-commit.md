@@ -3,7 +3,7 @@
 
 **Status: a proposal. Nothing is built on it.** What is wrong with it is under Attacked, at the end, and not mended above. What is open stays open below.
 
-**Modelled** = run in core/test/whose-model: `hand` (stories), `search` (somebody who lies), `apart` (honest people, some gone for good), `ends` (who replaces keys). **Argued** or **guess** = not run. Nothing is proved but where it says so.
+**Modelled** = run in `whose-model` (gone: `git show 1f9e88493d:core/test/whose-model`; what came of it: core/test/actor-model): `hand` (stories), `search` (somebody who lies), `apart` (honest people, some gone for good), `ends` (who replaces keys). **Argued** or **guess** = not run. Nothing is proved but where it says so.
 
 F is an actor with a thing A behind it; T a thing F has a role on; S a succession of F. To **name** a commit is to vouch for it, in a vouch or a lowering's list.
 
@@ -142,7 +142,7 @@ One thing; five actors, one with three people behind it; grants, may-grant, leav
 3. **Who comes new trusts who let it in** for what stood before. Is that right where a founder is long gone and cannot speak? Else each newcomer is asked.
 
 ## Attacked
-By somebody with no part in the design. **Modelled** here = `attacked` in core/test/whose-model, each story beside a control. What is said of **today** is read from the spec, not run.
+By somebody with no part in the design. **Modelled** here = its `attacked`, each story beside a control. What is said of **today** is read from the spec, not run.
 
 **The principle stands; rules 4, 5, 8 and 9 do not as they are written.** No two nodes were found that read the same commits otherwise with nothing listed. But one honest node that knows little can settle a fork wrongly for everybody, and then nothing is listed at all.
 

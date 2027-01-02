@@ -25,7 +25,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | 10 | `osis-cli` | the binary `osis`, and what another tool over osis shares with it | notes/cli.md |
 | 11 | `osis-chat-cli` | the binary `osis-chat` | notes/chat.md |
 | 10 | `osis-vectors`, `osis-bench` | conformance vectors; benches and size budgets | |
-| - | `crdt-model`, `roles-model`, `whose-model`, `actor-model` | reference models, only ever dev-dependencies | |
+| - | `crdt-model`, `roles-model`, `actor-model` | reference models, only ever dev-dependencies | |
 
 Over the API sit `osis-account`, `osis-chat` and `osis-undo` (`libs/`), and the GUI: `osis-kit`, `osis-app`, `osis-android` (notes/app.md). They reach core only through `osis`. `core/test/fuzz` is a workspace of its own, and `core/test/tla` holds TLA+ models.
 

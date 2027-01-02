@@ -4879,13 +4879,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "whose-model"
-version = "0.0.0"
-dependencies = [
- "roles-model",
-]
-
-[[package]]
 name = "wide"
 version = "0.7.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"

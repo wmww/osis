@@ -1,9 +1,9 @@
 # actor-model
-> Summary: The model of issues/design-pass.md, which its spec will be written from: where each rule is, what shows that it is needed, how the rules were read, the faults found, what is not in it yet.
+> Summary: The model of issues/design-pass.md, which its spec will be written from: where each rule is, what shows that it is needed, how the rules were read, the faults found, what is not in it.
 
-In it: rules 1 to 6; levels of keys; several things, and actors behind each other; people long apart and some gone for good; two who lie. Not yet: the pre-fork keys issue, the optimization for the mint admin alone, deputize and links, blind stores.
+In it: rules 1 to 6; levels of keys; several things, and actors behind each other; data keys as far as forks touch them; deputize and links; whom a blind store serves; people long apart and some gone for good; two who lie. The random plays have no data keys, deputized grants, links or stores: stories alone show these.
 
-- `src/world.rs`: commits, successions, names, lines of keys. `src/read.rs`: a reading, from the commits held and the node's sides alone. `src/node.rs`: the sides a node comes to, and what it shows. `src/writer.rs`: what an honest node writes. `src/check.rs`: what is asserted after every step, and at rest.
+- `src/world.rs`: commits, successions, names, lines of keys. `src/read.rs`: a reading, from the commits held and the node's sides alone. `src/node.rs`: the sides a node comes to, and what it shows. `src/writer.rs`: what an honest node writes. `src/data.rs`: data keys beside a fork, and blind stores. `src/check.rs`: what is asserted after every step, and at rest.
 - `tests/stories.rs`: each rule beside its absence. `tests/search.rs`: random plays, of two sorts: any acts in any order, and scenes that put together what the rules are about.
 - By hand: `cargo test -p actor-model --test search -- --ignored --exact large --nocapture` (`RUNS`, `FROM`, `KINDS`), `controls` (`ONLY`: one rule), `one` and `nodes` (`SEED`).
 - What strikes and upholds what is settled by roles-model's `Case`, with sides asked last.
@@ -36,17 +36,22 @@ Each is a variant of `Rule` in `src/world.rs`, and can be left out. "Search": wh
 | 6 | `Newcomer` | `a_founder_long_gone_asks_nobody_anything` | no: 3 |
 | honest ends beside a fork | `Aside`, `Replace` | `each_side_replaces_by_its_own_reading` | `Replace` |
 | the same | `Lasts` | `an_end_is_another_sides_only_while_there_is_one` | seldom |
-| the same | `Pending` | none | no: 4 |
-| nested actors | `LeadsBack` | `two_things_with_roles_on_each_other_come_to_rest` | yes |
-| nested actors | `Sound` | `nobody_seals_to_a_key_that_is_due_itself` | no: 3 |
+| the same | `Pending` | `who_has_no_side_seals_nothing` | no: below |
+| the same | `Hands` | `crossed_revokes_leave_nobody_in_without_a_key` | no: below |
+| two sides, one actor | `Theirs`, `Only` | `two_sides_behind_one_actor_come_to_rest`, `a_rival_end_of_nobodys_side_opens_nothing` | no: below |
+| nested actors | `Sound` | `nobody_seals_to_a_key_that_is_due_itself`, `two_things_with_roles_on_each_other_come_to_rest` | yes |
 | a thing read by itself | `Deep` | | yes |
+| pre-fork keys | `Under`, `Tell` | `a_made_up_fork_hides_no_text`, `who_is_on_one_side_reads_the_same` | not in it |
+| deputize | `Deputy` | `a_deputized_grant_has_two_ceilings`, `a_link_raises_and_goes_on_until_an_admin_ends_it` | not in it |
+| blind stores | | `a_blind_store_serves_every_side_until_one_is_chosen` | not in it |
 | a key of each end held | `Each` | `who_signs_with_a_key_of_each_end_counts_at_all` | seldom |
 
 Why the search does not find some:
 1. What is lost comes back by the vouch of who had it in time, and where nobody in had it, it is lost by the rules too. So no assertion tells the two apart at rest.
 2. It adds forks that are shown, and takes nothing unshown.
 3. Not drawn in the plays run: it takes several things to meet.
-4. Nothing at all shows what it is for: where who is in is undecided, nothing is due by that reading. It may not be needed, or the model may be blind there.
+
+Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `Aside` are shown by stories alone: 300 plays of scenes with nested actors (`KINDS=t`) find nothing with any one left out. So the search says little of these together, and an attack should look there.
 
 `Chain` is no rule: that an answer names the one before it, in place of all that this named, saves bytes. Nothing fails without it.
 
@@ -59,15 +64,19 @@ Why the search does not find some:
 - An answer ends no more than the key that signs it would sign. So F, lowered to write, answers for content by its key for write, and what it says of content does not stand by ending the grant of who lowered it.
 - Who replaces keys goes on from the last end made by somebody in. Where there is no other, one made by who is out is gone by until then.
 - A key is due where it is sealed to a key that is no end. Of another actor's rival ends, only who is behind that actor, or has chosen, tells one from another: else one with a role there who goes by one and one who goes by the other replace for ever.
-- A seed goes to no key that is due itself, level by level.
+- A seed goes to no key that is due itself, or whose own seed is sealed to one that is, and so on; level by level. This alone brings two things with roles on each other to rest, without the rule of spec/actors.md §7, Left out, that no key may lead back to what it replaces.
+- An end that only somebody out went on from is due itself: to everybody else it is no end.
+- Who is not behind H does not add a seal to H that whoever gave the keys left out, unless H was let in since: they cannot tell why it was left out.
+- Who made the keys of an end and is out seals them to those who are in.
+- A seal to another side's end of some actor makes nothing due, as long as everybody whom that end is open to is in on some side: provisional, issues/keys-between-nested-actors.md.
+- Which successions a node passes over behind an actor is a side of its own, kept with the actor: a thing read by itself from what was kept reads as all things read together (asked after every step). Worked out from nothing it may come out otherwise where things have roles on each other and there is a fork (`FRESH=1 KINDS=t SEED=389`), so it has to outlast a restart.
 - T is pending only where a grant or a lowering is undecided.
 
 ## Faults found
 - **What an honest list or vouch let in before its writer had heard**, and **a made-up leave that asks every newcomer**: issues/let-in-by-who-had-not-heard.md. The stories state today's outcome, and the search passes over the first (`Game::known`). The second needs nobody hostile: F leaves, its keys change later, and who hears of both at once is asked too.
-- **Keys where another actor has a role behind one**: two sides that share an actor never come to rest, and two cases in which somebody still in has no keys: issues/keys-between-nested-actors.md.
-- **An actor lowered by whom it had let in**, and whose keys have changed since, can speak for nobody, and those it let in cannot speak for their own ground. So who comes new is asked, with everybody honest (search, kind `r`; passed over there as `lowered`).
-
-- **Not traced**, in scenes with nested actors: `KINDS=t` with `SEED` 292 (`end`) and 297 (`keys`), `KINDS=u` with 247 (`lost`); and `KINDS=t` with 26, 111 and 195 take over 30 s, so they may be the first case of that issue.
+- **Keys where another actor has a role behind one**: who is out on one side reads on until the fork ends, and a revoker lost between two things leaves somebody in without keys: issues/keys-between-nested-actors.md.
+- **An actor lowered by whom it had let in**, and whose keys have changed since, can speak for nobody, and those it let in cannot speak for their own ground. So who comes new is asked, with everybody honest (`who_is_let_in_by_one_who_lowered_who_let_them_in_is_asked_where_all_rests_on_that`; the search passes over it as `lowered`).
+- **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the second case of issues/keys-between-nested-actors.md with a fork in place of a loss.
 
 ## Not modelled
-Path keys (they count as the key that signed them), data keys, `purge_on_replace` but for the guard, the bytes of anything.
+The optimization for the mint admin alone: it takes more than one rule (issues/path-keys.md). Path keys (they count as the key that signed them), who rotates data keys and when, `purge_on_replace` but for the guard, the bytes of anything.

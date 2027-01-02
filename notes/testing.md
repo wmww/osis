@@ -61,7 +61,7 @@ For rules of who may do what: test the honest acts that come after a made-up one
 Independent oracles in core/test/, written from spec/ and never from code; the implementation never depends on them and they are never patched to match it.
 - **crdt-model**: the reference CRDT (notes/crdt.md, Reference model), oracle of osis-crdt's default tests.
 - **roles-model**: the rules of who acts and what stands (its README), oracle of osis-perm's `live` differential.
-- **actor-model**: the rules of issues/design-pass.md, which its spec is to be written from (its README: where each rule is, the faults found, what it lacks yet). **whose-model** is the one behind the proposal before it (notes/studies/whose-commit.md).
+- **actor-model**: the rules of issues/design-pass.md, which its spec is to be written from (its README: where each rule is, the faults found, what it lacks yet).
 - **TLA+** (core/test/tla/README.md): built to settle a design question, and gone once the design is built and tests carry its controls. Best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence.
 - **Retired models** that notes cite by name are in git: `Unjudged` and the other TLA and key models at `f8d353d9e2`, held-model at `a3678cccca`, others found with `git log --diff-filter=D -- core/test/tla`.
 

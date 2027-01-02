@@ -14,4 +14,6 @@ Part of the rebuild of osis-perm (issues/design-pass.md), which also says when a
 
 The flag is in: `roles.0` (schema/core.osis, spec/data-model.md, spec/wire.md, the port's codec), osis-perm (`Need`, `Lvl`), engine `flows/grants.rs`, `flows/links.rs`, `apply/validity.rs`, `Grant`, and the word "plain reader". May-grant is an old concept still built, so its word stays until this change: never call it by a new name. Then it goes in tools/old-words.toml. Change formats in place.
 
-roles-model first: `viral` lowered to `limited`, and a restored grant of two levels.
+**In the model** (core/test/actor-model, `a_deputized_grant_has_two_ceilings`, `a_link_raises_and_goes_on_until_an_admin_ends_it`): a grant stands as an admin's, or by a grant that lets its actor give that much. Each standing grant is asked by itself, so the two ceilings, a raise and that nobody is lowered by one need no rule of their own.
+
+**Left open**: to vouch for a role commit, and to answer for one, takes admin. So an actor that is deputized and no admin speaks for none of its own grants once its keys have changed: another admin has to, and none can end one that its old keys made up but by lowering whom it let in.

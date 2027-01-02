@@ -1,6 +1,6 @@
 //! What a node makes of one thing, from the commits it holds and its sides alone: so two with the same of both read alike.
 //! The reasons are put as a `Case`, which settles them (spec/validity.md §1.4, §1.5) and knows nothing of grants or keys.
-use crate::{Actor, Id, Kind, Role, Rule, Set, Thing, World};
+use crate::{Actor, Deputy, Id, Kind, Need, Role, Rule, Set, Thing, World};
 use roles_model::case::{Case, Cut, Settled, Way};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -84,6 +84,13 @@ impl World {
         while let Some(n) = b.todo.pop() { let needs = b.needs(n); let i = b.nodes[&n]; b.case.needs[i] = needs; }
         b
     }
+    /// Whether an actor is given what was written before: by an admin's grant, or the first that let it in.
+    pub fn history(&self, r: &Reading, a: Actor) -> bool {
+        let l: Vec<Id> = r.asks.keys().copied().filter(|&g| matches!(self.commits[g].kind, Kind::Give(x, _) if x == a) && r.counts(g)).collect();
+        let first = l.iter().copied().min_by_key(|&g| self.key(g));
+        // (by an admin's: one that would stand though nobody were deputized)
+        l.iter().any(|&g| self.commits[g].history && (Some(g) == first || self.commits[g].level == Role::Admin))
+    }
     /// The commits that count in `r` and would not, were its takings to strike as they do there and each need met by what was met before it.
     pub fn grounds(&self, t: Thing, held: &Set, side: &Side, r: &Reading) -> Vec<Id> {
         let (b, mut up) = (self.build(t, held, side), BTreeSet::new());
@@ -137,10 +144,13 @@ impl Build<'_> {
         others.iter().any(|&e| w.line([e]).iter().any(|x| line.contains(x) && !way.contains(x))).then(|| its[0])
     }
     /// The ways the author of `c` has `need` as `c` is made: who gave it that, and who took it since.
-    fn has(&mut self, c: Id, need: Role) -> Vec<Way> {
+    fn has(&mut self, c: Id, need: Role) -> Vec<Way> { self.ways(c, (need, Deputy::None)) }
+    /// The same of a grant that lets grant, too.
+    fn ways(&mut self, c: Id, (need, deputy): Need) -> Vec<Way> {
+        let meets = |x: Id, l: Role| l == Role::Admin || l >= need && self.w.commits[x].deputy >= deputy;
         let (w, a, key) = (self.w, self.w.commits[c].author, self.w.key(c));
         if need == Role::Admin && w.commits[c].level < Role::Admin { return vec![]; }
-        let given: Vec<Option<Id>> = (a == self.mint).then_some(None).into_iter().chain(self.held.iter().copied().filter(|&g| w.key(g) < key && matches!(w.commits[g].kind, Kind::Give(x, l) if x == a && l >= need)).map(Some)).collect();
+        let given: Vec<Option<Id>> = (a == self.mint).then_some(None).into_iter().chain(self.held.iter().copied().filter(|&g| w.key(g) < key && matches!(w.commits[g].kind, Kind::Give(x, l) if x == a && meets(g, l))).map(Some)).collect();
         let lowers: Vec<(Id, Role)> = self.held.iter().filter_map(|&t| match w.commits[t].kind { Kind::Lower(x, l) if x == a && t != c => Some((t, l)), _ => None }).collect();
         given.into_iter().map(|g| {
             let admin = g.is_none_or(|g| matches!(w.commits[g].kind, Kind::Give(_, Role::Admin)));
@@ -148,11 +158,11 @@ impl Build<'_> {
             for &(t, l) in &lowers {
                 let since = g.is_none_or(|g| w.key(t) > w.key(g));
                 let later = w.key(t) > key;
-                // (a leave by one who was no admin takes no other leave)
-                let idle = w.leaves(t) && w.leaves(c) && !admin;
+                // (a leave by one who was no admin takes no other leave, and nothing that it gave)
+                let idle = w.leaves(t) && (w.leaves(c) || deputy > Deputy::None) && !admin;
                 // (nor does a lowering take what its own list names)
                 if later && w.names(t, c) { continue; }
-                if !since || idle || !(l < need || later && w.leaves(c)) { continue; }
+                if !since || idle || !(!meets(t, l) || later && w.leaves(c)) { continue; }
                 let but = if later { self.words(c, t) } else { vec![] };
                 cuts.push(Cut { by: self.n(Node::Takes(t)), but, with: vec![] });
             }
@@ -184,7 +194,12 @@ impl Build<'_> {
             }
             Node::Spent(c, s) => vec![vec![self.unless(vec![Node::Keeps(c, s)])]],
             Node::Goes(a, e) => { let l = self.side.ends[&a].0.iter().filter(|&&x| x != e).map(|&x| Node::Goes(a, x)).collect(); vec![vec![self.unless(l)]] }
-            Node::Gives(c) => vec![self.by(Node::Own(c)), self.has(c, Role::Admin)],
+            // (an admin's, or a deputized one's)
+            Node::Gives(c) => {
+                let mut l = self.has(c, Role::Admin);
+                if let Some(need) = w.as_deputy(c).filter(|_| w.on(Rule::Deputy)) { l.extend(self.ways(c, need)); }
+                vec![self.by(Node::Own(c)), l]
+            }
             Node::Takes(c) => {
                 let Kind::Lower(_, l) = w.commits[c].kind else { unreachable!() };
                 if w.commits[c].level < Role::Admin { return vec![vec![]]; }

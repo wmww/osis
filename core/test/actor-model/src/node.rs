@@ -217,6 +217,21 @@ impl World {
         (out, aside)
     }
 
+    /// Whether an end is another side's: who made it, and whomever it is sealed to, is in on some side of the forks behind its actor.
+    pub fn of_a_side(&self, v: &View, now: &Now, s: Id) -> bool {
+        let (com, r) = (&self.commits[s], &now.things[self.commits[s].on]);
+        let has = |x: Actor, l: Role| r.role(x) >= l || self.on_some_side(v, com.on, &|r| r.role(x) >= l);
+        com.path.first().is_some_and(|x| has(x.0, Role::Write)) && com.seals.iter().all(|x| has(x.to, x.role))
+    }
+    /// Whether some way to settle the forks of a thing, from none of its sides, gives this.
+    pub fn on_some_side(&self, v: &View, t: Thing, is: &dyn Fn(&Reading) -> bool) -> bool {
+        let mut v = v.clone();
+        v.since.remove(&t);
+        v.trust.remove(&t);
+        v.picked.retain(|k, _| self.commits[k.0].on != t);
+        self.may(&v, t, v.held.values().max().copied().unwrap_or(0), &BTreeSet::new(), &mut 48, is)
+    }
+
     // ---- Forks ----
     /// The open forks of a thing that a role commit waits on, each with the ways to settle it.
     fn forks(&self, r: &Reading, side: &Side) -> Vec<Vec<Pick>> {
@@ -243,7 +258,7 @@ impl World {
         'again: loop {
             for f in self.forks(&now.things[t], &now.sides[t]) {
                 let mut left = 24;
-                let can: Vec<&Pick> = f.iter().filter(|p| { let (mut v, mut n) = (v.clone(), picks.clone()); n.extend(self.pick(&mut v, t, p)); self.may_have(&v, &now.mine, t, at, &n, &mut left) }).collect();
+                let can: Vec<&Pick> = f.iter().filter(|p| { let (mut v, mut n) = (v.clone(), picks.clone()); n.extend(self.pick(&mut v, t, p)); self.may(&v, t, at, &n, &mut left, &|r| role(&now.mine, r) > Role::None) }).collect();
                 if let [p] = can[..] {
                     let was = (picks.len(), v.picked.len(), v.end.len());
                     picks.extend(self.pick(v, t, p));
@@ -260,14 +275,14 @@ impl World {
         let r = self.read(t, &v.ids(), &side, &|x| picks.contains(&x));
         (side, r)
     }
-    /// Whether some way to settle what is left open gives the node a role.
-    fn may_have(&self, v: &View, mine: &BTreeMap<Actor, Role>, t: Thing, at: u64, picks: &BTreeSet<Node>, left: &mut usize) -> bool {
+    /// Whether some way to settle what is left open gives what is asked.
+    fn may(&self, v: &View, t: Thing, at: u64, picks: &BTreeSet<Node>, left: &mut usize, is: &dyn Fn(&Reading) -> bool) -> bool {
         if *left == 0 { return true; }
         *left -= 1;
         let (side, r) = self.try_side(v, t, at, picks);
         let forks = self.forks(&r, &side);
-        if forks.is_empty() { return role(mine, &r) > Role::None; }
-        forks[0].iter().any(|p| { let (mut v, mut n) = (v.clone(), picks.clone()); n.extend(self.pick(&mut v, t, p)); self.may_have(&v, mine, t, at, &n, left) })
+        if forks.is_empty() { return is(&r); }
+        forks[0].iter().any(|p| { let (mut v, mut n) = (v.clone(), picks.clone()); n.extend(self.pick(&mut v, t, p)); self.may(&v, t, at, &n, left, is) })
     }
 
     // ---- What it shows ----

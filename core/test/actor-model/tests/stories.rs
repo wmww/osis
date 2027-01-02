@@ -42,7 +42,7 @@ impl S {
     fn forge(&mut self, a: Actor, set: Id, ts: u64, k: Kind) -> Id {
         let path = if a == F { vec![(MAL, [FIRST].into())] } else { vec![] };
         let t = self.t;
-        self.g.push(Commit { on: t, author: a, keys: [set].into(), level: Admin, ts, kind: k, roles: Set::new(), content: Set::new(), against: Set::new(), path, seals: vec![], by: MAL })
+        self.g.push(Commit { on: t, author: a, keys: [set].into(), level: Admin, ts, kind: k, roles: Set::new(), content: Set::new(), against: Set::new(), path, seals: vec![], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL })
     }
     /// Ann puts Mallory out of A, and replaces F's keys. That succession.
     fn put_out(&mut self) -> Id { let a = self.a; self.g.act(ANN, a, Kind::Lower(MAL, None)).unwrap(); self.next() }
@@ -183,7 +183,7 @@ fn rival(off: &[Rule]) -> [(bool, usize, char); 2] {
     let all = s.all();
     for p in [OLGA, RITA] { s.hear(p, &all); }
     let (a, f) = (s.a, s.f);
-    let z = s.g.push(Commit { on: a, author: f, keys: [FIRST].into(), level: Admin, ts: 90, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![], by: MAL });
+    let z = s.g.push(Commit { on: a, author: f, keys: [FIRST].into(), level: Admin, ts: 90, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(MAL, [FIRST].into())], seals: vec![], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: MAL });
     for p in [OLGA, RITA, ANN] { s.hear(p, &[z]); }
     let l = [s.give(ANN, NEW, Write, &[RITA]), s.text(ANN, &[RITA])];
     let all = s.all();
@@ -615,21 +615,18 @@ fn crossed(off: &[Rule]) -> (Game, [Thing; 2], [Actor; 2]) {
     g.rest(&[ANN, BEN, OLGA]);
     (g, [x, y], [f, h])
 }
-/// Ben's keys of H came to who is outside of Y first, and nobody in Y opens them, so nobody there can go on from them: Ann and he stay with these, seal F's to them, and Olga, who is in and writes X
-/// as H, holds no key of F's. It is shown as a fork of H's keys, and honest people alone made it.
+/// Ben made the newest keys of H, and hears that he is out. He seals them to Olga, who goes on from them, and whoever is outside of Y goes on with her. Without that Ann and he stay with his, as they had these first, seal
+/// F's to them, and Olga, who is in and writes X as H, holds no key of F's.
 #[test]
-fn crossed_revokes_leave_one_still_in_without_a_key() {
-    let (mut g, [x, y], [f, h]) = crossed(&[]);
-    assert_eq!((g.role(OLGA, y, OLGA), g.role(OLGA, y, f)), (Admin, None));
-    assert!(g.faults.iter().all(|f| f.starts_with("keys")) && g.faults.len() == 1, "{:?}", g.faults);
+fn crossed_revokes_leave_nobody_in_without_a_key() {
+    let (g, [x, y], [f, h]) = crossed(&[]);
+    assert_eq!((g.role(OLGA, y, OLGA), g.role(OLGA, y, f), &g.faults), (Admin, None, &vec![]));
     let ends = |g: &Game| [ANN, BEN, OLGA].map(|p| g.w.goes(g.view(p), x, h).0);
-    let was = ends(&g);
-    assert!(was[0] == was[1] && was[0] != was[2] && [ANN, BEN, OLGA].iter().all(|&p| g.w.entries(g.view(p), x).iter().any(|e| e.fork == Fork::Keys(h))));
-    // the way out is a user's, at each node outside of Y
-    for p in [ANN, BEN] { let e = *was[2].first().unwrap(); g.at += 1; let mut v = g.views[p].clone(); g.w.choose(&mut v, g.at, x, &Pick::End(h, e)); g.views[p] = v; }
-    g.faults.clear();
-    g.rest(&[ANN, BEN, OLGA]);
-    assert_eq!(g.faults, Vec::<String>::new());
+    assert!(ends(&g).iter().all(|e| *e == ends(&g)[0]));
+    // (she lets nobody out open anything)
+    assert!([ANN, BEN].iter().all(|&p| !g.w.opens(&g.w.ring(p, 0..g.w.commits.len()), h, *ends(&g)[0].first().unwrap(), Read)));
+    let holds = |g: &Game| g.w.goes(g.view(OLGA), x, f).0.iter().any(|&e| g.w.opens(&g.w.ring(OLGA, g.view(OLGA).held.keys().copied()), f, e, Write));
+    assert!(holds(&g) && !holds(&crossed(&[Rule::Hands]).0));
 }
 
 /// X with an actor F, Y with an actor H; Ann is an admin of both, and each of the others. H has `role` on X, and F on Y where `both`.
@@ -655,7 +652,7 @@ fn round(off: &[Rule]) -> bool {
     g.faults.is_empty()
 }
 #[test]
-fn two_things_with_roles_on_each_other_come_to_rest() { assert!(round(&[]) && !round(&[Rule::LeadsBack])); }
+fn two_things_with_roles_on_each_other_come_to_rest() { assert!(round(&[]) && !round(&[Rule::Sound])); }
 
 /// Somebody is put out of Y and Ben out of X, by who had no time to replace any keys. Ann hears both at once. Whether she seals F's new keys to H's old ones, which the first still opens.
 fn both_at_once(off: &[Rule]) -> bool {
@@ -696,17 +693,315 @@ fn who_is_in_by_the_other_thing_alone_waits_for_the_revoker() {
     assert_eq!(lost_between(true, &[]), (vec![], true));
     assert_eq!(lost_between(false, &[]), (vec![], false));
     // the other way, she would seal them to keys that Mallory opens
-    assert!(lost_between(false, &[Rule::LeadsBack, Rule::Sound]).0.iter().any(|f| f.starts_with("seal")));
+    assert!(lost_between(false, &[Rule::Sound]).0.iter().any(|f| f.starts_with("seal")));
 }
 
 /// Ann and Olga are behind F and behind H, which has a role on X; neither has heard that the other puts them out of Y. So there is a fork of Y, and each side has its own keys of H. X is not forked, and F has one set of
-/// keys: each side finds these sealed to an end of H's that is none of somebody in, and replaces them for its own. `both`: F has a role on Y too.
-fn one_actor_for_two_sides(both: bool) -> Vec<String> {
-    let (mut g, [_, y], _) = nested(both, &[]);
+/// keys, sealed to both ends of H's: who H is, is open on X until that fork ends. `both`: F has a role on Y too. `third`: one whom both sides have put out of Y before, or whom each puts out after, with Ann lost before she
+/// replaces any keys (3) or not (2); or Olga alone puts out (4). What goes wrong.
+fn one_actor_for_two_sides(both: bool, third: u8, off: &[Rule]) -> Vec<String> {
+    let (mut g, [x, y], _) = nested(both, off);
+    const P: Person = DAN - 1;
+    // (the third is on X by H alone)
+    if third > 0 { g.act(ANN, x, Kind::Lower(P, None)); }
+    if third == 1 { g.act(ANN, y, Kind::Lower(P, None)).unwrap(); g.tell(ANN, &[OLGA]); }
     g.act(ANN, y, Kind::Lower(OLGA, None)).unwrap();
     g.act_as(OLGA, y, Kind::Lower(ANN, None), Some(OLGA)).unwrap();
     g.rest(&[ANN, OLGA]);
+    if third == 2 {
+        for p in [ANN, OLGA] { g.act_as(p, y, Kind::Lower(P, None), Some(p)).unwrap(); }
+        g.rest(&[ANN, OLGA]);
+    }
+    if third == 4 {
+        g.act_as(OLGA, y, Kind::Lower(P, None), Some(OLGA)).unwrap();
+        g.rest(&[ANN, OLGA]);
+    }
+    if third == 3 {
+        let s = g.signs(ANN, y, Admin, Some(ANN)).unwrap();
+        let c = g.draft(ANN, y, s, Kind::Lower(P, None));
+        let c = g.push(c);
+        g.act_as(OLGA, y, Kind::Lower(P, None), Some(OLGA)).unwrap();
+        g.rest(&[ANN, OLGA]);
+        g.hear(OLGA, &[c]);
+        g.rest(&[OLGA]);
+    }
+    if std::env::var_os("DUMP").is_some() { g.dump(); }
+    // who is out on every side opens no end of F's keys
+    let f = g.w.behind.iter().position(|b| *b == Some(x)).unwrap();
+    if (1..4).contains(&third) {
+        let ring = g.w.ring(P, 0..g.w.commits.len());
+        for &p in if third == 3 { &[OLGA][..] } else { &[ANN, OLGA] } { for e in g.w.goes(g.view(p), x, f).0 { if g.w.opens(&ring, f, e, Read) { g.faults.push("open: to who is out on every side".into()); } } }
+    }
     g.faults
 }
 #[test]
-fn two_sides_behind_one_actor_replace_each_others_keys_for_ever() { for both in [false, true] { assert_eq!(one_actor_for_two_sides(both), ["rest: never"], "{both}"); } }
+fn two_sides_behind_one_actor_come_to_rest() {
+    for both in [false, true] {
+        assert_eq!(one_actor_for_two_sides(both, 0, &[Rule::Theirs]), ["rest: never"], "{both}");
+        for third in [0, 1, 2, 3, 4] { assert_eq!(one_actor_for_two_sides(both, third, &[]), Vec::<String>::new(), "{both} {third}"); }
+    }
+    assert!(one_actor_for_two_sides(false, 3, &[Rule::Only]).contains(&"open: to who is out on every side".to_string()));
+}
+
+/// Mallory is out of Y for everybody, and makes a rival of H's keys from the old ones. Ben, on X and not on Y, hears that first, and seals F's keys to it. Whether she opens an end of F's once all have met.
+fn rival_of_nobodys_side(off: &[Rule]) -> (bool, Vec<String>) {
+    let (mut g, [x, y], [f, h]) = nested(false, off);
+    const P: Person = DAN - 1;
+    g.bad = [P].into();
+    let (n, at) = (g.w.commits.len(), g.at);
+    let z = g.push(Commit { on: y, author: h, keys: [FIRST].into(), level: Admin, ts: at, kind: Kind::Next([FIRST].into(), Admin), roles: Set::new(), content: Set::new(), against: Set::new(), path: vec![(P, [FIRST].into())], seals: vec![Seal { of: h, set: n, role: Admin, to: P, ends: [FIRST].into() }], deputy: Deputy::None, history: true, under: Option::None, tells: vec![], by: P });
+    g.hear(BEN, &[z]);
+    g.says(BEN);
+    g.tell(BEN, &[ANN, OLGA]);
+    let was = g.w.opens(&g.w.ring(P, 0..g.w.commits.len()), f, g.w.goes(g.view(BEN), x, f).0.into_iter().max_by_key(|&e| (e != FIRST, e)).unwrap(), Read);
+    assert!(was);
+    g.act(ANN, y, Kind::Lower(P, None)).unwrap();
+    g.rest(&[ANN, BEN, OLGA]);
+    let ring = g.w.ring(P, 0..g.w.commits.len());
+    (g.w.goes(g.view(BEN), x, f).0.iter().any(|&e| g.w.opens(&ring, f, e, Read)), g.faults)
+}
+#[test]
+fn a_rival_end_of_nobodys_side_opens_nothing() {
+    assert_eq!(rival_of_nobodys_side(&[]), (false, vec![]));
+    assert!(rival_of_nobodys_side(&[Rule::Only]).0);
+}
+
+/// Ann and Olga put each other out of Y. Somebody third behind H hears both at once, and has no side: to them both are in. Were they to seal each side's keys to the other, each would replace its own again, for ever.
+fn without_a_side(off: &[Rule]) -> Vec<String> {
+    let (mut g, [_, y], _) = nested(false, off);
+    g.act(ANN, y, Kind::Lower(OLGA, None)).unwrap();
+    g.act_as(OLGA, y, Kind::Lower(ANN, None), Some(OLGA)).unwrap();
+    let l: Set = [ANN, OLGA].iter().flat_map(|&p| g.view(p).held.keys().copied().collect::<Vec<_>>()).collect();
+    g.hear(DAN - 1, &l.into_iter().collect::<Vec<_>>());
+    assert!(g.view(DAN - 1).now().pending.contains(&y));
+    g.rest(&[ANN, OLGA, DAN - 1]);
+    g.faults
+}
+#[test]
+fn who_has_no_side_seals_nothing() { assert_eq!((without_a_side(&[]), without_a_side(&[Rule::Pending])), (vec![], vec!["rest: never".to_string()])); }
+
+/// When honest people alone have who comes new asked (issues/let-in-by-who-had-not-heard.md). Olga minted T, unless F did, and F let Rita in there. Then F's keys change, and NEW, let in by Olga or by F, gets all there is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spoke { Nobody, Actor, AdminInTime, AdminLate }
+fn grants_in_question(spoke: Spoke) -> char {
+    let mut s = S::new(OLGA, &[]);
+    s.give(OLGA, F, Admin, &[ANN]);
+    s.give(OLGA, NEW, Read, &[ANN]);
+    let g = s.give(ANN, RITA, Read, if spoke == Spoke::AdminInTime { &[OLGA] } else { &[] });
+    let n = s.put_out();
+    let l = s.answer();
+    match spoke {
+        Spoke::AdminInTime => { s.hear(OLGA, &[n]); s.says(OLGA); }
+        Spoke::AdminLate => { s.hear(OLGA, &[g, n]); s.says(OLGA); }
+        _ => {}
+    }
+    let all: Vec<Id> = s.all().into_iter().filter(|&c| spoke == Spoke::Actor || c != l).collect();
+    s.hear(NEW, &all);
+    s.fork(NEW)
+}
+#[test]
+fn a_grant_by_replaced_keys_asks_until_the_actor_or_an_admin_who_had_it_speaks() {
+    assert_eq!([Spoke::Nobody, Spoke::Actor, Spoke::AdminInTime, Spoke::AdminLate].map(grants_in_question), ['a', '-', '-', 'a']);
+}
+
+/// F leaves T, and its keys change later. Olga had heard of the leave before that, or hears of both at once; in the end she puts F out herself. The fork at who comes new.
+fn honest_leave(in_time: bool, ends: bool) -> char {
+    let mut s = S::new(OLGA, &[]);
+    s.give(OLGA, F, Admin, &[ANN]);
+    s.give(OLGA, NEW, Read, &[ANN]);
+    let (t, f) = (s.t, s.f);
+    let c = s.g.act_as(ANN, t, Kind::Lower(f, None), Some(f)).unwrap();
+    if in_time { s.hear(OLGA, &[c]); }
+    let n = s.put_out();
+    s.hear(OLGA, &[c, n]);
+    s.says(OLGA);
+    if ends {
+        // (she is asked too, and says that F is out; then she puts it out, whatever became of the leave)
+        let s1 = SignsAs { actor: OLGA, keys: [FIRST].into(), level: Admin, path: vec![] };
+        let c = s.draft(OLGA, t, s1, Kind::Lower(f, None));
+        s.g.at += 1;
+        let c = Commit { ts: s.at, ..c };
+        s.g.add(OLGA, c);
+    }
+    let all = s.all();
+    s.hear(NEW, &all);
+    s.fork(NEW)
+}
+#[test]
+fn an_honest_leave_asks_for_good_where_no_admin_had_it_in_time() {
+    assert_eq!([(true, false), (false, false), (false, true)].map(|(a, b)| honest_leave(a, b)), ['-', 'a', 's']);
+}
+
+/// F let Olga in, its keys changed, it answered, and Olga lowers it: having heard of that, or not. Where not, her lowering does not list F's answer, and all else that speaks for her rests on F's grant of her, by replaced keys. F minted T, or Rita
+/// did, who had that grant in time. The fork at NEW, let in by Olga.
+fn lowered_by_whom_it_let_in(heard: bool, other: bool) -> char {
+    let mut s = S::new(if other { RITA } else { F }, &[]);
+    if other { s.give(RITA, F, Admin, &[ANN]); }
+    let g = s.give(ANN, OLGA, Admin, &[OLGA, RITA]);
+    let n = s.put_out();
+    let l = s.answer();
+    if heard { s.hear(OLGA, &[n, l]); }
+    if other { let r = s.g.w.commits.iter().position(|c| c.author == RITA).unwrap(); s.hear(OLGA, &[r, g]); }
+    s.revoke(OLGA, F, &[]);
+    s.give(OLGA, NEW, Read, &[]);
+    let all = s.all();
+    s.hear(OLGA, &all);
+    s.says(OLGA);
+    if other { s.hear(RITA, &[n]); s.says(RITA); }
+    let all = s.all();
+    s.hear(NEW, &all);
+    s.fork(NEW)
+}
+#[test]
+fn who_is_let_in_by_one_who_lowered_who_let_them_in_is_asked_where_all_rests_on_that() {
+    assert_eq!([(true, false), (false, false), (false, true)].map(|(a, b)| lowered_by_whom_it_let_in(a, b)), ['-', 'a', '-']);
+}
+
+/// Mallory, an admin, revokes Dan, which makes a new data key of T. Ben (here Rita, who writes) writes under it. Olga revokes Mallory, not having heard of that, so Mallory's revoke falls and the text is read. Then Mallory shows a revoke of Olga that she had kept back. Whether the text
+/// is still read, at Olga and at its writer, before that and after.
+fn under_a_key_of_theirs(off: &[Rule]) -> [[bool; 2]; 2] {
+    let mut s = S::new(OLGA, off);
+    s.g.data = true;
+    for (a, r) in [(MAL, Admin), (DAN, Read), (RITA, Write)] { s.give(OLGA, a, r, &[RITA, MAL]); }
+    let k = s.revoke(MAL, DAN, &[RITA]);
+    let c = s.text(RITA, &[]);
+    assert_eq!(s.w.commits[c].under, Some(k));
+    let at = s.at;
+    let x = s.forge(MAL, FIRST, at, Kind::Lower(OLGA, None));
+    s.g.w.commits[x].roles = (0..k).filter(|&c| matches!(s.w.commits[c].kind, Kind::Give(..)) && s.w.commits[c].on == s.t).collect();
+    s.revoke(OLGA, MAL, &[]);
+    let all: Vec<Id> = s.all().into_iter().filter(|&c| c != x).collect();
+    for p in [OLGA, RITA] { s.hear(p, &all); s.says(p); }
+    let was = [OLGA, RITA].map(|p| s.w.shows(s.view(p), c));
+    for p in [OLGA, RITA] { s.hear(p, &[x]); s.says(p); }
+    [was, [OLGA, RITA].map(|p| s.w.shows(s.view(p), c))]
+}
+#[test]
+fn a_made_up_fork_hides_no_text() { assert_eq!((under_a_key_of_theirs(&[]), under_a_key_of_theirs(&[Rule::Under])), ([[true; 2]; 2], [[true; 2], [false; 2]])); }
+
+/// Olga and Ann (an admin by herself) revoke each other, and each makes a new data key for her side. Ben, an admin of both sides, was told Ann's first and writes under it. Rita, on Olga's side, was told that too, and Olga not. What they read of it once the two have met.
+fn read_alike(off: &[Rule]) -> [bool; 2] {
+    let mut s = S::new(OLGA, off);
+    s.g.data = true;
+    for (a, r) in [(ANN, Admin), (BEN, Admin), (RITA, Write)] { s.give(OLGA, a, r, &[ANN, BEN, RITA]); }
+    s.revoke(OLGA, ANN, &[RITA]);
+    s.revoke(ANN, OLGA, &[BEN]);
+    let c = s.text(BEN, &[]);
+    let l: Vec<Id> = s.view(BEN).held.keys().copied().collect();
+    for p in [RITA, OLGA] { s.hear(p, &l); }
+    s.g.rest(&[OLGA, RITA]);
+    assert!([OLGA, RITA].iter().all(|&p| s.counts(p, c)));
+    [OLGA, RITA].map(|p| s.w.shows(s.view(p), c))
+}
+#[test]
+fn who_is_on_one_side_reads_the_same() { assert_eq!((read_alike(&[]), read_alike(&[Rule::Tell])), ([true; 2], [false, true])); }
+
+/// Wim (here Mallory) may let others in, to write: with nothing more, or with anything. What counts of what he grants: to write, with nothing; to write, limited; as an admin. And once he is lowered from `viral` to `limited`.
+fn deputized(d: Deputy, then: Option<Deputy>, off: &[Rule]) -> [bool; 3] {
+    let mut s = S::new(OLGA, off);
+    let g = s.give(OLGA, RITA, Read, &[]);
+    let t = s.t;
+    let grant = |s: &mut S, a: Actor, r: Role, d: Deputy| { s.g.at += 1; let at = s.at; let c = s.forge(MAL, FIRST, at, Kind::Give(a, r)); (s.g.w.commits[c].deputy, s.g.w.commits[c].level) = (d, Write); c };
+    let by = |s: &mut S, k: Kind, d: Deputy| { s.g.at += 1; let x = SignsAs { actor: OLGA, keys: [FIRST].into(), level: Admin, path: vec![] }; let c = s.draft(OLGA, t, x, k); s.g.push(Commit { deputy: d, ..c }) };
+    let w = by(&mut s, Kind::Give(MAL, Write), d);
+    let lower = then.map(|d| by(&mut s, Kind::Lower(MAL, Write), d));
+    let l = [grant(&mut s, RITA, Write, Deputy::None), grant(&mut s, DAN, Write, Deputy::Limited), grant(&mut s, NEW, Admin, Deputy::None)];
+    let all: Vec<Id> = [g, w].into_iter().chain(lower).chain(l).collect();
+    s.hear(OLGA, &all);
+    l.map(|c| s.counts(OLGA, c))
+}
+#[test]
+fn a_deputized_grant_has_two_ceilings() {
+    assert_eq!(deputized(Deputy::None, Option::None, &[]), [false; 3]);
+    assert_eq!(deputized(Deputy::Limited, Option::None, &[]), [true, false, false]);
+    assert_eq!(deputized(Deputy::Viral, Option::None, &[]), [true, true, false]);
+    assert_eq!(deputized(Deputy::Viral, Some(Deputy::Limited), &[]), [true, false, false]);
+    assert_eq!(deputized(Deputy::Viral, Option::None, &[Rule::Deputy]), [false; 3]);
+}
+
+/// A link is an actor L (here Dan's) with a limited grant to write. By it Rita, who reads without history, comes to write; Olga makes her a reader again, and she comes back by the link, until an admin ends that. Roles and history at Olga.
+#[test]
+fn a_link_raises_and_goes_on_until_an_admin_ends_it() {
+    let mut s = S::new(OLGA, &[]);
+    let (l, t) = (DAN, s.t);
+    let by = |s: &mut S, a: Actor, k: Kind, d: Deputy, history: bool| {
+        s.g.at += 1;
+        let level = if a == OLGA { Admin } else { Write };
+        let c = s.draft(OLGA, t, SignsAs { actor: a, keys: [FIRST].into(), level, path: vec![] }, k);
+        let c = s.g.push(Commit { deputy: d, history, ..c });
+        s.hear(OLGA, &[c]);
+        c
+    };
+    let has = |s: &S| (s.is(OLGA, RITA), s.w.history(&s.view(OLGA).now().things[t], RITA));
+    by(&mut s, OLGA, Kind::Give(RITA, Read), Deputy::None, false);
+    by(&mut s, OLGA, Kind::Give(l, Write), Deputy::Limited, false);
+    by(&mut s, l, Kind::Give(RITA, Write), Deputy::None, true);
+    assert_eq!(has(&s), (Write, false));
+    // (it lowers nobody)
+    by(&mut s, l, Kind::Give(OLGA, Read), Deputy::None, false);
+    assert_eq!(s.is(OLGA, OLGA), Admin);
+    by(&mut s, OLGA, Kind::Lower(RITA, Read), Deputy::None, false);
+    assert_eq!((has(&s), s.is(OLGA, l)), ((Read, false), Write));
+    by(&mut s, l, Kind::Give(RITA, Write), Deputy::None, true);
+    assert_eq!(has(&s), (Write, false));
+    by(&mut s, OLGA, Kind::Lower(RITA, Read), Deputy::None, false);
+    by(&mut s, OLGA, Kind::Lower(l, None), Deputy::None, false);
+    by(&mut s, l, Kind::Give(RITA, Write), Deputy::None, true);
+    assert_eq!(has(&s).0, Read);
+    by(&mut s, OLGA, Kind::Give(RITA, Write), Deputy::None, true);
+    assert_eq!(has(&s), (Write, true));
+}
+
+/// Olga and Rita, admins, revoke each other, and Rita's side lets Dan in. A blind store, here NEW, holds all of it: whom it serves of the three, before its owner has chosen a side and after they chose Olga's.
+#[test]
+fn a_blind_store_serves_every_side_until_one_is_chosen() {
+    let mut s = S::new(ANN, &[]);
+    for a in [OLGA, RITA] { s.give(ANN, a, Admin, &[OLGA, RITA]); }
+    s.g.act_as(OLGA, s.t, Kind::Lower(RITA, None), Some(OLGA)).unwrap();
+    let t = s.t;
+    let x = s.g.act_as(RITA, t, Kind::Lower(OLGA, None), Some(RITA)).unwrap();
+    s.g.act_as(RITA, t, Kind::Give(DAN, Sync), Some(RITA)).unwrap();
+    let all = s.all();
+    s.hear(NEW, &all);
+    let who = |s: &S, chosen| [OLGA, RITA, DAN].map(|a| s.w.serves(s.view(NEW), t, a, chosen));
+    assert_eq!(who(&s, false), [true; 3]);
+    let mine = (0..x).rev().find(|&c| matches!(s.w.commits[c].kind, Kind::Lower(a, _) if a == RITA)).unwrap();
+    let (mut v, at) = (s.view(NEW).clone(), s.at + 1);
+    s.g.w.choose(&mut v, at, t, &Pick::Taking(Node::Takes(mine)));
+    s.g.views[NEW] = v;
+    assert_eq!(who(&s, true), [true, false, false]);
+}
+
+/// Mallory, out, makes Dan an admin by F's old keys, and he lets in who comes new by his own. Whether NEW has a role at Olga, who had that before the new keys; at Rita, who heard of these first; and at Olga once F has answered.
+#[test]
+fn who_is_let_in_at_second_hand_has_no_more_than_the_first() {
+    let mut s = S::new(OLGA, &[]);
+    for (a, r) in [(F, Admin), (RITA, Read)] { s.give(OLGA, a, r, &[ANN, RITA]); }
+    let n = s.put_out();
+    let l = s.answer();
+    let at = s.at;
+    let made = [s.forge(F, FIRST, at, Kind::Give(DAN, Admin)), s.forge(DAN, FIRST, at + 1, Kind::Give(NEW, Read))];
+    s.hear(OLGA, &made);
+    s.hear(OLGA, &[n]);
+    s.hear(RITA, &[n]);
+    s.hear(RITA, &made);
+    assert_eq!([OLGA, RITA].map(|p| (s.is(p, NEW), s.fork(p))), [(Read, 's'), (None, 's')]);
+    s.hear(OLGA, &[l]);
+    assert_eq!(s.is(OLGA, NEW), None);
+}
+
+/// Somebody behind F revoked Dan, which only Rita has heard, who reads. Ann, who has not, replaces F's keys, puts Mallory out and answers, so Dan is back. Once Ann meets that revoke she speaks for it if its author is in, Ben, and not if it is Mallory. Dan's role at Rita.
+#[test]
+fn an_answer_by_one_who_had_not_heard_ends_what_nobody_in_speaks_for() {
+    for (by, then) in [(BEN, None), (MAL, Admin)] {
+        let mut s = S::new(OLGA, &[]);
+        for (a, r) in [(F, Admin), (DAN, Admin), (RITA, Read)] { s.give(OLGA, a, r, &[ANN, BEN, RITA, MAL]); }
+        s.revoke(by, DAN, &[RITA]);
+        s.put_out();
+        let l: Vec<Id> = s.view(ANN).held.keys().copied().collect();
+        s.hear(RITA, &l);
+        assert_eq!((s.is(RITA, DAN), s.fork(RITA)), (Admin, '-'));
+        s.g.rest(&[ANN, RITA]);
+        assert_eq!(s.is(RITA, DAN), then);
+    }
+}
