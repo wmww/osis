@@ -11,7 +11,7 @@
 
 ## Now
 **The rebuild of actors, keys and osis-perm**: issues/design-pass.md is the design, settled with Tess, and has the steps. In this order, none begun before the one ahead of it is done:
-1. **Model** all its rules together. No production code.
+1. **Model** all its rules together. No production code. Under way: core/test/actor-model/README.md says what is in it. What it leaves open: issues/keys-between-nested-actors.md, issues/let-in-by-who-had-not-heard.md.
 2. **Attack** on the model by somebody who had no part in it. A fault of the structure goes to Tess, and is not patched around.
 3. **Spec** rewritten from the principles, and read by a stranger.
 4. **Delete and build** the target state, in one pass.
