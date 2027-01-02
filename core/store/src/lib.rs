@@ -3,21 +3,25 @@
 //! key tree rooted in erasable `RootStorage`). Layer 5 (notes/architecture.md).
 #![forbid(unsafe_code)]
 
+// from the bottom up
 mod backend;
+mod memory;
+mod file;
+mod root;
+mod rows;
+mod dirty;
+mod pager;
 mod btree;
+mod overlay;
+mod stamps;
+mod store;
+mod record;
+mod nodelog;
 mod changed;
 mod cipher;
 mod codec;
 mod error;
-mod file;
 mod forensic;
-mod memory;
-mod nodelog;
-mod overlay;
-mod record;
-mod pager;
-mod root;
-mod store;
 
 pub use backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, prefix_end, restrict_to_owner};
 pub use file::RedbBackend;

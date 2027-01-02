@@ -17,7 +17,7 @@
 //! recovered. A ciphertext opens under nothing else but with the chance of a forged tag.
 
 use crate::KeyValue;
-use crate::pager::{forensic_clear_row, forensic_open};
+use crate::rows::{forensic_clear_row, forensic_open};
 use osis_base::{BlobId, CommitId};
 use osis_crypto::{Opener, Secret32, WRAP_LEN};
 use osis_base::hash::Sought;

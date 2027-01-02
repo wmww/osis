@@ -8,10 +8,11 @@ use crate::backend::{Backend, BackendError};
 use crate::btree::{self, Units};
 use crate::codec::{R, W};
 use crate::overlay::{MEM_TABLE, MemMark, MemTxn, Overlay};
-use crate::pager::{Committed, Dirty, DirtyMark, Pager, StoreConfig, ViewCache};
+use crate::dirty::{Dirty, DirtyMark};
+use crate::pager::{Committed, Pager, StoreConfig, ViewCache};
 use crate::root::RootStorage;
+use crate::stamps::{Owner, StampTxn, Stamping};
 use crate::{Error, KeyValue};
-use osis_base::memo::{StampKey, Stamps};
 use osis_base::{Ak, BlobId, CommitId, Tid};
 use osis_crypto::CryptoRng;
 
@@ -185,203 +186,6 @@ impl StoreView {
     }
 }
 
-/// The store's change stamps (`osis_base::memo`): what a memo reading the store depends on.
-/// A catalog row is stamped by its key (a scan by its prefix), a table's rows as the catalog row
-/// owning the table (`Table`). A transaction stamps each row it writes, and again each it undoes
-/// (a savepoint rolled back, an abort), so a memo that read a row written and then undone moves.
-/// The rows are stamped in families, a stamp table each (by catalog kind; a local or peer record
-/// row by its key's next byte as well): a memo's debug comparison runs again when a table it read changed
-/// (`osis_base::memo`, Checks), so one table for the whole store would compare every memo reading
-/// it at nearly every transaction.
-struct Stamping {
-    families: std::sync::Arc<[Stamps]>,
-    /// Moved by every change of a row: counts them (`Store::row_changes`). Read by no memo.
-    all: Stamps,
-    /// What the open or suspended transaction wrote, in order: stamped again if it is undone.
-    log: Vec<Logged>,
-}
-
-/// The same stamps; inside a world copy (`osis_base::copying`), each family the copy's.
-impl Clone for Stamping {
-    fn clone(&self) -> Stamping {
-        let families = match osis_base::copying::in_copy() {
-            true => self.families.iter().cloned().collect(),
-            false => self.families.clone(),
-        };
-        Stamping { families, all: self.all.clone(), log: self.log.clone() }
-    }
-}
-
-/// Stamp tables: one per catalog kind (kinds are below `KINDS`), then one per byte after the kind
-/// of a local row's key, then of a peer record row's (`record.rs`: its LRU rows move at every use
-/// of a record, and a removal moves what read an absent row of the same table, so they share no
-/// table with the module rows sync judges by).
-const KINDS: usize = 16;
-
-/// The kinds stamped per their key's next byte, each with the first of its 256 tables.
-fn split(k: u8) -> Option<usize> {
-    match k {
-        kind::LOCAL => Some(KINDS),
-        kind::RECORD => Some(KINDS + 256),
-        _ => None,
-    }
-}
-
-impl Default for Stamping {
-    fn default() -> Stamping {
-        // each family named by its kind and key byte (`Effects` causes), made once per process
-        static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-        let names = NAMES.get_or_init(|| {
-            let name = |i: usize| match i {
-                i if i == usize::from(kind::BLOB) => "store: blobs".to_string(),
-                i if i < KINDS => format!("store: catalog kind {i}"),
-                i if i < KINDS + 256 => format!("store: local rows {:#04x}", i - KINDS),
-                i => format!("store: record rows {:#04x}", i - KINDS - 256),
-            };
-            (0..KINDS + 512).map(|i| &*Box::leak(name(i).into_boxed_str())).collect()
-        });
-        Stamping { families: names.iter().map(|n| Stamps::named(n)).collect(), all: Stamps::named("store: catalog"), log: Vec::new() }
-    }
-}
-
-/// The family of catalog key (or prefix) `key`: `None` for a prefix naming no single family (a
-/// split kind alone, `split`).
-fn family(key: &[u8]) -> Option<usize> {
-    match key {
-        [k, rest @ ..] => match split(*k) {
-            Some(first) => rest.first().map(|b| first + usize::from(*b)),
-            None => Some(usize::from(*k) % KINDS),
-        },
-        [] => None,
-    }
-}
-
-/// The catalog row owning a table: its family and stamp key. A table's rows are stamped in its
-/// owner's family as the owner's key bytes then the row's key (`row_key`), so a read of a row, or
-/// of a range sharing a prefix, moves with the writes there alone; a read of the table whole (its
-/// length, a rank, an open range) reads the owner, which every write of a row moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Owner(usize, StampKey);
-
-impl Owner {
-    /// The stamp bytes of row `key` of the table.
-    fn row_key(&self, key: &[u8]) -> Vec<u8> {
-        [self.1.bytes().as_slice(), key].concat()
-    }
-}
-
-#[derive(Clone)]
-enum Logged {
-    Row(Vec<u8>),
-    TableRow(Owner, Vec<u8>),
-}
-
-impl Stamping {
-    fn table(&self, f: usize) -> Option<&Stamps> {
-        self.families.get(f)
-    }
-    fn read(&self, key: &[u8]) {
-        if let Some(t) = family(key).and_then(|f| self.table(f)) {
-            t.read(key);
-        }
-    }
-    fn read_prefix(&self, p: &[u8]) {
-        match family(p) {
-            Some(f) => {
-                if let Some(t) = self.table(f) {
-                    t.read_prefix(p);
-                }
-            }
-            // a split kind alone reads its 256 tables; the empty prefix, every table
-            None => {
-                let (from, n) = p.first().and_then(|k| split(*k)).map_or((0, self.families.len()), |f| (f, 256));
-                self.families.iter().skip(from).take(n).for_each(|t| t.read_prefix(p))
-            }
-        }
-    }
-    fn stamp(&self, key: &[u8]) -> u64 {
-        family(key).and_then(|f| self.table(f)).map_or(0, |t| t.stamp(key))
-    }
-    /// Row `key` of `o`'s table is read, or (`prefix`) every row starting with it.
-    fn read_table_rows(&self, o: Owner, key: &[u8], prefix: bool) {
-        if let Some(t) = self.table(o.0) {
-            match prefix {
-                true => t.read_prefix(&o.row_key(key)),
-                false => t.read(&o.row_key(key)[..]),
-            }
-        }
-    }
-    fn read_owner(&self, o: Owner) {
-        if let Some(t) = self.table(o.0) {
-            t.read_key(o.1);
-        }
-    }
-    fn stamp_row(&self, key: &[u8], present: bool) {
-        if let Some(t) = family(key).and_then(|f| self.table(f)) {
-            t.wrote_bytes(key, present);
-        }
-        self.all.moved();
-    }
-    fn stamp_owner(&self, o: Owner, present: bool) {
-        if let Some(t) = self.table(o.0) {
-            t.wrote_key(o.1, present);
-        }
-        self.all.moved();
-    }
-    fn row(&mut self, key: &[u8], present: bool) {
-        self.stamp_row(key, present);
-        self.log.push(Logged::Row(key.to_vec()));
-    }
-    /// Row `key` of `o`'s table was written: moves what read it, a prefix of it or the table whole.
-    fn table_row(&mut self, o: Owner, key: &[u8], present: bool) {
-        self.stamp_table_row(o, key, present);
-        self.log.push(Logged::TableRow(o, key.to_vec()));
-    }
-    fn stamp_table_row(&self, o: Owner, key: &[u8], present: bool) {
-        if let Some(t) = self.table(o.0) {
-            t.wrote_bytes(&o.row_key(key), present);
-        }
-        self.stamp_owner(o, true);
-    }
-    /// Stamps again what was written after the first `len` of the log, and forgets it. Each is
-    /// stamped as removed, whether the undo leaves it there or not: a removal moves the key and
-    /// keeps no stamp of its own for it (a row there reads as one never written), so a row created and
-    /// undone leaves no stamp behind.
-    fn undo_to(&mut self, len: usize) {
-        let undone = self.log.split_off(len.min(self.log.len()));
-        for l in undone {
-            match l {
-                Logged::Row(k) => self.stamp_row(&k, false),
-                Logged::TableRow(o, k) => {
-                    self.stamp_table_row(o, &k, false);
-                    self.stamp_owner(o, false);
-                }
-            }
-        }
-    }
-}
-
-/// A transaction's hold on `Stamping`: undone on drop unless done (committed, or suspended with
-/// its log kept in the store for the transaction that resumes it).
-struct StampTxn<'a> {
-    s: &'a mut Stamping,
-    done: bool,
-}
-
-impl Drop for StampTxn<'_> {
-    fn drop(&mut self) {
-        if !self.done {
-            self.s.undo_to(0);
-        }
-    }
-}
-
-/// The stamps of a table owned by catalog row `key`: in its family, apart from the row's own
-/// stamp, so a write of a table row moves no read of the catalog row (a table's handle).
-fn owner(key: &[u8]) -> Owner {
-    Owner(family(key).unwrap_or(0), Stamps::key(&(b"table", key)))
-}
-
 impl Store {
     fn over(pager: Pager) -> Store {
         Store { pager, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() }
@@ -453,13 +257,13 @@ impl Store {
     /// The store as its last commit left it (`StoreView`), landed or not, its memory overlay
     /// included. A transaction suspended meanwhile is not in it.
     pub fn view(&self) -> Result<StoreView, Error> {
-        Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: Stamping { log: Vec::new(), ..self.stamping.clone() } })
+        Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: self.stamping.of_view() })
     }
 
     /// Counts the changes of the store's rows, each write and each undo (`Stamping`): equal at
     /// two times, no row changed between.
     pub fn row_changes(&self) -> osis_base::memo::Changes {
-        self.stamping.all.counter()
+        self.stamping.changes()
     }
 
     /// Transactions committed since the open that changed anything.
@@ -672,7 +476,7 @@ impl Transaction<'_> {
         pager.commit(d, rng)?;
         mem.done = true;
         st.done = true;
-        st.s.log.clear();
+        st.s.keep();
         Ok(())
     }
 
@@ -689,7 +493,7 @@ impl Transaction<'_> {
         self.pager.cfg()
     }
 
-    /// Whether this open of the store has drawn its node log incarnation (`pager::Meta`).
+    /// Whether this open of the store has drawn its node log incarnation (`rows::Meta`).
     pub(crate) fn log_drawn(&self) -> bool {
         self.d.meta.log_drawn
     }
@@ -716,7 +520,7 @@ impl Transaction<'_> {
     /// both layers, blobs, memory mode) and nothing before it. Nothing spills to the backend while
     /// one is open, so a rollback is a memory operation that cannot fail.
     pub fn savepoint(&mut self) -> Savepoint {
-        Savepoint { dirty: self.d.mark(), mem: self.mem.mark(), stamped: self.st.s.log.len(), memory: self.memory }
+        Savepoint { dirty: self.d.mark(), mem: self.mem.mark(), stamped: self.st.s.logged(), memory: self.memory }
     }
 
     /// Closes `sp` keeping its changes (an outer savepoint can still undo them). The outermost
@@ -739,7 +543,7 @@ impl Transaction<'_> {
     pub fn noted_aspect(&self, tid: &Tid, ak: &Ak) {
         let key = aspect_key(kind::ASPECT, tid, ak);
         self.st.s.read(&key[..]);
-        self.st.s.read_owner(owner(&key));
+        self.st.s.read_owner(Owner::of(&key));
     }
 
     /// `noted_aspect` of local record `key` (the engine's decoded commit records).
@@ -939,7 +743,7 @@ impl Transaction<'_> {
     /// counters stay: a session never takes a counter twice.
     pub fn drop_aspect(&mut self, tid: &Tid, ak: &Ak) -> Result<(), Error> {
         self.cat_remove(&aspect_key(kind::ASPECT, tid, ak), Shred::Yes)?;
-        let o = owner(&aspect_key(kind::ASPECT, tid, ak));
+        let o = Owner::of(&aspect_key(kind::ASPECT, tid, ak));
         while let Some((_, v)) = self.cat_pop_prefix(&aspect_key(kind::TABLE, tid, ak), Shred::Yes)? {
             let root = u64_value(Some(v))?.ok_or(Error::Corrupt("table"))?;
             self.drop_rows(Table(root, o))?;
@@ -968,7 +772,7 @@ impl Transaction<'_> {
     /// Table `idx` of an aspect, if created.
     pub fn table(&mut self, tid: &Tid, ak: &Ak, idx: u8) -> Result<Option<Table>, Error> {
         let key = [aspect_key(kind::TABLE, tid, ak), vec![idx]].concat();
-        let of = owner(&aspect_key(kind::ASPECT, tid, ak));
+        let of = Owner::of(&aspect_key(kind::ASPECT, tid, ak));
         Ok(u64_value(self.cat_get(&key)?)?.map(|root| Table(root, of)))
     }
 
@@ -981,7 +785,7 @@ impl Transaction<'_> {
         let root = if m { self.mem.new_table() } else { btree::create(self)? };
         let key = [aspect_key(kind::TABLE, tid, ak), vec![idx]].concat();
         self.cat_put_to(&key, W::new().u64(root).take(), Shred::No, m)?;
-        Ok(Table(root, owner(&aspect_key(kind::ASPECT, tid, ak))))
+        Ok(Table(root, Owner::of(&aspect_key(kind::ASPECT, tid, ak))))
     }
 
     /// Drops one table of an aspect, shredded.
@@ -1099,11 +903,11 @@ impl Transaction<'_> {
     pub fn index(&mut self, name: &[u8]) -> Result<Table, Error> {
         let key = index_key(name);
         if let Some(root) = u64_value(self.cat_get(&key)?)? {
-            return Ok(Table(root, owner(&key)));
+            return Ok(Table(root, Owner::of(&key)));
         }
         let root = btree::create(self)?;
         self.cat_put_to(&key, W::new().u64(root).take(), Shred::No, false)?;
-        Ok(Table(root, owner(&key)))
+        Ok(Table(root, Owner::of(&key)))
     }
 
     /// Shreds every rebuildable index (a purge of anything they cover); returns their names.
@@ -1111,7 +915,7 @@ impl Transaction<'_> {
         let mut names = Vec::new();
         while let Some((k, v)) = self.cat_pop_prefix(&[kind::INDEX], Shred::Yes)? {
             let root = u64_value(Some(v))?.ok_or(Error::Corrupt("index"))?;
-            self.drop_rows(Table(root, owner(&k)))?;
+            self.drop_rows(Table(root, Owner::of(&k)))?;
             names.push(R::new(k.get(1..).unwrap_or_default()).bytes()?.to_vec());
         }
         Ok(names)
@@ -1191,7 +995,7 @@ impl Transaction<'_> {
                         _ => format!("index {}", String::from_utf8_lossy(k.get(5..).unwrap_or_default())),
                     };
                     let root = u64_value(Some(v))?.unwrap_or(0);
-                    for (tk, tv) in self.table_range(Table(root, owner(&k)), b"", None, usize::MAX)? {
+                    for (tk, tv) in self.table_range(Table(root, Owner::of(&k)), b"", None, usize::MAX)? {
                         add(&mut out, name.clone(), tk.len() + tv.len());
                     }
                 }
