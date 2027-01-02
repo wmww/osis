@@ -204,15 +204,9 @@ struct Story {
     short: bool,
     /// Which of them are (`step`).
     shorts: usize,
-    /// Of collections as large as pages are kept by default, their texts long.
-    wide: bool,
 }
 
 impl Story {
-    fn text(&self, x: &str) -> Value {
-        s(&if self.wide { format!("{x} {}", "w".repeat(150)) } else { x.into() })
-    }
-
     fn target(&mut self) -> Value {
         let t = self.targets[(self.pick)(4)];
         if (self.pick)(5) == 0 { Value::Weak(t) } else { Value::Strong(t) }
@@ -231,8 +225,8 @@ impl Story {
             5 => Value::Enum(1, Some(Box::new(self.target()))),
             6 if (self.pick)(4) == 0 => self.large(),
             n => {
-                let k = format!("k{}", n % 4 + (self.pick)(if self.wide { 12 } else { 3 }) * 4);
-                self.text(&k)
+                let k = format!("k{}", n % 4 + (self.pick)(3) * 4);
+                s(&k)
             }
         }
     }
@@ -250,7 +244,7 @@ impl Story {
             1 | 2 => 20,
             n => 1 + n % 4,
         };
-        (0..n * if self.wide { 8 } else { 1 }).map(|_| ['a', 'b', 'c', 'd', 'e', 'é'][(self.pick)(6)]).collect()
+        (0..n).map(|_| ['a', 'b', 'c', 'd', 'e', 'é'][(self.pick)(6)]).collect()
     }
 
     /// Of a position that `holds` so.
@@ -272,7 +266,7 @@ impl Story {
 
     /// Items of a list.
     fn some(&mut self, holds: Holds, room: usize) -> Vec<Value> {
-        let n = [0, 1, 2, 3, 3, if self.short { 2 } else { 12 }][(self.pick)(if holds == Holds::Any { 5 } else { 6 })] * if self.wide { 5 } else { 1 };
+        let n = [0, 1, 2, 3, 3, if self.short { 2 } else { 12 }][(self.pick)(if holds == Holds::Any { 5 } else { 6 })];
         (0..n).map(|_| self.value_of(holds, room)).collect()
     }
 
@@ -328,7 +322,7 @@ impl Story {
     }
 
     fn value(&mut self, room: usize) -> Value {
-        let many = [0, 1, 3, 9][(self.pick)(4)] * if self.wide { 5 } else { 1 };
+        let many = [0, 1, 3, 9][(self.pick)(4)];
         if self.flat && room > 0 {
             return match (self.pick)(if room == 1 { 5 } else { 8 }) {
                 0 | 1 => Value::Map((0..many).map(|_| (self.key(), self.value(0))).collect()),
@@ -342,8 +336,8 @@ impl Story {
             0..4 => self.target(),
             4 | 5 => Value::Int((self.pick)(3) as i64),
             6 if (self.pick)(6) == 0 => self.large(),
-            6 => self.text("text"),
-            7..13 => Value::Map((0..many.min(if self.wide { 40 } else { 4 })).map(|_| (self.key(), self.value(room - 1))).collect()),
+            6 => s("text"),
+            7..13 => Value::Map((0..many.min(4)).map(|_| (self.key(), self.value(room - 1))).collect()),
             13..16 => Value::Set((0..many).map(|_| self.key()).collect()),
             16..19 => Value::Enum((self.pick)(2) as u64, Some(Box::new(self.value(room - 1)))),
             _ => Value::List(self.some(Holds::Any, room - 1)),
@@ -696,9 +690,9 @@ fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String
 
 /// Tells story `seed` without pages and with them. Under `OSIS_PAGED_SHRINK=1` one that fails is told with every step and part
 /// left out that it fails without.
-fn same_in_pages(seed: u64, steps: usize, wide: bool) {
-    let kept = [Some(1), Some(120), Some(400)][seed as usize / 3 % 3].filter(|_| !wide);
-    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, short: false, shorts: seed as usize % 3, wide };
+fn same_in_pages(seed: u64, steps: usize) {
+    let kept = [Some(1), Some(120)][seed as usize / 6 % 2];
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, short: false, shorts: seed as usize % 3 };
     let mut told: Vec<Told> = Vec::new();
     let mut next = |run: &mut Run| {
         story.targets = TARGETS.map(|t| run.p.things[t]).into();
@@ -920,29 +914,20 @@ macro_rules! any_history {
     ($($test:ident: $seeds:expr,)*) => {
         $(#[test]
         fn $test() {
-            $seeds.into_iter().for_each(|seed| same_in_pages(seed, 14, false));
+            $seeds.into_iter().for_each(|seed| same_in_pages(seed, 14));
         })*
     };
 }
 
-// (three seeds after another have pages of one size: `alike`)
+// (six seeds after another have pages of one size: `same_in_pages`)
 any_history! {
     any_history_is_the_same_in_pages_of_one: [0],
-    any_history_is_the_same_in_small_pages: [5],
-    any_history_is_the_same_in_pages_of_a_few: [7],
+    any_history_is_the_same_in_small_pages: [8],
 }
 
 #[test]
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_in_pages_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..300));
-    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24, false));
-}
-
-// The same of pages of the size a node keeps, which hold many elements each.
-#[test]
-#[ignore = "a property: notes/gate.md, The selection"]
-fn any_history_is_the_same_at_the_size_pages_are_kept_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..30));
-    seeds.run("any_history_is_the_same_at_the_size_pages_are_kept_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24, true));
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..240));
+    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24));
 }

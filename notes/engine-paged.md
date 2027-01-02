@@ -10,7 +10,7 @@
 - **Writes** rewrite only touched pages and the changed skeleton.
 - Without pages a write is felt from some 10,000 chars or 1,000 entries on.
 - **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole. Not where a sequence is paged, nor where a collection's pages do not tell its references alone.
-- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways; run it after any change to paging. Why it is built so: notes/engine-paged-design.md.
+- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways, texts and lists edited among them, and holds those to the reference model; run it after any change to paging. Its pages are of one element and of a few: no planted fault was found at larger sizes alone, and tests/it/values.rs edits by index at the size kept. Why it is built so: notes/engine-paged-design.md.
 - **References count as a read shows them**, so a join compares what it reaches and all that reads with it (`Fragment::reach`): equal keys or values on other pages, an enum's case, other encodings, whether an entry is present.
 
 ## Paged sequences
