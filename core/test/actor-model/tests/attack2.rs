@@ -1,4 +1,4 @@
-//! A second attack on the rules (issues/attack-on-the-rules.md, What a second attack found). Each story says what should hold; but for the last two it does not, and what is asserted is today's outcome, so a mend turns it over.
+//! A second attack on the rules (issues/attack-on-the-rules.md, What a second attack found). Each story says what should hold; where it does not, its text says so, and what is asserted is today's outcome, so a mend turns it over.
 use actor_model::{Role::*, *};
 const ANN: Person = 0; const BEN: Person = 1; const OLGA: Person = 2; const RITA: Person = 3; const MAL: Person = 4; const DAN: Person = 5; const NEW: Person = 6;
 const F: Actor = 7;
@@ -68,12 +68,11 @@ fn served(s: &mut S, l: &[Id], a: Actor) -> bool { let (p, t) = (s.anew(DAN, l),
 fn says(s: &mut S, p: Person, l: &[Pick]) { s.g.at += 1; let (w, at, t) = (s.g.w.clone(), s.at, s.t); w.choose(&mut s.g.views[p], at, t, l); }
 fn forks(s: &S, p: Person) -> Vec<Vec<Pick>> { let n = s.view(p).now(); s.w.forks(&n.things[s.t], &n.sides[s.t]) }
 
-// ---- An act written unasked ----
-/// F may let others in to T. Its keys change, as Mallory is put out. Olga has not heard, and Mallory shows her two acts by the old keys: F lets Dan in, and leaves. Olga's node closes F (rule 12), naming what it has of F, and a list stands against every succession that it does not name (rule 3).
-/// What everybody new makes of F and of Dan, once all have met, F's people too. Should be: F is in, or it is asked; Dan is not in.
-fn closed(off: &[Rule]) -> [(Role, char); 2] {
+// ---- A leave, which nobody makes their own ----
+/// F may let others in to T. Its keys change, as Mallory is put out. Olga has not heard, and Mallory shows her two acts by the old keys: F lets Dan in, and leaves. What everybody new makes of F and of Dan, once all have met, F's people too: the leave strikes F's answer, so it is asked.
+#[test]
+fn a_made_up_leave_stays_a_fork() {
     let mut s = S::new(OLGA);
-    s.g.w.off = off.to_vec();
     s.deputize(OLGA, F, &[ANN]);
     s.give(OLGA, RITA, Read, &[ANN]);
     let n = s.put_out(ANN, MAL);
@@ -84,15 +83,12 @@ fn closed(off: &[Rule]) -> [(Role, char); 2] {
     s.told(&[OLGA], &[c, l]);
     s.told(&[OLGA], &[n]);
     s.g.rest(&[ANN, BEN, OLGA]);
-    [F, DAN].map(|a| s.newcomer(RITA, a))
+    assert_eq!([F, DAN].map(|a| s.newcomer(RITA, a)), [(Write, 'a'), (None, 'a')]);
 }
+/// Everybody is honest. Wim (here Dan) may let others in, and leaves. Ben, an admin, lets him in anew. Olga, an admin too, hears of the leave and not of that. He is in at who is new, once all have met.
 #[test]
-fn closing_makes_a_made_up_leave_an_admins_own() { assert_eq!((closed(&[]), closed(&[Rule::Close])), ([(None, '-'), (Write, '-')], [(Write, 'a'), (None, 'a')])); }
-
-/// Everybody is honest. Wim (here Dan) may let others in, and leaves. Ben, an admin, lets him in anew. Olga, an admin too, hears of the leave and not of that, and her node closes Wim by a later date. His role at who is new, once all have met. Should be: he is in, as nobody decided otherwise.
-fn back_again(off: &[Rule]) -> (Role, char) {
+fn who_is_let_in_again_stays_in() {
     let mut s = S::new(OLGA);
-    s.g.w.off = off.to_vec();
     s.g.bad.clear();
     s.give(OLGA, BEN, Admin, &[BEN]);
     s.deputize(OLGA, DAN, &[BEN, DAN]);
@@ -103,10 +99,8 @@ fn back_again(off: &[Rule]) -> (Role, char) {
     s.g.at += 5;
     s.told(&[OLGA], &[l]);
     s.g.rest(&[BEN, OLGA]);
-    s.newcomer(RITA, DAN)
+    assert_eq!(s.newcomer(RITA, DAN), (Write, '-'));
 }
-#[test]
-fn closing_puts_out_who_was_let_in_again() { assert_eq!((back_again(&[]), back_again(&[Rule::Close])), ((None, '-'), (Write, '-'))); }
 
 // ---- A rival of an actor's keys ----
 /// F made Dan an admin of T and put him out, let Olga and NEW in, and in some left. Mallory is put out of A, and F has spoken for all that. Then she makes a rival of its keys from the first ones. Nobody's word is against that (rule 3: F's is against what its keys came of), and the admins whom F let in
@@ -124,10 +118,10 @@ fn rival_after(mint: Actor, left: bool) -> [(bool, (Role, char)); 3] {
     let z = s.rival_of(FIRST, 1, Admin);
     s.told(&[ANN, OLGA], &[z]);
     let now = meet(&mut s);
-    // (each act is asked about beside the one question that settles all: which end is F's)
+    // (one question, which settles all: which end is F's)
     let all = s.all();
     let p = s.anew(NEW, &all);
-    assert!(forks(&s, p).len() >= 6);
+    assert_eq!(forks(&s, p).len(), 1);
     says(&mut s, p, &[Pick::End(F, n)]);
     assert!(forks(&s, p).is_empty());
     for k in [Kind::Lower(F, None), Kind::Give(F, Admin)] { s.g.act(OLGA, t, k); }
@@ -140,9 +134,8 @@ fn a_rival_of_keys_puts_in_question_all_that_a_founder_did() {
 }
 
 /// Mallory only wrote behind F. She is put out, and F's keys for write and read change; by the old one for write she makes a rival, which Rita, an admin, hears first. Olga, who goes by the honest one, lets F in. F's key for admin is the same in both. F's role at Rita, and whether what F does by that key counts there.
-/// Should be: F is an admin. An admin of F's ends it by replacing all its keys.
 #[test]
-fn a_rival_for_write_hides_a_grant_to_who_holds_the_admin_key() {
+fn a_rival_for_write_hides_no_grant_to_who_holds_the_admin_key() {
     let mut s = S::new(OLGA);
     let a = s.a;
     s.g.act(ANN, a, Kind::Lower(MAL, Write)).unwrap();
@@ -158,7 +151,7 @@ fn a_rival_for_write_hides_a_grant_to_who_holds_the_admin_key() {
     let c = s.give(ANN, NEW, Read, &[OLGA]);
     let all = s.all();
     s.hear(RITA, &all);
-    assert_eq!((s.is(RITA, F), s.counts(RITA, c), s.fork(RITA)), (None, true, 's'));
+    assert_eq!((s.is(RITA, F), s.counts(RITA, c), s.fork(RITA)), (Admin, true, 's'));
 }
 
 // ---- An actor's own word ----
@@ -228,27 +221,26 @@ fn asked(n: usize) -> (usize, bool, char) {
 #[test]
 fn who_brings_an_actors_new_keys_asks_an_admin_as_much_as_they_like() { assert_eq!([1, 32].map(asked), [(1, false, '-'), (32, false, '-')]); }
 
-/// Ann and Ben put Mallory out of A at once: two ends of F's keys, both honest, joined later. F left T, by its first keys, and nobody says so. NEW is asked, and says of the leave that it stands (`keep`), or not: of the act and each succession that asks, as the fork lists them, or once of the act (`whole`). After
-/// how many answers nothing is open; none: the same is asked for ever. Should be: one.
-fn said(keep: bool, whole: bool) -> Option<usize> {
+/// Ann and Ben put Mallory out of A at once: two ends of F's keys, both honest, joined later. F left T, by its first keys, and nobody says so. NEW is asked, and says of the leave that it stands (`keep`), or not. After how many answers nothing is open.
+fn said(keep: bool) -> Option<usize> {
     let mut s = S::new(OLGA);
     for x in [F, NEW] { s.give(OLGA, x, if x == F { Admin } else { Read }, &[ANN, BEN]); }
     let at = s.at;
-    let both = [ANN, BEN].map(|p| s.put_out(p, MAL));
-    let c = s.forge(F, FIRST, at, Kind::Lower(F, None));
+    for p in [ANN, BEN] { s.put_out(p, MAL); }
+    s.forge(F, FIRST, at, Kind::Lower(F, None));
     s.g.rest(&[ANN, BEN]);
     let all = s.all();
     let p = s.anew(NEW, &all);
     for i in 0..20 {
         let f = forks(&s, p);
         if f.is_empty() { assert_eq!(s.is(p, F) == None, keep); return Some(i); }
-        let l: Vec<Pick> = if whole { both.map(|x| Pick::Commits([c].into(), x, keep)).to_vec() } else { f[0].iter().filter(|x| matches!(x, Pick::Commits(_, _, k) if *k == keep)).cloned().collect() };
+        let l: Vec<Pick> = f[0].iter().filter(|x| matches!(x, Pick::Commits(_, k) if *k == keep)).cloned().collect();
         says(&mut s, p, &l);
     }
     Option::None
 }
 #[test]
-fn what_is_answered_for_one_succession_at_a_time_is_asked_for_ever() { assert_eq!([(true, false), (true, true), (false, false), (false, true)].map(|(k, w)| said(k, w)), [Option::None, Some(1), Some(1), Some(1)]); }
+fn what_is_said_of_an_act_is_said_whatever_asks_about_it() { assert_eq!([true, false].map(said), [Some(1); 2]); }
 
 /// Everybody is honest. F minted T and let Olga, Rita and NEW in by Ann's phone, which is lost: Ben, behind F, puts it out, and only then comes to T. His node may not answer, as it never had T. His user is asked, and says that all of it stands. What NEW makes of Olga then. Should be: Ben's word is written, and nobody else is asked.
 #[test]
@@ -271,8 +263,7 @@ fn what_a_user_behind_the_actor_says_is_told_to_nobody() {
 }
 
 // ---- Clocks ----
-/// In A, before she is put out, Mallory writes by a date `ahead`. What is written there next is dated after it, F's new keys too. She then shows Olga a grant of F's by the old ones, made since; then Olga hears of the keys, and by their date she had it in time. Dan's role at who is new. Should be none: Ann's clock and Olga's are right.
-/// (spec/crdt.md §2.2 has a node wait with what is more than `MAX_DRIFT` ahead, which the model has not: so it is that long.)
+/// In A, before she is put out, Mallory writes by a date `ahead`. F's new keys are dated by the clock of who made them alone, not after that. She then shows Olga a grant of F's by the old ones, made since; then Olga hears of the keys. Dan's role at who is new.
 fn pushed(ahead: u64) -> (Role, char) {
     let mut s = S::new(OLGA);
     for x in [F, RITA] { s.give(OLGA, x, if x == F { Admin } else { Read }, &[ANN]); }
@@ -290,25 +281,9 @@ fn pushed(ahead: u64) -> (Role, char) {
     s.newcomer(RITA, DAN)
 }
 #[test]
-fn a_date_ahead_makes_what_old_keys_sign_since_in_time() { assert_eq!([0, 100].map(pushed), [(None, '-'), (Admin, '-')]); }
+fn a_date_ahead_gives_old_keys_no_time() { assert_eq!([0, 100].map(pushed), [(None, '-'); 2]); }
 
 // ---- What held ----
-/// Two admins close who left at once, and one of them had not heard of a grant that the other names.
-#[test]
-fn two_who_close_at_once_come_to_read_alike() {
-    let mut s = S::new(OLGA);
-    s.g.bad.clear();
-    s.give(OLGA, BEN, Admin, &[BEN]);
-    s.deputize(OLGA, DAN, &[BEN, DAN]);
-    let t = s.t;
-    let g = s.g.lets_in(DAN, t, RITA, Write, Deputy::None).unwrap();
-    s.hear(BEN, &[g]);
-    let l = s.g.act_as(DAN, t, Kind::Lower(DAN, None), Some(DAN)).unwrap();
-    s.g.w.commits[l].roles.clear();
-    for p in [OLGA, BEN] { s.told(&[p], &[l]); }
-    s.g.rest(&[BEN, OLGA]);
-    assert_eq!(([BEN, OLGA].map(|p| (s.is(p, RITA), s.fork(p))), s.newcomer(NEW, RITA)), ([(Write, '-'); 2], (Write, '-')));
-}
 /// Olga lets F in by its honest keys, and Rita, an admin too, by Mallory's rival of them. Who is new is asked, until one of the two puts F out and lets it in anew. Rita's own side stays as it is.
 #[test]
 fn two_admins_who_name_different_ends_are_a_fork_that_one_ends() {

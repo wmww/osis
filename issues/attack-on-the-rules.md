@@ -1,52 +1,57 @@
 # What two attacks on the rules of counting left open
-> Summary: The twelve rules of core/test/actor-model/README.md can be written as a spec once some of them are changed. An admin's node closes an actor on a leave that old keys made up, for good and unshown; a rival of an actor's keys puts in question all that a founder did; an actor's own word is lost with a node's memory and tells outsiders that it left. Also what was known before, what the checks pass over, and what a spec writer would have to ask.
+> Summary: The rules of core/test/actor-model/README.md wait for Tess. Open: a rival of an actor's keys puts in question all that a founder did; by which road an actor that has left says which commits were its own; what a user says is told to nobody; who left can let others in by an old date. Also what was known before, and what the checks pass over.
 > Priority: critical
 > Tags: perm, security, spec, tess-call
 
-F is an actor, A the thing behind it, T a thing. Mallory was behind F and is put out: she has its old keys. Each story named is in core/test/actor-model, `tests/attack2.rs` unless another file is given. It says what should hold, and asserts what comes out today. **Run** = in the model; **argued** = not. Keys between nested actors: issues/keys-between-nested-actors.md.
+F is an actor, A the thing behind it, T a thing. Mallory was behind F and is put out: she has its old keys. Rules by the numbers of core/test/actor-model/README.md, The rules. Each story named is in its `tests/attack2.rs` unless another file is given. Keys between nested actors: issues/keys-between-nested-actors.md.
 
-## Faults of structure
-**1. An admin's node makes a made-up leave its own** (rules 12 and 3; run, `closing_makes_a_made_up_leave_an_admins_own`).
-1. F may let others in to T. Mallory is put out, and F's keys change.
-2. An admin of T has not heard. Mallory shows them two acts by the old keys: F lets Dan in, and leaves.
-3. The admin's node closes F, unasked, with a list of what it has of F. That names Dan's grant, and a list stands against every succession that it does not name.
-
-F is out and Dan is in, for everybody, for good, and no fork shows it. It takes Mallory one admin whom she reaches before the new keys do. An admin ends it, if they notice. It makes the first case of issues/let-in-by-who-had-not-heard.md, which needed somebody to lower F, a thing she brings about at will.
-
-**2. The same with honest people alone** (run, `closing_puts_out_who_was_let_in_again`). Wim leaves, and an admin lets him in anew. Another admin hears of the leave first, and her node closes him by a later date. He is out for everybody, nobody decided that, and nothing shows it. Only letting him in once more ends it.
-
-**3. A rival of F's keys puts in question all that F did on T** (rules 1, 3 and 6; run, `a_rival_of_keys_puts_in_question_all_that_a_founder_did`). F's word is against what its keys came of, so against no rival. Mallory makes one from the first keys, by any date, also years later and after F has spoken. To whoever has no side, each act that F signed by the first keys is then open again.
+## Open
+**1. A rival of F's keys puts in question all that F did on T** (rules 1, 2 and 5; `a_rival_of_keys_puts_in_question_all_that_a_founder_did`). F's word is against what its keys came of, so against no rival. Mallory makes one from the first keys, by any date, also years later and after F has spoken. To whoever has no side, each act that F signed by the first keys is then open again.
 - **Everybody whom F ever put out of T is served by blind stores again**, and may stamp there if they could write (argued). No side would serve them. They get no keys.
-- **Everybody new is asked**, also where F has left T.
+- **Everybody new is asked**, also where F has left T: one question, which end is F's.
 - **Nobody can end it where F minted T**, or let in all of its admins: these have no ground without F's act, so an admin's grant that says which keys are F's is in question too. Where an admin has a ground of their own, putting F out and letting it in anew ends it.
-- It is shown, as a fork of F's keys. That such a fork cannot be ended for everybody was known (notes/actors.md, What no rule can give). New is that it reaches what was settled before it, and things that F has left.
+- It is shown. That such a fork cannot be ended for everybody was known (notes/actors.md, What no rule can give).
 
-**4. What F knows is in the memory of its nodes, and nowhere else** (rules 2, 10 and 11). In each case who comes new is asked what was settled, or what somebody could settle; where F has left, stores serve it again; and where F minted T no admin can end it.
-- **The node that remembered is gone** (run, `a_handed_over_thing_is_asked_about_where_the_word_is_kept_back_or_forgotten`). F handed T over and has spoken once. Its keys change again, and nobody is left who had T. Those behind F hold its first word and may not repeat it. So a word lasts as long as a node that had the thing. Keys change mostly because a node is lost, so the memory goes just when it is needed.
-- **New keys without the word** (same story). Who brings T's people F's succession may keep the word back. Mallory can, for as long as T's people do not meet F's. Nothing in the succession says that a word belongs to it.
-- **What a user says is not written** (run, `what_a_user_behind_the_actor_says_is_told_to_nobody`). Ann's phone alone had T and is lost. Ben, behind F, comes to T after the change, is asked, and says that all stands. That stays at his node, as no rule has it written: each who comes new is asked the same.
+**2. What F knows is in the memory of its nodes, and nowhere else** (rules 2 and 8).
+- **The node that remembered is gone, or the word is kept back** (`a_handed_over_thing_is_asked_about_where_the_word_is_kept_back_or_forgotten`). A word lasts as long as a node that had the thing. Keys change mostly because a node is lost, so the memory goes just when it is needed. Who brings T's people F's succession may keep the word back.
+- **What a user says is not written** (`what_a_user_behind_the_actor_says_is_told_to_nobody`). Ben, behind F, comes to T after the change, is asked, and says that all stands. That stays at his node: each who comes new is asked the same.
+- What follows is what the last of the choices below shows.
 
-**5. F's key unit tells who once had T whether F left it** (the road for a word; run as to what is named, argued as to the road: `a_key_unit_tells_who_had_a_thing_whether_its_actor_left`). Words on things where F has no role go in its key unit, as IDs; those on things where it has one go on the thing. Anybody who knows F can sync the unit for ever.
-- Who was put out of T and kept the IDs of its role commits sees at each change of F's keys whether F still has a role there. vision/permissions.md promises that syncing an actor gives no way to enumerate the things it has roles on, and spec/sync-judgement.md §2 that nothing in a key unit says what it has a role on.
-- Everybody else sees how many role commits F made on things it has left, and how many more at each change.
-- That two things share F tells nothing new: who can match an ID holds the commit, which names F.
-- **Cost**: every change names all of them again, and no rule lets an older word go. For 300 things left, 3 role commits on each and 50 changes of keys that is 45,000 IDs, 1.4 MB, at each node that holds anything naming F.
+**3. Who left and might let others in still can**, by any date, until an admin puts them out (`tests/attack.rs`, `who_has_left_lets_others_in_until_an_admin_puts_them_out`): one person at a time, seen among the grants. So can whoever holds a used link's key. It is the price of having no node put anybody out unasked, which did worse (README.md, What is written unasked).
 
-**Common causes**
-- **What a node writes unasked stands by its writer's own role, not by what it was written on.** A closing outlives the leave (1, 2), a vouch outlives its author's being in (issues/let-in-by-who-had-not-heard.md, second case).
-- **What settles a question is not in the commits**: it is remembered, kept back or said to one node alone (4). To put it where outsiders find it shows what an actor should not show (5).
-- **Whose a commit is cannot be settled while whose the keys are is not** (3). Rule 2 promises "everywhere", and it holds on one line of keys.
+**4. As many questions as Mallory signs** (`who_brings_an_actors_new_keys_asks_an_admin_as_much_as_they_like`). She brings an admin F's new keys together with any number of acts by the old ones. They came together, so each is open, and the admin may do nothing on T until all are answered or F's answer comes.
 
-## Faults of wording
-**6. What is asked.**
-- **A question for each act and each succession, not for each act** (run, `what_is_answered_for_one_succession_at_a_time_is_asked_for_ever`). Two honest people replace F's keys at once. Who comes new says that a leave of F's stands, against the one and then the other, and is asked the same for ever. Said once of the act, it settles.
-- **A choice that settles nothing is offered**: where four lowerings put each other out, one that stands on either side is among the choices, and picking it changes nothing. Found with honest people alone: `search.rs`, `KINDS=r`, `SEED=110`, asked as actor 4. The random plays give up after 30 answers and say nothing. Picking two that put each other out, in one answer, gives a reading in which both are out, which no node comes to by itself.
-- **Which end is F's comes first**: that answer settles every act, yet each act is listed beside it (3).
-- **As many questions as Mallory signs** (run, `who_brings_an_actors_new_keys_asks_an_admin_as_much_as_they_like`). She brings an admin F's new keys together with any number of acts by the old ones. They came together, so each is open, and the admin may do nothing on T until all are answered or F's answer comes.
+**5. Answers of a second kind**: of several who put each other out, one answer settles one fork, and which questions come next hangs on it. Two who would say the same of everything may so be asked different things, and end with other roles (`tests/search.rs`, `orders`: `KINDS=s`, `FROM=73`). They have said different things, and each is shown the fork. Who gives the same answers reads the same.
 
-**7. A date that somebody else pushed ahead** (rule 10; run, `a_date_ahead_makes_what_old_keys_sign_since_in_time`). What is written on A is dated after all that is there. Before she is put out Mallory writes there by a date ahead, and F's new keys are dated after that. What she then signs by the old ones, and shows an admin before the new keys come, is in time by that date, and the admin's node vouches for it: for everybody, unshown. Both clocks are right. By spec/crdt.md §2.2 a date may be `MAX_DRIFT` ahead, so she has an hour (argued).
+## The road of an actor's own word (for Tess)
+Rule 2 lets F say which commits were its own though it has left T, or was put out. The word has to reach T's people, who no longer talk to F's. On paper only; none is built or modelled.
 
-**8. A grant names keys without their level** (rule 6; run, `a_rival_for_write_hides_a_grant_to_who_holds_the_admin_key`). Mallory only wrote behind F. By the old key for write she makes a rival, which an admin of T hears first. A grant by who goes by the honest one gives F nothing there, though what F does by its admin key, the same in both, counts. Shown; ended by an admin of F's who replaces all its keys.
+| | In F's key unit, in the clear | There, sealed under T's last data key that F held, and padded | On T itself | No word from who is out |
+|---|---|---|---|---|
+| **What it is** | the IDs of F's commits on things it has left | the same, one sealed block for each such thing | a commit on T by F, naming commits that T holds | nothing |
+| **Who carries it** | whoever syncs F's keys, as all of T's people do | the same | T's nodes take it from an actor without a role, as they hold what it names, and pass it on as any commit of T's | nobody |
+| **What outsiders see** | how many role commits F made on things it has left, and how many more at each change of keys | that there are blocks; their number, if that is not padded too | nothing | nothing |
+| **What somebody once on T sees** | at each change, whether F still has a role there | the same, if they held that data key: everybody who read T until F left did | nothing, once they are out | nothing |
+| **What T's people see** | that F's keys changed, as now | the same; but who was let in without history, and blind stores, cannot open it: they go on asking, and serving F | the same, and that somebody of F's still speaks | the same |
+| **What F's nodes remember** | the IDs, about 100 bytes for a thing | the IDs and the data key | the IDs, which thing it was, and how to reach somebody on it | nothing |
+| **What it costs** | every change names all again, to everybody who knows F | the same, and the padding | one small commit on T for each change, if the two meet | nothing |
+| **What honest people see when it fails** | the last column | the last column, and newcomers without history and stores always | the last column, until somebody of F's meets somebody of T's | as below |
+
+**On T itself** needs two things: that a node of F's may hand over a word to a node of T's though it has no role there, and that it does so only where the other has shown that it holds T, so that nobody learns of T by it. T's nodes keep no more than one word for each commit of F's that is in question, so it cannot be used to fill T.
+
+**With no word**, run in the model with the word of who has no role left out. F let Olga, an admin, and New in, and is out of T; then its keys change.
+
+| | T minted by Olga, or she heard of F's leave before the keys | T minted by F, and Olga put F out or had heard of its leave | F left, and nobody on T heard before the keys changed |
+|---|---|---|---|
+| **Olga** | nothing | reads on; a mark for good | is asked: did F leave |
+| **Somebody Olga let in, who starts anew** | nothing | reads at once, not asked; a mark for good | is asked |
+| **Somebody F let in, who starts anew** | nothing | is asked, for good: is Olga in | is asked |
+| **A blind store** | serves as before | serves F again, and whomever F had put out | the same |
+| **What ends it** | | nothing: Olga has no ground but F's act | Olga, where she minted T: she answers, and puts F out |
+
+(The first column is for T minted by Olga. Where F minted T, having heard of the leave in time is the second.) So it hurts where F minted T and handed it over, and there above all a new device of somebody whom F itself had let in.
+
+**Which I would take**: on T itself. It is the only one that tells nobody anything that they did not know, its cost is on the thing that gains by it, and it reaches blind stores and who has no history. When it fails it is the last choice, which is bearable: a mark, and a question to some. If that road is thought too much for what it gives, no word at all before either of the first two: they tell people once on T, for ever, whether F is still there.
 
 ## What is left of the first attack
 1. **An answer falls with what it should end** (`tests/attack.rs`, `an_answer_falls_with_what_puts_its_actor_out`). By F's old keys Mallory makes Dan an admin, and he puts F out, naming that, dated before the keys changed. The answer rests on F's role, so the two are a fork, and who comes new is asked though F answered. An admin whom Dan did not put out ends it by putting both out and letting F in anew. Where he puts out every admin, nobody does. No rule can tell it from F put out honestly (notes/convergence-design.md, What cannot all hold).
@@ -61,8 +66,7 @@ But that it is **unshown** is not forced. A node that holds the list and F's wor
 
 ## What held
 - **Nodes with the same commits never read otherwise unshown**: 1500 plays of scenes with two who lie, and 500 each of three kinds with each of three excuses of the checks narrowed.
-- **The order of answers changes no role**, where each act is answered alike whichever succession asks: 130 plays of scenes. What nobody's role hangs on is left unasked, and may end otherwise.
-- **Two who close at once** read alike (`two_who_close_at_once_come_to_read_alike`).
+- **Who starts from the same and gives the same answers reads the same** (`tests/search.rs`, `the_order_of_answers_says_nothing`, and `orders` by hand). It did not before: one could be left with a question that the other was not.
 - **Two admins who name different ends** are a fork that either ends for who is new, by one act (`two_admins_who_name_different_ends_are_a_fork_that_one_ends`). Who had a side keeps it until their user picks.
 - **Two honest ends at once**: a grant that names one gives F nothing where the other is gone by, which is shown, until the two are joined.
 
@@ -70,37 +74,12 @@ But that it is **unshown** is not forced. A node that holds the list and F's wor
 The excuses in `src/check.rs` that were narrowed hid nothing (`known` only where somebody honest names it; a fork of roles only where it touches the act; a date that differs only where a clock does). What hides the faults above is what no play does, or no check asks:
 - nobody comes to be behind F who never had T, and no node forgets;
 - nobody who lies dates anything ahead of now;
-- F is hardly ever let in with the right to let others in, then made to leave before an admin who has not heard;
 - words come with all else, and never by a road of their own;
-- no check asks whom a store serves that no side would, or whether somebody honest was put out by what no person decided;
-- `check_anew` stops after 30 answers and reports nothing; `check_spoken` skips an actor whose keys are forked; `check_ended` skips where a leave is in question; `check_left` skips where anything is.
-
-## Are twelve rules the least?
-Argued. Nine would say the same, and eight would do:
-- **3 is the second half of 2**, and **9 is how 7 is worked out**.
-- **10 and 11 are one**: a node speaks, for or against, only of what it had before. No play tells what 11 adds, only a story.
-- **12 is the one to drop**, or to change. It is an act, not a rule of counting, and does harm (1, 2). It is there because a leave by who was no admin takes nothing that they gave. Without it, whoever left and might let others in, by a used link too, can let people in by an old date until an admin puts them out. That is one person at a time, seen among the grants. Or a closing stands only while the leave it names does, and takes no grant made since.
-
-Not to drop: the word of a list against a succession (rule 3), or who was put out takes back all that they gave; that an admin's grant says which keys are F's (rule 6), or no fork of them ever ends on T; that one's own role decides (rule 9), or each who comes new is asked about a founder long gone.
-
-## What a spec writer would have to ask
-Nobody could write it from README.md alone.
-1. **The word**: what kind of thing it is; where it goes; who takes it, before they hold what it names too; whether new keys count without it; when an older one may go.
-2. **The memory**: what "counted then" is where an act was in question; whether A's nodes share it; what after a restored backup.
-3. **When a side begins anew**: for who was put out and comes back, and for a node that let go of T and knows F's keys by another thing. In the model it never does, so they leave out what who is new is asked about.
-4. **Together**: the same batch, pass or millisecond.
-5. **A complete pass**: of which sources, and what is read, shown and written before it.
-6. **A grant to keys**: whether it names the ends or all before them; of which levels, those for read among them; what where it names two rivals.
-7. **What no side can hold**, and which takings of a loop trust keeps: only in code, core/test/roles-model/src/case.rs.
-8. **Hangs on it**: how the least and the most role are worked out.
-9. **What is asked**: the unit, the order, what an answer does in a loop, whether it is written, how long it lasts.
-10. **What is open and not asked**: that it does not count, and what a store makes of it.
-11. **Which role a word and an end take** for each kind of commit, a leave and a vouch among them: only in `World::need`.
-12. **Who wrote c is in**: at which level, and where A is itself forked.
-13. **Who might let others in** (rule 12): an admin that left too; by which date; what where the leave is in question.
+- no check asks whom a store serves that no side would;
+- `check_anew` stops after 30 answers and reports nothing; `check_spoken` skips an actor whose keys are forked; `check_ended` skips where a leave is in question.
 
 ## For Tess
-1. May an actor that is out still say which commits were its own? If so, by which road, as its key unit shows that it left (5)?
-2. Somebody once behind an account can for good have everybody new to what it minted asked whose the keys are, and have stores serve those it put out (3). Is it enough that this is shown?
-3. Should nodes close who left, unasked (1, 2)?
-4. Is it enough that 1 under What is left ends by an admin's act, and not at all where every admin was put out?
+1. May an actor that is out still say which commits were its own? If so, by which of the roads above?
+2. Somebody once behind an account can for good have everybody new to what it minted asked whose the keys are, and have stores serve those it put out (Open, 1). Is it enough that this is shown?
+3. Is it bearable that who left and might let others in can still do so until an admin puts them out (Open, 3)?
+4. Is it enough that 1 under What is left of the first attack ends by an admin's act, and not at all where every admin was put out?

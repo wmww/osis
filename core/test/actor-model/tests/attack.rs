@@ -154,7 +154,7 @@ fn a_side_that_others_are_on_can_be_chosen() {
     assert_eq!((s.is(OLGA, RITA), s.fork(OLGA)), (Write, 's'));
     let all: Vec<Id> = s.all().into_iter().filter(|&x| x != l).collect();
     let p = s.anew(RITA, &[&all]);
-    let picks = [[true; 2], [true, false], [false; 2]].map(|k| { let (mut v, at) = (s.view(p).clone(), s.at + 1); for (x, k) in [g, c].into_iter().zip(k) { s.w.choose(&mut v, at, t, &[Pick::Commits([x].into(), n, k)]); } v.now().things[t].role(RITA) });
+    let picks = [[true; 2], [true, false], [false; 2]].map(|k| { let (mut v, at) = (s.view(p).clone(), s.at + 1); for (x, k) in [g, c].into_iter().zip(k) { s.w.choose(&mut v, at, t, &[Pick::Commits([x].into(), k)]); } v.now().things[t].role(RITA) });
     assert_eq!((picks, store_serves(&mut s, &[&all], RITA)), ([None, Write, None], true));
 }
 
@@ -206,9 +206,9 @@ fn a_deputized_actor_speaks_for_whom_it_let_in() {
     assert_eq!(newcomer(&mut s, NEW, RITA), (Write, '-'));
 }
 
-/// Wim (here Mallory) might let others in, and left, which Olga's node has heard. Later he lets Dan in, by today's date.
+/// Wim (here Mallory) might let others in, and left, which Olga's node has heard. Later he lets Dan in, by today's date, and that counts until an admin puts him out. Should be: it does not.
 #[test]
-fn who_has_left_lets_nobody_in() {
+fn who_has_left_lets_others_in_until_an_admin_puts_them_out() {
     let mut s = S::new(OLGA);
     deputize(&mut s, MAL);
     let at = s.at + 1;
@@ -220,7 +220,14 @@ fn who_has_left_lets_nobody_in() {
     let c = s.forge(MAL, FIRST, at, Kind::Give(DAN, Write));
     s.g.w.commits[c].level = Write;
     s.hear(OLGA, &[c]);
-    assert_eq!((s.is(OLGA, MAL), s.is(OLGA, DAN)), (None, None));
+    assert_eq!((s.is(OLGA, MAL), s.is(OLGA, DAN)), (None, Write));
+    let at = s.at + 1;
+    for a in [MAL, DAN] { s.revoke(OLGA, a, &[]); }
+    // (and by no date after that)
+    let c = s.forge(MAL, FIRST, at, Kind::Give(DAN, Write));
+    s.g.w.commits[c].level = Write;
+    s.hear(OLGA, &[c]);
+    assert_eq!(s.is(OLGA, DAN), None);
 }
 
 /// Olga let Rita in without history. Wim, who might let others in before that, dates a grant of her before Olga's.

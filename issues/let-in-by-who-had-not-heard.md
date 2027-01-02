@@ -6,7 +6,7 @@
 Found by core/test/actor-model in the rules of issues/design-pass.md. The rules are kept as they are, and the model goes on with them.
 
 ## Two cases, one cause
-1. **A lowering's list.** Who holds replaced admin keys of `F` makes `D` admin of `T`. Olga, an admin of `T` who has not heard of the succession `S`, lowers `F` and lists that grant among what she keeps. `D` is admin for everybody. (`a_list_lets_in_for_good_what_old_keys_made_up`) Whoever holds the old keys can have her node do it unasked, by a made-up leave: issues/attack-on-the-rules.md, 1.
+1. **A lowering's list.** Who holds replaced admin keys of `F` makes `D` admin of `T`. Olga, an admin of `T` who has not heard of the succession `S`, lowers `F` and lists that grant among what she keeps. `D` is admin for everybody. (`a_list_lets_in_for_good_what_old_keys_made_up`)
 2. **A vouch for an author who is in.** Ben reads in `A`, the thing behind `F`, that a commit's inner author is still in, and vouches for the commit on `T`. Later a vouch on `A` puts that author out. Ben's vouch stands on `T`. (`a_vouch_for_who_is_in_outlives_her_being_in`)
 
 Each writer told the truth as they knew it. A commit counts by the role of who speaks for it, not by what they knew, and nodes of `T` cannot look into `A`. So no rule on `T` can tell these from honest commits.

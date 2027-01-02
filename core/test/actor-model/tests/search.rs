@@ -318,3 +318,75 @@ fn nodes() {
     println!("keeps {:?}\ntrust {:?}\nends {:?}", side.keeps, side.trust, side.ends);
     for (n, r) in [("with its sides", &v.now().things[t]), ("with none", free)] { println!("{n}: loops {:?} decided {:?}", r.loops(), r.decided()); for k in r.nodes.keys() { println!("   {k:?} {}", if r.up(*k) { "up" } else if r.open(*k) { "open" } else { "-" }); } }
 }
+/// What somebody new comes to who answers all that they are asked, each question alike, in an order of its own: the roles on T, and what they said.
+fn answered(g: &Game, t: Thing, l: &[Id], me: Actor, seed: u64, order: u64) -> (Vec<Role>, Vec<Pick>, bool) {
+    let mut v = View { me, ..View::default() };
+    let w = &g.w;
+    let mut at = g.at + 1;
+    w.hear(&mut v, at, l, true);
+    let mut said: Vec<Pick> = vec![];
+    let mut r = Rng::thread(order, 7);
+    // (what one thinks of an act, whatever asks about it; of ends and of takings that put each other out, which one prefers)
+    let likes = |x: Id, s: u64| Rng::thread(seed * 1000 + x as u64 % 997, s as usize).below(1000);
+    for _ in 0..60 {
+        let f = w.forks(&v.now().things[t], &v.now().sides[t]);
+        if f.is_empty() { break; }
+        let best = |f: &Vec<Pick>| f.iter().max_by_key(|k| match k { Pick::Commits(l, k) => (*k == (likes(*l.first().unwrap(), 1) < 500)) as usize, Pick::End(_, e) => likes(*e, 2), Pick::Taking(Node::Takes(c) | Node::Ends(c, _)) => likes(*c, 3), _ => 0 }).unwrap().clone();
+        // (what one has said already is not said again)
+        let f: Vec<Pick> = f.iter().map(best).filter(|k| !said.contains(k)).collect();
+        if f.is_empty() { break; }
+        let k = f[r.below(f.len())].clone();
+        at += 1;
+        w.choose(&mut v, at, t, &[k.clone()]);
+        if w.forks(&v.now().things[t], &v.now().sides[t]).iter().any(|f| f.contains(&k)) { println!("NOTHING as {me} seed {seed} order {order}: {k:?} is asked again, after {said:?}"); }
+        said.push(k);
+    }
+    let n = v.now();
+    if env("SHOW", 0) == 1 { println!("order {order}: {said:?}\n  picked {:?}\n  trust {:?}\n  counts {:?}", v.picked, v.trust.get(&t), l.iter().filter(|&&c| w.commits[c].on == t && n.things[t].counts(c)).collect::<Vec<_>>()); }
+    ((0..w.behind.len()).map(|a| n.things[t].role(a)).collect(), said, n.pending.contains(&t))
+}
+/// The same answers in another order, each as it is asked: what comes of them, where all could be given.
+fn again(g: &Game, t: Thing, l: &[Id], me: Actor, said: &[Pick], order: u64) -> Option<(Vec<Role>, bool)> {
+    let mut v = View { me, ..View::default() };
+    let (w, mut at, mut r, mut left) = (&g.w, g.at + 1, Rng::thread(order, 11), said.to_vec());
+    w.hear(&mut v, at, l, true);
+    while !left.is_empty() {
+        let f: Vec<Pick> = w.forks(&v.now().things[t], &v.now().sides[t]).into_iter().flatten().collect();
+        let can: Vec<usize> = (0..left.len()).filter(|&i| f.contains(&left[i])).collect();
+        if can.is_empty() { return Option::None; }
+        let k = left.remove(can[r.below(can.len())]);
+        at += 1;
+        w.choose(&mut v, at, t, &[k]);
+    }
+    if env("SHOW", 0) == 1 { println!("again {order}: picked {:?} trust {:?}", v.picked, v.trust.get(&t)); }
+    Some(((0..w.behind.len()).map(|a| v.now().things[t].role(a)).collect(), v.now().pending.contains(&t)))
+}
+/// Two who start from the same and give the same answers read the same, in whatever order they were asked.
+#[test]
+fn the_order_of_answers_says_nothing() {
+    for s in 24..34 {
+        let p = run(s, &[], How { lies: true, levels: false, nested: false, scenes: true });
+        let (t, l) = (p.things[0], p.held(1));
+        for me in [3, NEW] { let (r, said, open) = answered(&p.g, t, &l, me, 2, 0); for o in 0..3 { assert!(again(&p.g, t, &l, me, &said, o).is_none_or(|x| x == (r.clone(), open)), "{s} as {me}: {said:?}"); } }
+    }
+}
+#[test]
+#[ignore = "by hand: whether who is new comes to the same whatever the order of their answers: RUNS, FROM, KINDS"]
+fn orders() {
+    for (k, h) in kinds() { for s in env("FROM", 0)..env("FROM", 0) + env("RUNS", 50) {
+        let p = run(s, &[], h);
+        let t = p.things[0];
+        let Some(&q) = p.g.honest().iter().find(|x| !p.gone.contains(x) && **x != NEW) else { continue };
+        let l = p.held(q);
+        for me in [3, 4, NEW] { for seed in env("LIKE", 0)..env("LIKE", 0) + env("LIKES", 4) {
+            let one = answered(&p.g, t, &l, me, seed, 0);
+            for o in 0..env("ORDERS", 5) { if let Some(x) = again(&p.g, t, &l, me, &one.1, o) { if (&x.0, x.1) != (&one.0, one.2) { println!("SAME {k} {s} as {me} likes {seed}: order {o} gives {:?} {}, and 0 {:?} {}: {:?}", x.0, x.1, one.0, one.2, one.1); break; } } }
+            if env("SAME", 0) == 1 { continue; }
+            let all: Vec<_> = (0..env("ORDERS", 5)).map(|o| answered(&p.g, t, &l, me, seed, o)).collect();
+            for (o, x) in all.iter().enumerate() { if x.0 != all[0].0 || x.2 != all[0].2 {
+                let same = |a: &[Pick], b: &[Pick]| a.iter().all(|x| b.contains(x)) && b.iter().all(|x| a.contains(x));
+                println!("{k} {s} as {me} likes {seed}: order {o} gives {:?} {}, and 0 {:?} {}; same answers: {}", x.0, x.2, all[0].0, all[0].2, same(&x.1, &all[0].1)); break;
+            } }
+        } }
+    } }
+}

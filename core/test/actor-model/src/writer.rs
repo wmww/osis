@@ -227,7 +227,7 @@ impl Game {
     pub fn owes(&self, p: Person) -> Option<Commit> {
         let now = self.views[p].now();
         let things: Vec<Thing> = (0..self.w.mint.len()).filter(|t| now.role(*t) > Role::None && !now.pending.contains(t)).collect();
-        things.iter().find_map(|&t| self.answer(p, t)).or_else(|| (0..self.w.mint.len()).find_map(|t| self.own_word(p, t))).or_else(|| things.iter().find_map(|&t| self.vouch(p, t).or_else(|| self.close(p, t)))).or_else(|| (self.w.mint.len() > 0).then(|| now.mine.keys().copied().collect::<Vec<_>>()).into_iter().flatten().find_map(|f| self.uphold(p, f).or_else(|| self.renew(p, f)).or_else(|| self.seal(p, f)))).or_else(|| (0..self.w.behind.len()).find_map(|f| self.hand_on(p, f))).or_else(|| things.iter().filter(|_| self.data && self.w.on(Rule::Tell)).find_map(|&t| {
+        things.iter().find_map(|&t| self.answer(p, t)).or_else(|| (0..self.w.mint.len()).find_map(|t| self.own_word(p, t))).or_else(|| things.iter().find_map(|&t| self.vouch(p, t))).or_else(|| (self.w.mint.len() > 0).then(|| now.mine.keys().copied().collect::<Vec<_>>()).into_iter().flatten().find_map(|f| self.uphold(p, f).or_else(|| self.renew(p, f)).or_else(|| self.seal(p, f)))).or_else(|| (0..self.w.behind.len()).find_map(|f| self.hand_on(p, f))).or_else(|| things.iter().filter(|_| self.data && self.w.on(Rule::Tell)).find_map(|&t| {
             let l = self.w.untold(&self.views[p], t);
             let by = self.signs(p, t, Role::Write, None).filter(|_| !l.is_empty())?;
             Some(Commit { tells: l, ..self.draft(p, t, by, Kind::Seal) })
@@ -310,19 +310,6 @@ impl Game {
             }
         }
         None
-    }
-    /// The lowering by which an admin closes who left and might let others in: else it still could, by any date.
-    fn close(&self, p: Person, t: Thing) -> Option<Commit> {
-        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
-        let r = &now.things[t];
-        let on = |c: Id| w.commits[c].on == t && r.counts(c);
-        let a = v.held.keys().copied().filter(|&l| w.leaves(l) && on(l)).map(|l| (l, w.commits[l].author)).find(|&(l, a)| r.role(a) == Role::None && !now.mine.contains_key(&a)
-            && v.held.keys().any(|&g| on(g) && matches!(w.commits[g].kind, Kind::Give(x, _) if x == a) && w.commits[g].deputy > Deputy::None)
-            && !v.held.keys().any(|&x| on(x) && !w.leaves(x) && matches!(w.commits[x].kind, Kind::Lower(y, _) if y == a) && w.key(x) > w.key(l)))?.1;
-        let by = self.signs(p, t, Role::Admin, None).filter(|_| w.on(Rule::Close))?;
-        let mut c = self.draft(p, t, by, Kind::Lower(a, Role::None));
-        (c.roles, c.content) = self.list(p, t, a, c.author);
-        self.tries(p, &c, |_, r, i| r.up(Node::Takes(i))).then_some(c)
     }
     /// Names for all that it may speak for and that nobody has spoken for yet.
     fn vouch(&self, p: Person, t: Thing) -> Option<Commit> {
@@ -463,6 +450,8 @@ impl Game {
         let s = self.signs(p, t, level, None)?;
         let path = [vec![(s.actor, s.keys)], s.path].concat();
         let mut c = self.draft(p, t, SignsAs { actor: f, keys: of.clone(), level, path }, Kind::Next(of.clone(), kind));
+        // (by the clock alone: whoever dates something ahead in A would push this on, and who is out has that long)
+        c.ts = self.at.saturating_add_signed(v.clock);
         c.against = v.held.keys().copied().filter(|&x| w.commits[x].on == t && matches!(w.commits[x].kind, Kind::Lower(..))).collect();
         let has = if kind == Role::Admin || of.iter().any(|&e| w.opens(&ring, f, e, Role::Admin)) { Role::Admin } else { Role::Write };
         c.under = stays;

@@ -9,7 +9,7 @@ impl Game {
     pub fn check(&mut self) {
         self.ever.resize(self.views.len(), Set::new());
         for p in 0..self.views.len() { let l: Vec<Id> = self.views[p].held.keys().copied().filter(|&c| !self.w.is_next(c) && self.counts(p, c)).collect(); self.ever[p].extend(l); }
-        self.check_alike(); self.check_out(); self.check_grounds(); self.check_reasons(); self.check_listed(); self.check_alone(); self.check_left(); self.check_known(); }
+        self.check_alike(); self.check_out(); self.check_grounds(); self.check_reasons(); self.check_listed(); self.check_alone(); self.check_known(); }
 
 
     /// Two nodes that hold the same commits read alike, but for the sides that both show.
@@ -43,6 +43,8 @@ impl Game {
         let its = |n: &Node| matches!(*n, Node::Takes(c) | Node::Ends(c, _) if listed(c));
         mix.trust = if other { sa.trust.clone() } else { sb.trust.iter().filter(|n| !its(n)).chain(sa.trust.iter().filter(|n| its(n))).copied().collect() };
         let r = w.read(t, &a.ids(), &mix, &|_| false);
+        // (put together so it may leave open a fork of roles that p shows, which p came to settle as it heard: then it tells nothing of p)
+        if r.loops().iter().any(|l| shown.iter().any(|e| matches!(&e.fork, Fork::Roles(x) if l.iter().any(|n| x.contains(n))))) { return None; }
         let diff: Vec<Id> = held(a).into_iter().filter(|&c| r.counts(c) != ra.counts(c) && rb.counts(c) != ra.counts(c) && !listed(c)).collect();
         (!diff.is_empty()).then(|| format!("alike: {p} reads {diff:?} of {t} otherwise than {q}, unshown"))
     }
@@ -125,22 +127,6 @@ impl Game {
         } }
         for x in bad { self.fault(x); }
     }
-    /// Who left lets nobody in from when somebody honest, an admin all along, had heard of that.
-    fn check_left(&mut self) {
-        let mut bad = vec![];
-        for p in self.honest() { for c in self.views[p].ids() {
-            let (w, v, com) = (&self.w, &self.views[p], &self.w.commits[c]);
-            if !self.bad.contains(&com.by) || !matches!(com.kind, Kind::Give(..)) || !self.counts(p, c) || v.now().role(com.on) < Role::Admin || v.now().pending.contains(&com.on) || self.known.contains(&c) { continue; }
-            let r = &v.now().things[com.on];
-            let left = v.held.keys().copied().filter(|&l| w.leaves(l) && w.commits[l].on == com.on && w.commits[l].author == com.author && v.held[&l] < self.made[c] && r.counts(l)).max_by_key(|&l| w.key(l));
-            let Some(l) = left else { continue };
-            // (who was an admin when it heard of the leave, and not since is by a fork; or its author was let in anew)
-            if v.since.get(&com.on).is_none_or(|&s| s > v.held[&l]) || !w.entries(v, com.on).is_empty() || r.role(com.author) > Role::None || v.held.keys().any(|&g| matches!(w.commits[g].kind, Kind::Give(x, _) if x == com.author) && w.commits[g].on == com.on && w.key(g) > w.key(l)) { continue; }
-            let named = v.held.keys().any(|&x| x != c && w.names(x, c) && r.up(Node::Own(x)));
-            if !named && v.ids().iter().all(|&g| !matches!(w.commits[g].kind, Kind::Give(x, Role::Admin) if v.now().mine.contains_key(&x)) || v.held[&g] < v.held[&l]) { bad.push(format!("left: {c} lets somebody in at {p}, by who had left with {l}")); }
-        } }
-        for x in bad { self.fault(x); }
-    }
     /// Nobody is asked about what an actor is made to do by keys that whoever let it in knew to be replaced, or by a rival of those that they knew, and that nobody speaks for.
     fn check_known(&mut self) {
         let mut bad = vec![];
@@ -179,7 +165,7 @@ impl Game {
             let mut v = one.clone();
             for _ in 0..30 {
                 if !v.now().pending.contains(&t) { break; }
-                let like = |k: &Pick| match k { Pick::Commits(l, s, k) => l.iter().all(|&c| r.up(Node::Keeps(c, *s)) == *k || r.up(Node::Own(c)) == *k), Pick::End(a, e) => self.views[p].now().sides[t].ends[a].0.contains(e), Pick::Taking(n) => r.up(*n) };
+                let like = |k: &Pick| match k { Pick::Commits(l, k) => l.iter().all(|&c| r.up(Node::Own(c)) == *k || r.asks[&c].iter().all(|&s| r.up(Node::Keeps(c, s)) == *k)), Pick::End(a, e) => self.views[p].now().sides[t].ends[a].0.contains(e), Pick::Taking(n) => r.up(*n) };
                 let forks = w.forks(&v.now().things[t], &v.now().sides[t]);
                 let l: Vec<Pick> = forks.iter().filter_map(|f| f.iter().find(|k| like(k)).cloned()).collect();
                 if l.is_empty() { if !forks.is_empty() && !self.views[p].now().pending.contains(&t) { /* two leaves of one actor say different things of what it did, and nobody is in by either */ if forks.iter().flatten().any(|k| !matches!(k, Pick::Taking(Node::Takes(c)) if w.leaves(*c))) { bad.push(format!("choice: {me} cannot come to what {p} reads of {t}: {forks:?}")); } } break; }
