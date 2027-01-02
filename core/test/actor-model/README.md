@@ -143,6 +143,7 @@ Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `As
 - **An answer falls with what puts its actor out** (`an_answer_falls_with_what_puts_its_actor_out`): issues/attack-on-the-rules.md, What is left. Nothing can be done about it.
 - **Keys where another actor has a role behind one**: eight cases, among them one that never rests with honest people, and a leak by the provisional rule `Theirs`: issues/keys-between-nested-actors.md. Mends tried in a copy: notes/studies/nested-keys.md.
 - **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the last case of issues/keys-between-nested-actors.md with a fork in place of a loss.
+- **Nested actors with two who lie** (`KINDS=u`): an end that stays open (`SEED=5397`), a seal to who is out (5163) and keys replaced for ever (1635), about as often as before the rules were written anew. Untraced; of the kinds in issues/keys-between-nested-actors.md.
 - **What an independent attack found** on all but the keys of nested actors: issues/attack-on-the-rules.md. `tests/attack.rs` has its stories.
 
 ## Not modelled
