@@ -15,18 +15,19 @@
 //!   bytes the relay forwards; the relay sees addresses and volume, never keys or data. The relay
 //!   tells neither side the other's address. After the TLS handshake each side sends its own
 //!   observed address; the target punches and the dialer dials direct from the same socket.
+//!   The stream: `relayed`. What is said to a relay, and the relay's side: `relay`.
 
-use crate::quic::{self, Limits, PinnedKey, ALPN, IDLE_TIMEOUT, SNI_NAME};
 use crate::backoff::Backoff;
-use crate::util::{lock, race, Bounded, Gate};
 use crate::lan::{Discovery, Found, Heard, Joined, LanConfig, LanSocket};
-use crate::{evict_for, ip_source, Address, Connection, Error, ListenConfig, Listener, PublicKey, Rank, RecvStream, SendStream, Source, StaticSecret, Transport, RANK_DIRECT, RANK_LAN, RANK_RELAYED};
+use crate::quic::{self, ALPN, IDLE_TIMEOUT, Limits, PinnedKey, SNI_NAME};
+use crate::relay::{BUSY, DIAL, OK, REGISTER, RelayConfig, RelayServer, UNKNOWN, read_addr, read_u8};
+use crate::relayed::{Relayed, TlsRecv, TlsSend, exchange, handshake, tls_stream};
+use crate::util::{Bounded, Gate, lock, race};
+use crate::{Address, Connection, Error, ListenConfig, Listener, PublicKey, RANK_DIRECT, RANK_LAN, RANK_RELAYED, Rank, RecvStream, SendStream, StaticSecret, Transport};
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
 use tokio::sync::mpsc;
 
 /// ALPN of relay connections (spec/sync-transport.md §3).
@@ -34,27 +35,9 @@ pub(crate) const RELAY_ALPN: &[u8] = b"osis-relay";
 /// ALPN of sessions with a LAN listener, the only one it serves (spec/sync-transport.md §3, §4).
 pub(crate) const LAN_ALPN: &[u8] = b"osis-lan";
 
-/// Relay stream kinds and answers (spec/sync-transport.md §3).
-const REGISTER: u8 = 1;
-const DIAL: u8 = 2;
-const OK: u8 = 0;
-const REFUSED: u8 = 1;
-const UNKNOWN: u8 = 2;
-const BUSY: u8 = 3;
-
 /// Items of a `peer://` URL looked at (resource bound: a published URL cannot make a dialer
 /// start more attempts; past it items are ignored; 0 would dial nothing).
 const MAX_ITEMS: usize = 16;
-/// Per-source relaying rate, bytes per second (resource bound, provisional: forwarding past it
-/// waits, so a source cannot take a relay's whole link; 0 is taken as 1; unbounded: one source
-/// can). A source's burst is one second of it.
-const RELAY_RATE: u64 = 1 << 20;
-/// Relay connections at once (resource bound, provisional: past it the source holding the most
-/// gives one up, `evict_for`, or the newcomer is refused; 0: relays nothing).
-const RELAY_CONNS: usize = 1024;
-/// Bytes a relay reads before forwarding, per direction of a forwarded stream (minor: memory per
-/// stream against system calls per byte).
-const COPY_BUF: usize = 16 * 1024;
 /// A direct connection found after a relayed one was returned waits this long for the next dial
 /// (minor: past it the next dial goes through a relay and punches again): QUIC's idle timeout.
 const PARK_MS: u64 = IDLE_TIMEOUT.as_secs() * 1000;
@@ -262,230 +245,6 @@ pub fn peer_url_items(listener: &str, routes: &[IpAddr]) -> Vec<String> {
     direct.iter().map(SocketAddr::to_string).chain(it.relays.iter().map(Relay::item)).collect()
 }
 
-// ---- relay wire ----
-
-/// An address on the relay wire: 16-byte IPv6 address (IPv4 as IPv4-mapped) || be16 port.
-fn put_addr(out: &mut Vec<u8>, a: SocketAddr) {
-    let ip = match a.ip() {
-        IpAddr::V4(v4) => v4.to_ipv6_mapped(),
-        IpAddr::V6(v6) => v6,
-    };
-    out.extend_from_slice(&ip.octets());
-    out.extend_from_slice(&a.port().to_be_bytes());
-}
-
-async fn read_exact<R: RecvStream>(r: &mut R, buf: &mut [u8]) -> Result<(), Error> {
-    let mut at = 0;
-    while let Some(rest) = buf.get_mut(at..).filter(|b| !b.is_empty()) {
-        match r.read(rest).await? {
-            0 => return Err(Error::Closed),
-            n => at += n,
-        }
-    }
-    Ok(())
-}
-
-async fn read_u8<R: RecvStream>(r: &mut R) -> Result<u8, Error> {
-    let mut b = [0u8; 1];
-    read_exact(r, &mut b).await?;
-    Ok(b[0])
-}
-
-async fn read_addr<R: RecvStream>(r: &mut R) -> Result<SocketAddr, Error> {
-    let (mut ip, mut port) = ([0u8; 16], [0u8; 2]);
-    read_exact(r, &mut ip).await?;
-    read_exact(r, &mut port).await?;
-    let ip = Ipv6Addr::from(ip);
-    let ip = ip.to_ipv4_mapped().map_or(IpAddr::V6(ip), IpAddr::V4);
-    Ok(SocketAddr::new(ip, u16::from_be_bytes(port)))
-}
-
-/// `f`'s output if it is ready when first polled.
-fn ready_now<F: Future>(f: F) -> Option<F::Output> {
-    let mut f = std::pin::pin!(f);
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => Some(v),
-        Poll::Pending => None,
-    }
-}
-
-// ---- TLS over a forwarded stream ----
-
-type Tls = Arc<Mutex<rustls::Connection>>;
-
-/// TLS bytes rustls has to send.
-fn drain(tls: &mut rustls::Connection) -> Vec<u8> {
-    let mut out = Vec::new();
-    while tls.wants_write() {
-        if tls.write_tls(&mut out).is_err() {
-            break;
-        }
-    }
-    out
-}
-
-/// Hands `raw` to rustls as far as it takes it.
-fn feed(tls: &mut rustls::Connection, raw: &mut Vec<u8>) -> Result<(), Error> {
-    let mut sl = raw.as_slice();
-    let n = tls.read_tls(&mut sl).map_err(|e| Error::Protocol(e.to_string()))?;
-    raw.drain(..n);
-    tls.process_new_packets().map(|_| ()).map_err(|e| Error::Protocol(e.to_string()))
-}
-
-/// Runs the TLS handshake over `s`/`r`; returns bytes read past it.
-async fn handshake<S: SendStream, R: RecvStream>(tls: &mut rustls::Connection, s: &mut S, r: &mut R) -> Result<Vec<u8>, Error> {
-    let mut buf = vec![0u8; COPY_BUF];
-    let mut raw = Vec::new();
-    loop {
-        let out = drain(tls);
-        if !out.is_empty() {
-            s.write_all(&out).await?;
-        }
-        if !tls.is_handshaking() {
-            return Ok(raw);
-        }
-        if raw.is_empty() {
-            let n = r.read(&mut buf).await?;
-            raw.extend_from_slice(buf.get(..n).ok_or(Error::Closed)?);
-            if n == 0 {
-                return Err(Error::Closed);
-            }
-        }
-        if let Err(e) = feed(tls, &mut raw) {
-            let alert = drain(tls);
-            let _ = s.write_all(&alert).await;
-            return Err(e);
-        }
-    }
-}
-
-/// The sending half of a relayed connection's stream.
-pub struct TlsSend<S> {
-    tls: Tls,
-    inner: S,
-    gate: Arc<Gate>,
-    fin: bool,
-}
-
-impl<S: SendStream> SendStream for TlsSend<S> {
-    async fn write_all(&mut self, buf: &[u8]) -> Result<(), Error> {
-        if self.fin || self.gate.is_closed() {
-            return Err(Error::Closed);
-        }
-        let out = {
-            let mut t = lock(&self.tls);
-            t.writer().write_all(buf).map_err(|e| Error::Io(e.to_string()))?;
-            drain(&mut t)
-        };
-        race(&self.gate, self.inner.write_all(&out)).await
-    }
-
-    /// Sends TLS close_notify, then finishes the forwarded stream. Dropping without `finish`
-    /// ends the stream without close_notify: the peer reads `Closed`, not the end.
-    async fn finish(&mut self) -> Result<(), Error> {
-        if !self.fin {
-            self.fin = true;
-            let out = {
-                let mut t = lock(&self.tls);
-                t.send_close_notify();
-                drain(&mut t)
-            };
-            race(&self.gate, self.inner.write_all(&out)).await?;
-        }
-        race(&self.gate, self.inner.finish()).await
-    }
-}
-
-/// The receiving half of a relayed connection's stream: `Ok(0)` only after the peer's TLS
-/// close_notify (a stream the relay cut reads `Closed`).
-pub struct TlsRecv<R> {
-    tls: Tls,
-    inner: R,
-    gate: Arc<Gate>,
-    raw: Vec<u8>,
-    eof: bool,
-    buf: Vec<u8>,
-}
-
-impl<R: RecvStream> RecvStream for TlsRecv<R> {
-    async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        loop {
-            if self.gate.is_closed() {
-                return Err(Error::Closed);
-            }
-            {
-                let mut t = lock(&self.tls);
-                match t.reader().read(buf) {
-                    Ok(n) => return Ok(n),
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(_) => return Err(Error::Closed),
-                }
-                if !self.raw.is_empty() {
-                    feed(&mut t, &mut self.raw)?;
-                    continue;
-                }
-                if self.eof {
-                    return Err(Error::Closed);
-                }
-            }
-            let n = race(&self.gate, self.inner.read(&mut self.buf)).await?;
-            match self.buf.get(..n) {
-                Some([]) | None => self.eof = true,
-                Some(b) => self.raw.extend_from_slice(b),
-            }
-        }
-    }
-}
-
-/// A relayed connection's one stream.
-type Stream<C> = (TlsSend<<C as Connection>::Send>, TlsRecv<<C as Connection>::Recv>);
-
-/// A connection through a relay: one stream.
-pub struct Relayed<C: Connection> {
-    peer: PublicKey,
-    dialer: bool,
-    stream: Mutex<Option<Stream<C>>>,
-    /// The dialer's connection to the relay, which serves only this one.
-    under: Option<C>,
-    gate: Arc<Gate>,
-}
-
-/// The stream of a relayed connection whose TLS handshake is done (`raw`: bytes read past it).
-fn tls_stream<S: SendStream, R: RecvStream>(tls: rustls::Connection, s: S, r: R, raw: Vec<u8>) -> (TlsSend<S>, TlsRecv<R>) {
-    let (tls, gate) = (Arc::new(Mutex::new(tls)), Arc::new(Gate::default()));
-    let send = TlsSend { tls: tls.clone(), inner: s, gate: gate.clone(), fin: false };
-    let recv = TlsRecv { tls, inner: r, gate, raw, eof: false, buf: vec![0u8; COPY_BUF] };
-    (send, recv)
-}
-
-/// The address exchange that opens a relayed session (IP consent, spec/sync-transport.md §3): sends
-/// `mine`, reads the peer's. Inside TLS, so the peer's key is proven; the relay never forwards
-/// an address (a Dial answer carries the dialer's own). Whom a node dials, and who knows its key and relays to dial it, is the caller's
-/// choice.
-async fn exchange<S: SendStream, R: RecvStream>(s: &mut TlsSend<S>, r: &mut TlsRecv<R>, mine: SocketAddr) -> Result<SocketAddr, Error> {
-    let mut out = Vec::new();
-    put_addr(&mut out, mine);
-    s.write_all(&out).await?;
-    read_addr(r).await
-}
-
-impl<C: Connection> Relayed<C> {
-    fn new(peer: PublicKey, dialer: bool, stream: Stream<C>, under: Option<C>) -> Relayed<C> {
-        let gate = stream.0.gate.clone();
-        Relayed { peer, dialer, stream: Mutex::new(Some(stream)), under, gate }
-    }
-
-    fn close(&self) {
-        self.gate.close();
-        if let Some(c) = &self.under {
-            c.close();
-        }
-    }
-}
-
 /// A P2P connection: direct (its rank: `RANK_LAN` to or from a LAN listener, else
 /// `RANK_DIRECT`), or through a relay.
 pub enum P2pConn<C: Connection> {
@@ -604,221 +363,6 @@ impl<C: Connection> RecvStream for P2pRecv<C> {
     }
 }
 
-// ---- relaying ----
-
-/// Relaying for others (a node mode, off unless configured).
-#[derive(Clone)]
-pub struct RelayConfig {
-    /// Which dialable keys may register: the node's co-readers by default, any when its user
-    /// relays for strangers. Asked at registration and at each dial of the key (a key no longer
-    /// allowed loses its registration), and by `P2p::recheck_relayed`. Dialers need no
-    /// permission: they reach only registered keys.
-    pub allow: Arc<dyn Fn(&PublicKey) -> bool + Send + Sync>,
-    /// `RELAY_RATE`.
-    pub rate: u64,
-    /// `RELAY_CONNS`.
-    pub max_conns: usize,
-}
-
-impl RelayConfig {
-    pub fn new(allow: Arc<dyn Fn(&PublicKey) -> bool + Send + Sync>) -> RelayConfig {
-        RelayConfig { allow, rate: RELAY_RATE, max_conns: RELAY_CONNS }
-    }
-}
-
-/// Bytes a source may still send, in thousandths of a byte, and when that was reckoned.
-struct Bucket {
-    units: i128,
-    at: u64,
-}
-
-struct RelayState<C> {
-    next: u64,
-    /// Relay connections by arrival: their source and handle.
-    conns: BTreeMap<u64, (Source, C)>,
-    /// Registered keys: the registering connection and its observed address.
-    regs: BTreeMap<PublicKey, (u64, C, SocketAddr)>,
-    buckets: BTreeMap<Source, Bucket>,
-}
-
-struct RelayServer<U: Udp> {
-    udp: U,
-    cfg: RelayConfig,
-    st: Mutex<RelayState<SConn<U>>>,
-}
-
-impl<U: Udp> RelayServer<U> {
-    /// Serves relay connection `c` from `from`, within `max_conns` (fair shares by source).
-    fn serve(self: &Arc<Self>, c: SConn<U>, from: SocketAddr) {
-        let src = ip_source(from.ip());
-        let id = {
-            let mut st = lock(&self.st);
-            if st.conns.len() >= self.cfg.max_conns {
-                let mut held: BTreeMap<Source, usize> = BTreeMap::new();
-                for (s, _) in st.conns.values() {
-                    *held.entry(*s).or_insert(0) += 1;
-                }
-                let Some(v) = evict_for(&held, &src) else {
-                    drop(st);
-                    c.close();
-                    return;
-                };
-                // its registrations go as its serving loop ends, the connection closed
-                let oldest = st.conns.iter().find(|(_, (s, _))| *s == v).map(|(i, _)| *i);
-                if let Some((_, vc)) = oldest.and_then(|i| st.conns.remove(&i)) {
-                    vc.close();
-                }
-            }
-            st.next += 1;
-            let id = st.next;
-            st.conns.insert(id, (src, c.clone()));
-            id
-        };
-        let me = self.clone();
-        self.udp.spawn(async move {
-            while let Ok((s, r)) = c.accept_stream().await {
-                let (m, c2) = (me.clone(), c.clone());
-                me.udp.spawn(async move { m.stream(id, c2, from, s, r).await });
-            }
-            let mut st = lock(&me.st);
-            st.conns.remove(&id);
-            st.regs.retain(|_, r| r.0 != id);
-            if !st.conns.values().any(|(s, _)| *s == src) {
-                st.buckets.remove(&src);
-            }
-        });
-    }
-
-    /// One relay stream: a registration or a dial.
-    async fn stream(self: Arc<Self>, id: u64, c: SConn<U>, from: SocketAddr, mut s: <SConn<U> as Connection>::Send, mut r: <SConn<U> as Connection>::Recv) {
-        match read_u8(&mut r).await {
-            Ok(REGISTER) => {
-                let key = c.peer_key();
-                // a newer registration of the key replaces an older one
-                let ok = (self.cfg.allow)(&key) && {
-                    let mut st = lock(&self.st);
-                    let live = st.conns.contains_key(&id);
-                    if live {
-                        st.regs.insert(key, (id, c.clone(), from));
-                    }
-                    live
-                };
-                if !ok {
-                    let _ = s.write_all(&[REFUSED]).await;
-                    let _ = s.finish().await;
-                    return;
-                }
-                let mut msg = vec![OK];
-                put_addr(&mut msg, from);
-                // registered while the stream stays open
-                if s.write_all(&msg).await.is_ok() {
-                    let mut b = [0u8; 64];
-                    while matches!(r.read(&mut b).await, Ok(n) if n > 0) {}
-                }
-                let mut st = lock(&self.st);
-                if st.regs.get(&key).is_some_and(|e| e.0 == id) {
-                    st.regs.remove(&key);
-                }
-            }
-            Ok(DIAL) => {
-                let mut key = [0u8; 32];
-                if read_exact(&mut r, &mut key).await.is_err() {
-                    return;
-                }
-                let reg = lock(&self.st).regs.get(&key).map(|(i, c, a)| (*i, c.clone(), *a));
-                // a key no longer allowed loses its registration
-                let reg = reg.filter(|(i, c, _)| {
-                    let ok = (self.cfg.allow)(&key);
-                    if !ok {
-                        self.unregister(&key, *i, c);
-                    }
-                    ok
-                });
-                // never waits for the target: a stream it cannot open at once is busy
-                let (answer, opened) = match reg {
-                    None => (UNKNOWN, None),
-                    Some((_, tc, at)) => match ready_now(tc.open_stream()) {
-                        Some(Ok(o)) => (OK, Some((o, at))),
-                        Some(Err(_)) => (UNKNOWN, None),
-                        None => (BUSY, None),
-                    },
-                };
-                let Some(((mut ts, tr), at)) = opened else {
-                    let _ = s.write_all(&[answer]).await;
-                    let _ = s.finish().await;
-                    return;
-                };
-                // neither side learns the other's address here (the TLS exchange gives it)
-                let mut msg = vec![OK];
-                put_addr(&mut msg, from);
-                // the target sees the stream at once (its first byte), so it can end silent ones
-                if ts.write_all(&[DIAL]).await.is_err() || s.write_all(&msg).await.is_err() {
-                    return;
-                }
-                tokio::join!(self.copy(r, ts, ip_source(from.ip())), self.copy(tr, s, ip_source(at.ip())));
-            }
-            _ => {}
-        }
-    }
-
-    /// Forwards `from` to `to` until it ends, charging `src`.
-    async fn copy(&self, mut from: impl RecvStream, mut to: impl SendStream, src: Source) {
-        let mut buf = vec![0u8; COPY_BUF];
-        loop {
-            match from.read(&mut buf).await {
-                Ok(0) => {
-                    let _ = to.finish().await;
-                    return;
-                }
-                Ok(n) => {
-                    self.take(src, n).await;
-                    let Some(b) = buf.get(..n) else { return };
-                    if to.write_all(b).await.is_err() {
-                        return;
-                    }
-                }
-                Err(_) => return,
-            }
-        }
-    }
-
-    /// Ends the registration of `key` by connection `id`, and that connection.
-    fn unregister(&self, key: &PublicKey, id: u64, c: &SConn<U>) {
-        let mut st = lock(&self.st);
-        if st.regs.get(key).is_some_and(|e| e.0 == id) {
-            st.regs.remove(key);
-        }
-        st.conns.remove(&id);
-        c.close();
-    }
-
-    /// Charges `n` bytes to `src`; waits while it is past its rate. Only a source holding a
-    /// relay connection keeps a bucket (forwarding that outlives its connections is charged
-    /// against a full one).
-    async fn take(&self, src: Source, n: usize) {
-        let wait = {
-            let mut st = lock(&self.st);
-            let now = self.udp.now_ms();
-            let rate = i128::from(self.cfg.rate.max(1));
-            let burst = rate.saturating_mul(1000);
-            let mut b = st.buckets.remove(&src).unwrap_or(Bucket { units: burst, at: now });
-            b.units = b.units.saturating_add(i128::from(now.saturating_sub(b.at)).saturating_mul(rate)).min(burst);
-            b.at = now;
-            b.units = b.units.saturating_sub((n as i128).saturating_mul(1000));
-            let wait = if b.units < 0 { u64::try_from(b.units.saturating_neg() / rate + 1).unwrap_or(u64::MAX) } else { 0 };
-            if st.conns.values().any(|(s, _)| *s == src) {
-                st.buckets.insert(src, b);
-            }
-            wait
-        };
-        if wait > 0 {
-            self.udp.sleep_ms(wait).await;
-        }
-    }
-}
-
-// ---- the transport ----
-
 /// Parked direct connections by peer key, with their rank.
 struct Parked<C> {
     next: u64,
@@ -848,25 +392,20 @@ impl<U: Udp> P2p<U> {
 
     /// Its listeners also relay, by `cfg`.
     pub fn relaying(mut self, cfg: RelayConfig) -> P2p<U> {
-        let st = RelayState { next: 0, conns: BTreeMap::new(), regs: BTreeMap::new(), buckets: BTreeMap::new() };
-        self.relay = Some(Arc::new(RelayServer { udp: self.udp.clone(), cfg, st: Mutex::new(st) }));
+        self.relay = Some(Arc::new(RelayServer::new(self.udp.clone(), cfg)));
         self
     }
 
     /// Keys registered here as a relay.
     pub fn relayed_keys(&self) -> Vec<PublicKey> {
-        self.relay.as_ref().map(|r| lock(&r.st).regs.keys().copied().collect()).unwrap_or_default()
+        self.relay.as_ref().map(|r| r.keys()).unwrap_or_default()
     }
 
     /// Ends the registrations here of keys `RelayConfig::allow` no longer allows (call when
     /// its answer may have changed).
     pub fn recheck_relayed(&self) {
-        let Some(r) = &self.relay else { return };
-        let regs: Vec<_> = lock(&r.st).regs.iter().map(|(k, (i, c, _))| (*k, *i, c.clone())).collect();
-        for (k, i, c) in regs {
-            if !(r.cfg.allow)(&k) {
-                r.unregister(&k, i, &c);
-            }
+        if let Some(r) = &self.relay {
+            r.recheck();
         }
     }
 
