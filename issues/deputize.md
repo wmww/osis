@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: perm, engine, api, spec, cli
 
-Waits for the design pass (issues/design-pass.md), as that changes osis-perm too. Until then spec, code and texts keep may-grant.
+Part of the rebuild of osis-perm (issues/design-pass.md), which also says when a deputized grant raises a role. Until then spec, code and texts keep may-grant.
 
 - `none`: cannot grant. `limited`: may grant up to its own role, with `none` only. `viral`: with any level.
 - **A grant allows giving (role, level)** iff it gives at least the role, and gives admin or: `limited` or above to grant `none`; `viral` to grant `limited` or `viral`.
