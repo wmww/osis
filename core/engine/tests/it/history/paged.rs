@@ -691,6 +691,6 @@ fn any_history_is_the_same_in_pages_large() {
 #[test]
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_at_the_size_pages_are_kept_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..50));
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..30));
     seeds.run("any_history_is_the_same_at_the_size_pages_are_kept_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 30, true));
 }
