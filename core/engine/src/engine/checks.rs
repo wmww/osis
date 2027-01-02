@@ -159,6 +159,8 @@ impl Engine {
             assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index: {:?}", behind.and_then(|c| self.describe_commit(&c)));
             let unheld = memo::unrecorded(|| crate::keys::said_unheld(&self.core.st));
             assert!(unheld.is_none(), "check_index: what {unheld:?} says of keys outlives its part");
+            let void = memo::unrecorded(|| self.core.ix.void.iter().find(|c| !self.core.ix.commits.contains_key(c)).copied());
+            assert!(void.is_none(), "check_index: {void:?} is void and not held");
             self.checked_changed()?;
         }
         self.checked_supersedable()?;

@@ -190,6 +190,7 @@ fn a_range_of_counters_used_by_one_of_two_before_it() {
     };
     let all = [adds(1_000, 20), adds(1_005, 2), adds(1_010, 2)];
     let alone = adds(1_100, 1);
+    let ids = all.each_ref().map(|b| CommitBlob::decode(b).unwrap().id());
     for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
         let p = &mut nodes[1].copy().unwrap();
         for i in order {
@@ -197,6 +198,12 @@ fn a_range_of_counters_used_by_one_of_two_before_it() {
         }
         p.engine.ingest(&alone, Vec::new()).unwrap();
         assert_eq!(p.engine.get(&x, &TAGS.name()).unwrap(), Some(Value::Set([s("1100 0")].into())), "{order:?}");
+        p.engine.check_index();
+        // forgotten, they are void no more
+        p.engine.forget_commits(&ids).unwrap();
+        p.engine.ingest(&all[1], Vec::new()).unwrap();
+        assert_eq!(p.engine.get(&x, &TAGS.name()).unwrap(), Some(Value::Set([s("1005 0"), s("1005 1"), s("1100 0")].into())), "{order:?}");
+        p.engine.check_index();
     }
 }
 

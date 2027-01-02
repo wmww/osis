@@ -2,9 +2,12 @@
 //! is judged goes through here, so the indexes derived from the record stay exact. They find
 //! commits and decide nothing: any author's header can list any aspect.
 //!
-//! So a caller says what it holds of a part now, and what the body gave goes with it here. And what
-//! perm reads of a commit (`apply::validity::reading`) moves here alone (`Held::touch_commit`), but for its
-//! grant writes.
+//! A caller says what it holds of a part now (`Core::put_meta`), or that the commit goes (`Core::take_meta`), and what was
+//! kept of the body in memory goes here with it: a snapshot's row, what it says of keys, the setting it makes. The caller's
+//! are the bytes (the record without the part, its leftover, shredded), the links they freed (`retention::freed`) and the
+//! aspect's state, rebuilt.
+//!
+//! What perm reads of a commit (`apply::validity::reading`) moves here alone (`Held::touch_commit`), but for its grant writes.
 
 use super::facts::Fact;
 use super::{Core, DropFor, Dropped, Gives, HeldSnapshot, Hold, Meta, edits};
@@ -50,6 +53,7 @@ impl Core {
             crate::keys::forget_part(&mut self.st.ix, &id, a.ak.as_str());
         }
         self.ix.supersedable.follow(&id, &m, true);
+        // (a snapshot's header never says so, `Header::validate`: its row is by what it carries, `note_snapshot`)
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).insert((a.tid, a.ak.clone()), (m.view.ts, id));
         }
