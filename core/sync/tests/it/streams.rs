@@ -1654,6 +1654,21 @@ fn ephemeral_listed_and_gone_with_the_connection() {
     assert!(!p.b.streams.knows(Source::Conn(C), None, &s, &e));
 }
 
+// spec/sync-streams.md §4 Ephemeral: nothing ephemeral goes before the log names a position; what was there by then goes with the first that does
+#[test]
+fn an_ephemeral_entry_waits_for_the_log_to_name_a_position() {
+    let s = sid(1);
+    let mut p = Pair::sharing(&[s]);
+    let e = p.a.log_as(s, 120, Class::Ephemeral);
+    p.run();
+    p.cut();
+    p.join(s);
+    p.run();
+    p.a.log(s, 100);
+    p.run();
+    assert!(p.b.streams.knows(Source::Conn(C), None, &s, &e));
+}
+
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
 // taken): a reply holding only a prefix leaves the rest asked, so S is not caught up until the
 // rest comes.
@@ -2052,6 +2067,32 @@ fn a_blob_held_under_one_unit_is_taken_under_another_by_its_wrap_there() {
     assert_eq!(adds.iter().map(|(s, inl, _)| (*s, *inl)).collect::<Vec<_>>(), [(s1.name(), true), (s2.name(), false)], "its bytes cross once");
     assert_eq!(p.b.store.entry(&s1, &x).unwrap().unwrap().wrap, sealed(100));
     assert_eq!(p.b.store.entry(&s2, &x).unwrap().unwrap().wrap, sealed(7), "S2's wrap, not S1's");
+}
+
+// spec/sync-streams.md §4 (Bodies): one too large to go inline, announced under a unit kept in a blind store and under one read, is asked for
+// once and taken under both as it comes, whichever was asked
+#[test]
+fn a_body_asked_for_under_one_unit_is_taken_under_another_as_it_comes() {
+    for kept_first in [false, true] {
+        let (mut p, k) = Pair::kept();
+        let s = sid(1);
+        p.b.table.held = true;
+        let mut at = [s, k];
+        if kept_first {
+            at.reverse();
+        }
+        for u in at {
+            let b = if u == k { p.a.stamped(&k, 40_000, true) } else { p.a.log(s, 40_000) };
+            assert_eq!(b, blob(40_000, Class::Durable).0);
+        }
+        p.a.hold(s, Holding::Read);
+        p.b.hold(s, Holding::Read);
+        at.into_iter().for_each(|u| p.join(u));
+        p.run();
+        let x = blob(40_000, Class::Durable).0;
+        assert_eq!(p.fetched(), [x], "kept first {kept_first}");
+        assert!(holds(&p, k, x) && holds(&p, s, x) && !p.a.streams.known().refusing(p.a.src(), &k), "kept first {kept_first}");
+    }
 }
 
 // spec/sync-streams.md §4 (Bodies): the requester's copy gone by the time an entry of the blob
@@ -3412,6 +3453,10 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     for b in [role, pushed] {
         assert!(!holds(&p, k, b) && !knows(&p.b, p.b.src(), k, b));
     }
+    let id = TOP_BIT | 99;
+    p.a.with(p.now, |st, c| st.message(c, C, Incoming::Request(id, Msg::Fetch { id, max_reply: REPLY_BUDGET as u64, ids: vec![(k.name(), vec![role])] })));
+    let Msg::FetchReply { items, .. } = p.a.pipe.out.pop().unwrap().1.msg() else { panic!("a FetchReply") };
+    assert!(items.iter().all(|f| f.entry.is_none()), "nor asked by its ID");
     p.a.store.unlog_entry(&k, &pushed).unwrap();
     p.run();
     let told = |e: &(UnitName, Event)| matches!(e.1, Event::Deleted(_) | Event::Began);

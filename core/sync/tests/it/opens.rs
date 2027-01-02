@@ -878,6 +878,22 @@ fn a_peer_is_waited_for_only_while_it_owes() {
     assert!(waited > 0 && !w.nodes[0].opens.waited(&Unit::Thing(t(1))));
 }
 
+// §4 Key units: whoever names the key unit of an actor is named it by a node that holds it only where a thing of theirs names both
+#[test]
+fn a_key_unit_goes_to_nobody_for_naming_it() {
+    let other = a(5);
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.writes(&[0], t(2), 1, (a(0), Some(Writes)));
+    w.writes(&[0], t(2), 2, (other, Some(Read)));
+    let (c0, _) = w.connect(0, 1);
+    let units = vec![osis_proto::Named::new(Unit::Keys(other).name(), Some(SourceClass::Open))];
+    w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, units, more: false, at: None }));
+    w.run();
+    assert!(w.shares_all(0, 1).contains_key(&Unit::Keys(a(1))), "control");
+    assert!(!w.shares_all(0, 1).contains_key(&Unit::Keys(other)) && !w.nodes[0].opens.gives(c0, &Unit::Keys(other)));
+}
+
 // promise: own-proof-opens
 // §5: a record's shared set is served to nobody before this connection's proofs give it: what a peer no longer
 // has a role on is shared at no moment of the next connection, and what it has is taken back at none
@@ -1798,6 +1814,29 @@ fn past_the_budget_the_record_longest_unused_goes() {
     w.connect(0, 1);
     assert_eq!(w.both(0, 1), [Unit::Thing(t(1))]);
     assert!(w.named(0) + w.named(1) > 0, "found again");
+}
+
+// §5 Records: with room for all but one, the one unused the longest goes, not the one made first
+#[test]
+fn a_record_used_again_outlasts_one_made_after_it() {
+    for budget in (0..4_000).rev().step_by(20) {
+        let mut w = Nodes::new(4);
+        for i in 1..4 {
+            w.reads(0, i, i as u8);
+            w.connect(0, i);
+            w.cut(0, i);
+        }
+        w.connect(0, 1);
+        w.cut(0, 1);
+        w.nodes[0].opens.set_record_budget(budget);
+        w.nodes[0].facts.strongs.insert(t(50));
+        w.run();
+        let waited: Vec<bool> = (1..4).map(|n| w.nodes[0].opens.waited(&Unit::Thing(t(n)))).collect();
+        if waited != [true; 3] {
+            return assert_eq!(waited, [true, false, true], "room {budget}");
+        }
+    }
+    panic!("none went");
 }
 
 // spec/sync-set.md §2 Kept units at readers: a reader holds the unit while a store names it, on a connection or by

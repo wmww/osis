@@ -1192,6 +1192,53 @@ fn no_delete_between_readers() {
     assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Delete(c, _) if *c == RC)));
 }
 
+// spec/sync-store.md §6 Delete: a store drops role entries by its own judgement, so none is deleted there, whatever becomes of the commit here
+#[test]
+fn no_delete_of_a_role_entry() {
+    for role in [false, true] {
+        let mut w = W::new();
+        let mut f = uncovered();
+        f.role = role;
+        w.hold(cid(7), &[S], f.clone());
+        w.exchange();
+        assert_eq!(w.at_k(S, cid(7)), 1);
+        f.purged = true;
+        w.judge(S, cid(7), f);
+        w.settle();
+        assert_eq!(w.deletes(), usize::from(!role), "role {role}");
+    }
+}
+
+// spec/sync-judgement.md §3 Per blob, §4 Deletes: of two entries of a body at K that are no duplicates, one losing to the other as needed is
+// deleted there, the other stays
+#[test]
+fn an_entry_losing_as_needed_at_a_store_is_deleted_there() {
+    let mut w = at_k_must_hold();
+    let own = w.own_blobs(S, cid(1))[0];
+    let other = BlobId([0; 32]);
+    for (b, sealed) in [(own, 1), (other, 2)] {
+        w.g.blobs.insert(b, Some(BlobInfo { parts: [0].into(), sealed: [[sealed; 32]].into(), copy: false }));
+    }
+    w.g.loss.insert((other, own), Loss::Needed);
+    w.g.k.held.insert((S, other), cid(1));
+    w.stream();
+    w.settle();
+    assert_eq!(w.sent().filter(|m| matches!(m, Sent::Delete(..))).collect::<Vec<_>>(), [&Sent::Delete(KC, other)]);
+}
+
+// spec/sync-judgement.md §4 Deletes: what is owed under a unit goes nowhere once this node reads it no more
+#[test]
+fn nothing_is_owed_under_a_unit_read_no_more() {
+    let (mut w, _) = two_shown();
+    w.g.conns.remove(&K);
+    w.judge(S, cid(1), covered(cid(2)));
+    assert_eq!(w.read.owed_pending(), 1);
+    w.g.set_reads(S, false);
+    w.settle();
+    assert_eq!(w.read.owed_pending(), 0);
+    assert!(k_on(&mut w, ConnId(200)).is_empty());
+}
+
 /// A body must-hold here, logged and pulled by K.
 fn at_k_must_hold() -> W {
     let mut w = W::new();
@@ -1291,6 +1338,22 @@ fn role_entries_first() {
     // K takes the role commit: no wait
     let mut w = with_role();
     w.exchange();
+    w.k_delete(cid(1));
+    w.exchange();
+    assert_eq!(w.logs(S, cid(1)), 2);
+}
+
+// spec/sync-judgement.md §4 (Role entries first): a role commit S need not hold any more holds back nothing
+#[test]
+fn a_role_commit_not_needed_holds_back_no_logging_again() {
+    let mut w = with_role();
+    w.pulls = false;
+    let mut f = covered(cid(1));
+    f.role = true;
+    w.judge(S, cid(7), f);
+    let b = w.own_blobs(S, cid(1))[0];
+    w.g.k.held.insert((S, b), cid(1));
+    w.stream();
     w.k_delete(cid(1));
     w.exchange();
     assert_eq!(w.logs(S, cid(1)), 2);

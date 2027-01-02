@@ -977,6 +977,36 @@ impl osis_sync::store::Sides for Forked {
     }
 }
 
+/// The keys of writers 2 and 3 are of one side, each other's of its own.
+struct TwoOfOne;
+
+impl osis_sync::store::Sides for TwoOfOne {
+    fn stamp_key(&self, by: &osis_base::SignedBy) -> Option<osis_engine::sync::StampKey> {
+        Forked.stamp_key(by)
+    }
+    fn sides(&self, t: &Tid, of: &[osis_engine::sync::StampKey]) -> Vec<Option<osis_engine::sync::KeySide>> {
+        let first = Forked.sides(t, &[(osis_base::ActorId::from_bytes([2; 32]), of[0].1)])[0];
+        Forked.sides(t, of).into_iter().zip(of).map(|(x, k)| if k.0.as_bytes()[0] == 3 { first } else { x }).collect()
+    }
+}
+
+// spec/sync-store.md §5 Sides: of what a side wrote by several keys the oldest goes first, whoever of it wrote that
+#[test]
+fn the_oldest_of_a_side_goes_whichever_key_stamped_it() {
+    for order in [[2, 3], [3, 2]] {
+        let (_dev, s, mut st) = one_kept();
+        st.set_caps(&caps(&[("entries", 2)]));
+        let mut took = Vec::new();
+        for (n, by) in order.into_iter().chain([4]).enumerate() {
+            let (b, x) = blob(100 + n, Class::Durable, None);
+            let e = Entry { stamp: Some(Stamp::sign(&writer(by), &s.name(), &b, &wrap(1), &mut SeededRng::from_u64(0)).unwrap()), ..entry(&s, b, false) };
+            assert_eq!(st.take(&s, &e, x, &TwoOfOne).unwrap(), Code::OK);
+            took.push(b);
+        }
+        assert_eq!(took.iter().map(|b| st.entry(&s, b).unwrap().is_some()).collect::<Vec<_>>(), [false, true, true], "{order:?}");
+    }
+}
+
 // spec/sync-store.md §5 Sides: what counts to no side goes for no side and has sides go for it; of the sides each keeps its share, tombstones
 // counted; at the total the sides of the unit using most go first; a unit full for what is on no side is so no longer once a side came.
 // Across a restart, durably as in memory.

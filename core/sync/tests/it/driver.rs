@@ -610,6 +610,27 @@ fn many_addresses_of_a_key_take_turns() {
     assert_eq!(dialed.len(), many.len());
 }
 
+// spec/sync-opens.md §1 (Redial): each address of a key is tried again a pause after it failed itself: the node wakes for the first
+#[test]
+fn a_key_wakes_for_its_first_address_due() {
+    let (mut d, mut t) = (Dials::default(), Table::default());
+    t.set(SID, (1..3).map(|n| Address { url: format!("peer://10.0.0.{n}:1"), ..addr(1) }).collect());
+    d.settle_peers(&mut t, T0);
+    let mut to = Vec::new();
+    for now in [T0, Mono(T0.0 + 10_000)] {
+        d.tick(now);
+        for (c, a) in d.dial(now, 1) {
+            d.ended(c, false, now);
+            to.push(a);
+        }
+    }
+    assert!(to.len() == 2 && to[0] != to[1]);
+    let at = d.next_wake().unwrap();
+    assert!(at < Mono(T0.0 + 10_000 + REDIAL_MS), "{at:?}");
+    d.tick(at);
+    assert_eq!(d.dial(at, 1).into_iter().map(|x| x.1).collect::<Vec<_>>(), to[..1]);
+}
+
 // spec/sync-opens.md §1 (Redial): a key's further dials give way to a due key with none, its first never does, and one
 // that gave way is no failed address.
 #[test]

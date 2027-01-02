@@ -550,6 +550,9 @@ fn trickled_and_other_bytes() {
         }
     }
     assert_eq!(moves, 8, "eight 8 MB pushes move it, the ninth passes the bound");
+    let late = p.ds.request(To::Read, Msg::Ping { id: 0, wall_ms: 0 });
+    trickle(&mut p, &frame(&Msg::Pong { id: late, wall_ms: 0 }));
+    assert_eq!(p.ds.deadline(), stall(1007), "a reply to another request, past the bound");
     let reply = frame(&pull_reply(a));
     let moved = trickle(&mut p, &reply[..reply.len() - 1]);
     assert_eq!(p.ds.deadline(), stall(moved), "the oldest request's reply arriving, past the bound");
