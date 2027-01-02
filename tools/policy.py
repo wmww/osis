@@ -84,7 +84,7 @@ for m in members:
     rel = os.path.relpath(m, ROOT)
     man = load(os.path.join(m, "Cargo.toml"))
     lints = man.get("lints", {})
-    is_model = rel.startswith(("core/test/crdt-model", "core/test/roles-model", "core/test/whose-model"))
+    is_model = rel.startswith(("core/test/crdt-model", "core/test/roles-model", "core/test/whose-model", "core/test/actor-model"))
     # app/android: the workspace lints with unsafe_code at deny, for its one unsafe call (the NDK
     # makes a native window of the view's Surface only through a raw JNI call; notes/android.md)
     if rel == "app/android":

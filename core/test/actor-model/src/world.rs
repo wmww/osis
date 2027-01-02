@@ -1,0 +1,214 @@
+//! Commits and successions, what they name, and the lines of an actor's keys.
+use crate::Role;
+use std::collections::BTreeSet;
+
+pub type Id = usize;
+pub type Set = BTreeSet<Id>;
+/// The first actors are people's own, freestanding: person p acts by actor p. The rest are owned, each by a thing.
+pub type Actor = usize;
+pub type Person = usize;
+pub type Thing = usize;
+/// An actor's first key set. Any other goes by the succession that gave it.
+pub const FIRST: Id = Id::MAX;
+
+/// The rules, each to be left out by itself (README.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rule {
+    /// 1: a commit is asked about the line of the ends gone by, not about every succession held.
+    Line,
+    /// 1: of rivals a node goes on with what it went by first.
+    Before,
+    /// 1: a write succession asks nothing of what the admin key signed.
+    Level,
+    /// 2: what was had before a succession is kept, what comes after it is left out.
+    Side,
+    /// 2: a fork of commits by replaced keys is shown.
+    Shown,
+    /// 2: a snapshot takes in nothing unvouched that came after the date of a succession.
+    Guard,
+    /// 3: a vouch overrides an answer.
+    Over,
+    /// 3: a lowering's list speaks against each succession of who it lowers that it does not name.
+    Immune,
+    /// 3: a vouch says what it is against.
+    Against,
+    /// 3: a node vouches only for what it had in time, by the date and the coming of the change.
+    InTime,
+    /// 3: behind the author, a node vouches for what somebody still in wrote, whenever it came.
+    Inner,
+    /// 4: a role commit waits for the role commits it names.
+    Wait,
+    /// 5: an answer ends what it does not name.
+    Answer,
+    /// 5: only the actor itself answers.
+    Alone,
+    /// 5: an answer rests on the actor's role.
+    Rests,
+    /// 5: only a node that had the thing before the succession answers.
+    Had,
+    /// 5: an answer that names the one before it says again what that one said.
+    Chain,
+    /// 6: a node with a role on one side only takes that side.
+    Newcomer,
+    /// Keys: an end sealed to somebody out although its maker had heard of that is another side's.
+    Aside,
+    /// Keys: that holds for as long as that fork lasts, and no longer.
+    Lasts,
+    /// Keys: an end made by somebody out is replaced, where a node holds its keys.
+    Replace,
+    /// Keys: a node that holds the thing behind an actor pending replaces none of its keys.
+    Pending,
+    /// Keys: a seed is sealed to nobody whose own keys lead back to what it replaces.
+    LeadsBack,
+    /// Writers: signed with a key of each end held.
+    Each,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Give(Actor, Role),
+    /// The role it leaves. Its list is what it names.
+    Lower(Actor, Role),
+    /// Names, and the succession it answers.
+    Vouch(Option<Id>),
+    /// Asks that others' data be deleted.
+    Purge,
+    Text,
+    /// Content that carries other content.
+    Snapshot(Set),
+    /// Nothing but seals.
+    Seal,
+    /// A succession: the sets it replaces, and at which level.
+    Next(Set, Role),
+}
+/// One step of the path that says who wrote a commit, to those behind the step before it: an actor, and its key sets that signed.
+pub type Step = (Actor, Set);
+/// A seed of actor `of`'s set `set`, for the levels up to `role`, sealed to the keys `ends` of actor `to`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seal { pub of: Actor, pub set: Id, pub role: Role, pub to: Actor, pub ends: Set }
+
+#[derive(Clone, Debug)]
+pub struct Commit {
+    /// A succession of an actor is on the thing behind it.
+    pub on: Thing,
+    pub author: Actor,
+    /// The key sets that signed it, with their key of level `level`.
+    pub keys: Set,
+    pub level: Role,
+    pub ts: u64,
+    pub kind: Kind,
+    /// What it names: role commits, purge requests and successions; and content.
+    pub roles: Set,
+    pub content: Set,
+    /// A vouch: what it speaks against. A succession: the lowerings that its maker had heard of.
+    pub against: Set,
+    /// From the author inwards, to the writer's own actor.
+    pub path: Vec<Step>,
+    pub seals: Vec<Seal>,
+    /// Who made it, which no reader knows.
+    pub by: Person,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct World {
+    /// Of each thing, the actor it was minted with.
+    pub mint: Vec<Actor>,
+    /// The thing behind each actor.
+    pub behind: Vec<Option<Thing>>,
+    pub commits: Vec<Commit>,
+    pub off: Vec<Rule>,
+}
+
+impl World {
+    pub fn on(&self, r: Rule) -> bool { !self.off.contains(&r) }
+    /// Order of role commits.
+    pub fn key(&self, c: Id) -> (u64, Id) { (self.commits[c].ts, c) }
+    pub fn is_next(&self, c: Id) -> bool { matches!(self.commits[c].kind, Kind::Next(..)) }
+    pub fn is_content(&self, c: Id) -> bool { matches!(self.commits[c].kind, Kind::Text | Kind::Snapshot(_)) }
+    /// A lowering of its author's own grant.
+    pub fn leaves(&self, c: Id) -> bool { matches!(self.commits[c].kind, Kind::Lower(a, _) if a == self.commits[c].author) }
+    /// The role it takes to vouch for a commit, and to end it: for a vouch, that of the key it is signed with, as it speaks for no more than that.
+    pub fn need(&self, c: Id) -> Role { match self.commits[c].kind { Kind::Text | Kind::Snapshot(_) => Role::Write, Kind::Vouch(_) | Kind::Seal => self.commits[c].level, _ => Role::Admin } }
+    /// The same where `by`'s own word is asked: of its leave, any role.
+    pub fn need_of(&self, c: Id, by: Actor) -> Role { if self.leaves(c) && self.commits[c].author == by { Role::Sync } else { self.need(c) } }
+    /// What a commit cannot be judged without: the keys that signed it, and the role commits it names; for a succession, those that made it due.
+    pub fn waits(&self, c: Id) -> Set {
+        let com = &self.commits[c];
+        let named = com.roles.iter().filter(|_| self.on(Rule::Wait));
+        let of: &Set = match &com.kind { Kind::Next(l, _) => l, _ => &com.keys };
+        let named = named.chain(com.against.iter().filter(|_| matches!(com.kind, Kind::Next(..))));
+        named.chain(of).copied().chain(match com.kind { Kind::Vouch(s) => s, _ => None }).filter(|&x| x != FIRST).collect()
+    }
+
+    // ---- Key sets ----
+    /// A set, and all it came of.
+    pub fn line(&self, l: impl IntoIterator<Item = Id>) -> Set {
+        let (mut out, mut todo) = (Set::new(), l.into_iter().collect::<Vec<_>>());
+        while let Some(s) = todo.pop() {
+            if out.insert(s) && s != FIRST { if let Kind::Next(l, _) = &self.commits[s].kind { todo.extend(l); } }
+        }
+        out
+    }
+    /// The admin set that a set is of; and the one whose key for write it has.
+    pub fn admin_set(&self, s: Id) -> Id { self.key_of(s, Role::Admin) }
+    pub fn key_of(&self, mut s: Id, level: Role) -> Id {
+        while s != FIRST { match &self.commits[s].kind { Kind::Next(l, r) if *r < level => s = *l.first().unwrap(), _ => break } }
+        s
+    }
+    /// The ends of an actor's keys that whoever holds `held` comes to, and the successions on their lines, `pick` choosing among rivals.
+    pub fn ends(&self, a: Actor, held: &Set, pick: &dyn Fn(Vec<Id>) -> Vec<Id>) -> (Set, Set) {
+        let (mut ends, mut way, mut todo) = (Set::new(), Set::new(), vec![FIRST]);
+        while let Some(s) = todo.pop() {
+            let over = |admin: bool| -> Vec<Id> {
+                held.iter().copied().filter(|&n| self.commits[n].author == a && match &self.commits[n].kind {
+                    Kind::Next(l, Role::Admin) => admin && l.iter().any(|&x| self.admin_set(x) == self.admin_set(s)),
+                    Kind::Next(l, _) => !admin && l.contains(&s),
+                    _ => false,
+                }).collect()
+            };
+            let mut next = pick(over(true));
+            if next.is_empty() { next = pick(over(false)); }
+            if next.is_empty() { ends.insert(s); }
+            for n in next { if way.insert(n) { todo.push(n); } }
+        }
+        let line = self.line(ends.iter().copied()).into_iter().filter(|&s| s != FIRST).collect();
+        (ends, line)
+    }
+    /// Whether succession `s` replaced a key that commit `c` is signed with, or one that this came of.
+    pub fn replaces(&self, s: Id, c: Id) -> bool {
+        let (com, line) = (&self.commits[c], self.line(self.commits[c].keys.iter().copied()));
+        let Kind::Next(l, level) = &self.commits[s].kind else { return false };
+        !line.contains(&s) && match level {
+            Role::Admin => l.iter().any(|&x| line.iter().any(|&y| self.admin_set(x) == self.admin_set(y))),
+            Role::Write => (com.level < Role::Admin || !self.on(Rule::Level)) && l.iter().any(|&x| line.iter().any(|&y| self.key_of(x, Role::Write) == self.key_of(y, Role::Write))),
+            _ => false,
+        }
+    }
+
+    // ---- Names ----
+    /// Whether `w` names `c`, by itself or by an earlier answer of its author's that it names.
+    pub fn names(&self, w: Id, c: Id) -> bool {
+        let com = &self.commits[w];
+        if com.roles.contains(&c) { return !self.is_content(c); }
+        if com.content.contains(&c) { return self.is_content(c) || !self.on(Rule::Wait); }
+        matches!(com.kind, Kind::Vouch(Some(_))) && self.on(Rule::Chain)
+            && com.roles.iter().any(|&x| x < w && self.commits[x].author == com.author && matches!(self.commits[x].kind, Kind::Vouch(Some(_))) && self.names(x, c))
+    }
+    /// Whether `w` names `c` against `x`, a succession or a lowering.
+    pub fn speaks(&self, w: Id, c: Id, x: Id) -> bool {
+        let (com, of) = (&self.commits[w], &self.commits[x]);
+        w != c && self.names(w, c) && match com.kind {
+            Kind::Vouch(_) => com.against.contains(&x) || !self.on(Rule::Against),
+            // (by another admin, against the successions it does not name; what it says against itself needs no word)
+            Kind::Lower(a, _) => self.on(Rule::Immune) && self.is_next(x) && of.author == a && com.author != a && self.commits[c].author == a && !com.roles.contains(&x),
+            _ => false,
+        }
+    }
+    /// The succession that `v` answers: one of its author's own, signed with the keys that it gave or later ones.
+    pub fn answers(&self, v: Id) -> Option<(Actor, Id)> {
+        let com = &self.commits[v];
+        let Kind::Vouch(Some(s)) = com.kind else { return None };
+        let a = self.commits[s].author;
+        (if a == com.author { self.line(com.keys.iter().copied()).contains(&s) } else { !self.on(Rule::Alone) }).then_some((a, s))
+    }
+}

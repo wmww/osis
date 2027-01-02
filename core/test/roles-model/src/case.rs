@@ -117,6 +117,11 @@ impl Case {
         }
     }
 
+    /// Whether a loop is two takings that strike each other and rest on nothing else: then trust in one is at rest.
+    fn pair(&self, l: &[usize]) -> bool {
+        l.len() == 2 && l.iter().all(|&i| matches!(&self.needs[i][..], [n] if matches!(&n[..], [w] if w.by.is_none() && w.cuts.iter().all(|c| c.but.is_empty()))))
+    }
+
     /// Whether trust `all` is at rest in loop `l`, `of` its trusted takings: with those read as standing, every taking
     /// that stands in the loop, or strikes one of its acts or what gives to it, is trusted.
     fn rests(&self, l: &[usize], of: &[usize], all: &dyn Fn(usize) -> bool, fixed: &[Option<bool>]) -> bool {
@@ -178,7 +183,7 @@ impl Case {
                 let of: Vec<usize> = strikes.iter().copied().filter(|&r| trusted(r)).collect();
                 let mut stand = if !taken.is_empty() || of.is_empty() {
                     vec![]
-                } else if self.rests(l, &of, &trusted, &fixed) {
+                } else if of.len() == 1 && self.pair(l) || self.rests(l, &of, &trusted, &fixed) {
                     of
                 } else {
                     self.defends(&of, &low, &grounds(&low), &fixed)

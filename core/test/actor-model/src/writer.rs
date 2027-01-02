@@ -1,0 +1,331 @@
+//! What an honest node writes: what its user asks, and what it owes unasked.
+use crate::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The keys that somebody can open: of each set the highest level sealed to them.
+pub type Ring = BTreeMap<(Actor, Id), Role>;
+
+/// People and what has been written. Time goes on by one with each event, and is every honest clock.
+#[derive(Clone, Debug, Default)]
+pub struct Game {
+    pub w: World,
+    pub at: u64,
+    pub views: Vec<View>,
+    /// People who lie.
+    pub bad: BTreeSet<Person>,
+    /// What somebody honest named because who wrote it was still in, by their reading.
+    pub known: Set,
+    /// What went wrong as it was written (check.rs).
+    pub faults: Vec<String>,
+}
+/// Who signs: the actor, its keys, their level, and the path from there in to the writer's own actor.
+#[derive(Clone, Debug)]
+pub struct SignsAs { pub actor: Actor, pub keys: Set, pub level: Role, pub path: Vec<Step> }
+
+impl World {
+    /// The keys that open to `me` from the seals of these commits.
+    pub fn ring(&self, me: Actor, held: impl Iterator<Item = Id> + Clone) -> Ring {
+        let mut ring: Ring = [((me, FIRST), Role::Admin)].into();
+        loop {
+            let mut moved = false;
+            for x in held.clone().flat_map(|c| &self.commits[c].seals) {
+                let can = x.ends.iter().filter(|&&e| self.opens(&ring, x.to, e, Role::Read)).map(|&e| [Role::Admin, Role::Write, Role::Read].into_iter().find(|&l| self.opens(&ring, x.to, e, l)).unwrap()).max();
+                let Some(l) = can.map(|l| l.min(x.role)) else { continue };
+                let has = ring.entry((x.of, x.set)).or_insert(Role::None);
+                if *has < l { *has = l; moved = true; }
+            }
+            if !moved { return ring; }
+        }
+    }
+    /// Whether a ring holds the key of this level of a set.
+    pub fn opens(&self, ring: &Ring, a: Actor, set: Id, level: Role) -> bool { ring.get(&(a, self.key_of(set, level))).is_some_and(|&l| l >= level) }
+}
+
+impl Game {
+    pub fn new(people: usize) -> Game {
+        let mut g = Game { at: 1, ..Game::default() };
+        g.w.behind = vec![None; people];
+        g.views = (0..people).map(|me| View { me, ..View::default() }).collect();
+        g
+    }
+    pub fn view(&self, p: Person) -> &View { &self.views[p] }
+    pub fn role(&self, p: Person, t: Thing, a: Actor) -> Role { self.view(p).now().things[t].role(a) }
+    pub fn counts(&self, p: Person, c: Id) -> bool { self.view(p).now().things[self.w.commits[c].on].counts(c) }
+
+    // ---- Set up ----
+    /// A new thing, minted with actor `a`; everybody knows that it is there.
+    pub fn thing(&mut self, a: Actor) -> Thing { self.w.mint.push(a); for p in 0..self.views.len() { self.hear(p, &[]); } self.w.mint.len() - 1 }
+    /// `p`, an admin of thing `t`, gives it an actor.
+    pub fn actor(&mut self, p: Person, t: Thing) -> Actor {
+        self.w.behind.push(Some(t));
+        let f = self.w.behind.len() - 1;
+        let seals = vec![Seal { of: f, set: FIRST, role: Role::Admin, to: p, ends: [FIRST].into() }];
+        let by = self.signs(p, t, Role::Admin, None).expect("an admin");
+        let c = self.draft(p, t, by, Kind::Seal);
+        self.add(p, Commit { seals, ..c });
+        self.says(p);
+        f
+    }
+
+    // ---- Hearing ----
+    pub fn hear(&mut self, p: Person, l: &[Id]) { self.at += 1; self.w.hear(&mut self.views[p], self.at, l); }
+    /// `to` hears all that `p` holds, as one batch, and writes what it owes.
+    pub fn tell(&mut self, p: Person, to: &[Person]) {
+        let l: Vec<Id> = self.views[p].held.keys().copied().collect();
+        for &q in to { self.hear(q, &l); self.says(q); }
+    }
+
+    // ---- Writing ----
+    /// How `p` signs on thing `t` for what takes `need`, as `only` or whichever of its actors has the role.
+    pub fn signs(&self, p: Person, t: Thing, need: Role, only: Option<Actor>) -> Option<SignsAs> {
+        let ring = self.w.ring(p, self.views[p].held.keys().copied());
+        self.signs_in(p, t, need, only, &ring, &mut BTreeSet::new())
+    }
+    fn signs_in(&self, p: Person, t: Thing, need: Role, only: Option<Actor>, ring: &Ring, seen: &mut BTreeSet<Actor>) -> Option<SignsAs> {
+        let (v, now) = (&self.views[p], self.views[p].now());
+        let level = if need == Role::Admin { Role::Admin } else { Role::Write };
+        for (&a, &l) in &now.mine {
+            if only.is_some_and(|x| x != a) || l < level || now.things[t].role(a) < need || seen.contains(&a) { continue; }
+            let by = self.w.goes(v, t, a).0;
+            // with a key of each end that it holds, those it does not go by among them
+            let all = if self.w.on(Rule::Each) { self.w.ends(a, &v.ids(), &|l| l).0 } else { Set::new() };
+            let has = |e: &Id| self.w.opens(ring, a, *e, level);
+            let Some(&one) = by.iter().find(|e| has(e)) else { continue };
+            let keys: Set = if self.w.on(Rule::Each) { by.iter().chain(&all).copied().filter(has).collect() } else { [one].into() };
+            let path = match self.w.behind[a] {
+                None => vec![],
+                Some(b) => {
+                    seen.insert(a);
+                    let s = self.signs_in(p, b, level, None, ring, seen);
+                    seen.remove(&a);
+                    let Some(s) = s else { continue };
+                    [vec![(s.actor, s.keys)], s.path].concat()
+                }
+            };
+            return Some(SignsAs { actor: a, keys, level, path });
+        }
+        None
+    }
+    pub fn draft(&self, p: Person, on: Thing, s: SignsAs, kind: Kind) -> Commit {
+        Commit { on, author: s.actor, keys: s.keys, level: s.level, ts: self.at, kind, roles: Set::new(), content: Set::new(), against: Set::new(), path: s.path, seals: vec![], by: p }
+    }
+    /// A commit made, by whomever, that nobody has heard of.
+    pub fn push(&mut self, c: Commit) -> Id { self.w.commits.push(c); self.w.commits.len() - 1 }
+    pub fn add(&mut self, p: Person, c: Commit) -> Id {
+        if std::env::var_os("TRACE").is_some() { println!("{}: by {p} on {} as {} {:?} roles {:?} against {:?}", self.w.commits.len(), c.on, c.author, c.kind, c.roles, c.against); }
+        let i = self.push(c);
+        self.hear(p, &[i]);
+        i
+    }
+    /// What `p`'s user does on `t`, where it may: a grant, a text. Then what it owes.
+    pub fn act(&mut self, p: Person, t: Thing, kind: Kind) -> Option<Id> { self.act_as(p, t, kind, None) }
+    pub fn act_as(&mut self, p: Person, t: Thing, kind: Kind, a: Option<Actor>) -> Option<Id> {
+        self.at += 1;
+        if self.views[p].now().pending.contains(&t) { return None; }
+        let need = if matches!(kind, Kind::Give(..) | Kind::Lower(..)) { Role::Admin } else { Role::Write };
+        let s = match kind { Kind::Lower(x, _) if a == Some(x) => self.signs_leaving(p, t, x)?, _ => self.signs(p, t, need, a)? };
+        let mut c = self.draft(p, t, s, kind.clone());
+        if let Kind::Lower(x, _) = kind { (c.roles, c.content) = self.list(p, t, x, c.author); }
+        let i = self.add(p, c);
+        self.says(p);
+        Some(i)
+    }
+    /// A leave takes the key for admin, and any role.
+    fn signs_leaving(&self, p: Person, t: Thing, a: Actor) -> Option<SignsAs> {
+        let s = self.signs(p, t, Role::Sync, Some(a))?;
+        let ring = self.w.ring(p, self.views[p].held.keys().copied());
+        (self.views[p].now().mine[&a] == Role::Admin && s.keys.iter().all(|&k| self.w.opens(&ring, a, k, Role::Admin))).then_some(SignsAs { level: Role::Admin, ..s })
+    }
+    /// What a lowering of `x` by `a` names: all of x's that counts here, what its vouches keep, and its successions gone by.
+    pub fn list(&self, p: Person, t: Thing, x: Actor, a: Actor) -> (Set, Set) {
+        let (w, v, r) = (&self.w, &self.views[p], &self.views[p].now().things[t]);
+        let on = |c: &Id| w.commits[*c].on == t && !w.is_next(*c) && r.counts(*c);
+        let mut l: Set = v.held.keys().copied().filter(|c| on(c) && w.commits[*c].author == x).collect();
+        let kept: Set = l.iter().flat_map(|&c| w.commits[c].roles.iter().copied()).filter(|c| v.held.contains_key(c) && on(c)).collect();
+        l.extend(kept);
+        // (but not what takes the writer's own ground)
+        l.retain(|&c| !matches!(w.commits[c].kind, Kind::Lower(y, _) if y == a && x != a));
+        let (content, roles): (Set, Set) = l.into_iter().partition(|&c| w.is_content(c));
+        (roles.into_iter().chain(w.goes(v, t, x).1).collect(), content)
+    }
+
+    /// A snapshot of all content that shows here, but for what came after the date of a succession that asks about it and that nobody has vouched for.
+    pub fn compact(&mut self, p: Person, t: Thing) -> Option<Id> {
+        let (w, v, r) = (&self.w, &self.views[p], &self.views[p].now().things[t]);
+        let late = |c: Id| r.asks[&c].iter().any(|&s| !r.said(w, c, s) && v.held[&c] > w.commits[s].ts);
+        let all: Set = v.held.keys().copied().filter(|&c| w.commits[c].on == t && w.commits[c].kind == Kind::Text && r.shows(w, c) && !(w.on(Rule::Guard) && late(c))).collect();
+        self.act(p, t, Kind::Snapshot(all))
+    }
+
+    // ---- What it owes ----
+    /// Writes what it owes, one commit after another, until it owes nothing. Whether it wrote.
+    pub fn says(&mut self, p: Person) -> bool {
+        for n in 0.. {
+            assert!(n < 30, "never done: {p}");
+            self.at += 1;
+            let Some(c) = self.owes(p) else { return n > 0 };
+            let named: Vec<Id> = c.roles.union(&c.content).copied().filter(|&x| { let now = self.views[p].now(); self.w.is_in(x, &now.things, &now.sides, &now.mine) == Some(true) }).collect();
+            self.known.extend(named);
+            self.add(p, c);
+            self.check_seals(p);
+        }
+        true
+    }
+    /// Words first, then keys.
+    pub fn owes(&self, p: Person) -> Option<Commit> {
+        let now = self.views[p].now();
+        let things: Vec<Thing> = (0..self.w.mint.len()).filter(|t| now.role(*t) > Role::None && !now.pending.contains(t)).collect();
+        things.iter().find_map(|&t| self.answer(p, t).or_else(|| self.vouch(p, t))).or_else(|| (self.w.mint.len() > 0).then(|| now.mine.keys().copied().collect::<Vec<_>>()).into_iter().flatten().find_map(|f| self.renew(p, f).or_else(|| self.seal(p, f))))
+    }
+    /// What asks about `c` here: the successions, and the lowerings that would take it but for a name.
+    fn asked(&self, p: Person, c: Id) -> Set {
+        let (w, com) = (&self.w, &self.w.commits[c]);
+        let r = &self.views[p].now().things[com.on];
+        let need = if matches!(com.kind, Kind::Give(..) | Kind::Lower(..)) || com.level == Role::Admin { Role::Admin } else { Role::Write };
+        let cuts = self.views[p].held.keys().copied().filter(|&t| w.commits[t].on == com.on && t != c && w.key(t) > w.key(c) && matches!(w.commits[t].kind, Kind::Lower(a, l) if a == com.author && l < need) && r.up(Node::Takes(t)));
+        r.asks.get(&c).into_iter().flatten().copied().chain(cuts).collect()
+    }
+    /// Whether `p` may speak for `c` against `x`: it had it before that, by its date and its coming; or, behind the author, who wrote it is in.
+    pub fn may_say(&self, p: Person, c: Id, x: Id) -> bool {
+        let (v, now) = (&self.views[p], self.views[p].now());
+        let (had, came) = (v.held[&c], v.held[&x]);
+        (had < came || !self.w.on(Rule::InTime)) && (had <= self.w.commits[x].ts || !self.w.on(Rule::InTime))
+            || self.w.on(Rule::Inner) && self.w.is_next(x) && self.w.is_in(c, &now.things, &now.sides, &now.mine) == Some(true)
+    }
+    fn may_name(&self, p: Person, c: Id) -> bool {
+        let r = &self.views[p].now().things[self.w.commits[c].on];
+        self.asked(p, c).into_iter().all(|x| r.said(&self.w, c, x) || self.may_say(p, c, x))
+    }
+    /// F's answer, by who is behind F and had T before the succession, where none stands.
+    fn answer(&self, p: Person, t: Thing) -> Option<Commit> {
+        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
+        let r = &now.things[t];
+        let all: BTreeSet<Actor> = now.sides[t].ends.keys().copied().collect();
+        for f in all {
+            let own = now.mine.contains_key(&f) && w.behind[f].is_some();
+            if !own && w.on(Rule::Alone) || r.role(f) == Role::None { continue; }
+            for s in now.sides[t].ends[&f].0.iter().copied().filter(|&s| s != FIRST) {
+                let had = v.since.get(&t).is_some_and(|&x| x < v.held[&s]);
+                if !had && w.on(Rule::Had) { continue; }
+                let need = if own { r.role(f).min(now.mine[&f]) } else { Role::Admin };
+                let Some(by) = (if need == Role::Admin || !own { self.signs(p, t, Role::Admin, own.then_some(f)) } else { self.signs_leaving(p, t, f).or_else(|| self.signs(p, t, need, Some(f))) }) else { continue };
+                if own && !by.keys.iter().any(|&k| w.line([k]).contains(&s)) { continue; }
+                let stands = |x: Id| w.commits[x].level >= by.level && w.answers(x).is_some_and(|(a, z)| a == f && w.line([z]).contains(&s)) && r.up(Node::Own(x)) && (need < Role::Write || r.counts(x));
+                if v.held.keys().any(|&x| w.commits[x].on == t && stands(x)) { continue; }
+                // what F keeps: what it had in time or somebody in wrote; its last answer stands for what that named
+                let keep: Vec<Id> = v.held.keys().copied().filter(|&c| w.commits[c].on == t && w.commits[c].author == f && r.asks.get(&c).is_some_and(|l| !l.is_empty()) && r.counts(c) && w.need_of(c, f) <= need && self.may_name(p, c)).collect();
+                // (only where it would say each of these again: a name for an answer says all that this does)
+                let (last, rest): (Vec<Id>, Vec<Id>) = keep.iter().copied().partition(|&c| matches!(w.commits[c].kind, Kind::Vouch(Some(_))));
+                let last: Vec<Id> = last.into_iter().filter(|&x| !w.on(Rule::Chain) || v.held.keys().all(|&c| !w.names(x, c) || self.may_name(p, c))).collect();
+                let keep: Set = rest.into_iter().filter(|&c| !last.iter().any(|&x| w.names(x, c))).chain(last.iter().copied()).collect();
+                let mut c = self.draft(p, t, by, Kind::Vouch(Some(s)));
+                (c.content, c.roles) = keep.into_iter().partition(|&c| w.is_content(c));
+                c.against = w.line([s]).into_iter().filter(|&x| x != FIRST).collect();
+                if self.tries(p, &c, |r, i| r.up(Node::Own(i))) { return Some(c); }
+            }
+        }
+        None
+    }
+    /// Names for all that it may speak for and that nobody has spoken for yet.
+    fn vouch(&self, p: Person, t: Thing) -> Option<Commit> {
+        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
+        let r = &now.things[t];
+        let mine = now.role(t);
+        if mine < Role::Write { return None; }
+        let bare = |c: Id| { let l = self.asked(p, c); l.iter().any(|&x| !r.said(w, c, x)) && self.may_name(p, c) };
+        let l: Vec<Id> = v.held.keys().copied().filter(|&c| w.commits[c].on == t && !w.is_next(c) && w.need(c) <= mine && bare(c)).collect();
+        for need in [Role::Admin, Role::Write] {
+            let Some(by) = self.signs(p, t, need, None) else { continue };
+            let of = |l: &[Id]| {
+                let mut c = self.draft(p, t, by.clone(), Kind::Vouch(None));
+                (c.content, c.roles) = l.iter().copied().partition(|&c| w.is_content(c));
+                c.against = l.iter().flat_map(|&x| self.asked(p, x)).collect();
+                c
+            };
+            let good = |l: &[Id]| !l.is_empty() && self.tries(p, &of(l), |r, i| r.counts(i) && l.iter().all(|&x| r.counts(x) && self.asked(p, x).into_iter().all(|y| r.nodes.contains_key(&Node::Says(i, x)) && r.up(Node::Says(i, x)) || r.said(w, x, y))));
+            let l: Vec<Id> = l.iter().copied().filter(|&c| (w.need(c) == need) || need == Role::Admin).collect();
+            if good(&l) { return Some(of(&l)); }
+            // not what would open a fork, or not stand
+            let each: Vec<Id> = l.iter().copied().filter(|&c| good(&[c])).collect();
+            if good(&each) { return Some(of(&each)); }
+            if let Some(&c) = each.first() { return Some(of(&[c])); }
+        }
+        None
+    }
+    /// Whether the node, were it to write this, opens no fork and reads it as it should.
+    fn tries(&self, p: Person, c: &Commit, ok: impl Fn(&Reading, Id) -> bool) -> bool {
+        let (t, i) = (c.on, self.w.commits.len());
+        let mut w = self.w.clone();
+        w.commits.push(c.clone());
+        let mut v = self.views[p].clone();
+        w.hear(&mut v, self.at + 1, &[i]);
+        let (was, r) = (&self.views[p].now().things[t], &v.now().things[t]);
+        r.loops().len() <= was.loops().len() && r.decided().len() <= was.decided().len() && ok(r, i)
+    }
+
+    // ---- Keys ----
+    /// Seals of a set of `f`'s for all that have the role behind it, and whose own keys do not lead back to what it replaced.
+    fn seals(&self, p: Person, f: Actor, set: Id, old: &Set, has: Role) -> Vec<Seal> {
+        let (w, now) = (&self.w, self.views[p].now());
+        let t = w.behind[f].unwrap();
+        now.sides[t].ends.iter().filter_map(|(&g, (ends, _))| {
+            let role = now.things[t].role(g).min(has);
+            (role >= Role::Read && g != f && !(w.on(Rule::LeadsBack) && self.leads_back(p, g, ends, f, old))).then(|| Seal { of: f, set, role, to: g, ends: ends.clone() })
+        }).collect()
+    }
+    /// Whether the seeds of these keys of `g` are sealed, through whatever others, to a key of `f` in `old`.
+    fn leads_back(&self, p: Person, g: Actor, ends: &Set, f: Actor, old: &Set) -> bool {
+        let (mut seen, mut todo): (BTreeSet<(Actor, Id)>, Vec<(Actor, Id)>) = (BTreeSet::new(), ends.iter().map(|&e| (g, e)).collect());
+        while let Some(x) = todo.pop() {
+            if !seen.insert(x) { continue; }
+            if x.0 == f && old.contains(&x.1) { return true; }
+            for s in self.views[p].held.keys().flat_map(|&c| &self.w.commits[c].seals).filter(|s| (s.of, s.set) == x) { todo.extend(s.ends.iter().map(|&e| (s.to, e))); }
+        }
+        false
+    }
+    /// New keys of `f`, where some of it is due.
+    fn renew(&self, p: Person, f: Actor) -> Option<Commit> {
+        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
+        let t = w.behind[f]?;
+        if w.on(Rule::Pending) && now.pending.contains(&t) { return None; }
+        let (r, ring) = (&now.things[t], w.ring(p, v.held.keys().copied()));
+        let level = [Role::Admin, Role::Write].into_iter().find(|&l| now.mine[&f] >= l)?;
+        let all = w.goes(v, t, f).0;
+        let of: Set = all.iter().copied().filter(|&e| w.opens(&ring, f, e, level) && !v.out.contains(&e)).collect();
+        // made by somebody out, and replaced by nobody in
+        let over = |s: Id| v.held.keys().any(|&n| !v.out.contains(&n) && !v.aside.contains(&n) && matches!(&w.commits[n].kind, Kind::Next(l, _) if l.contains(&s)));
+        let bad: Set = v.out.iter().copied().filter(|&s| w.on(Rule::Replace) && w.commits[s].author == f && w.opens(&ring, f, s, level) && !over(s)).collect();
+        // sealed to a key that is no end, or to an actor without the role
+        let stale = |s: &Seal| r.role(s.to) < s.role || now.sides[t].ends.get(&s.to).is_some_and(|e| !s.ends.is_subset(&e.0));
+        let seals = || v.held.keys().filter(|&&c| if w.is_next(c) { !v.out.contains(&c) } else { now.things[w.commits[c].on].counts(c) }).flat_map(|&c| &w.commits[c].seals);
+        let due = seals().filter(|s| s.of == f && of.contains(&s.set) && stale(s)).map(|s| s.role).max();
+        let joins = all.len() > 1 && of.len() > 1 && all.iter().max_by_key(|&&s| (s != FIRST).then(|| w.key(s))).is_some_and(|&s| s != FIRST && w.commits[s].by == p);
+        if due.is_none() && bad.is_empty() && !joins { return None; }
+        let set = w.commits.len();
+        let kind = if !bad.is_empty() || joins { level } else { due.unwrap().min(level) };
+        let of: Set = of.union(&bad).copied().collect();
+        if of.is_empty() { return None; }
+        let s = self.signs(p, t, level, None)?;
+        let path = [vec![(s.actor, s.keys)], s.path].concat();
+        let mut c = self.draft(p, t, SignsAs { actor: f, keys: of.clone(), level, path }, Kind::Next(of.clone(), kind));
+        c.against = v.held.keys().copied().filter(|&x| w.commits[x].on == t && matches!(w.commits[x].kind, Kind::Lower(..))).collect();
+        c.seals = self.seals(p, f, set, &w.line(of), Role::Admin);
+        Some(c)
+    }
+    /// Seals for those that are to have the keys of an end and lack them.
+    fn seal(&self, p: Person, f: Actor) -> Option<Commit> {
+        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
+        let t = w.behind[f]?;
+        if now.pending.contains(&t) { return None; }
+        let ring = w.ring(p, v.held.keys().copied());
+        let by = self.signs(p, t, Role::Write, None)?;
+        let mut l = vec![];
+        for e in w.goes(v, t, f).0 {
+            let has = [Role::Admin, Role::Write, Role::Read].into_iter().find(|&l| w.opens(&ring, f, e, l));
+            let Some(has) = has.filter(|_| !v.out.contains(&e)) else { continue };
+            let old: Set = w.line([e]).into_iter().filter(|&x| x != e).collect();
+            l.extend(self.seals(p, f, e, &old, has).into_iter().filter(|s| !v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|x| (x.of, x.set, x.to) == (f, e, s.to) && x.role >= s.role && s.ends.is_subset(&x.ends))));
+        }
+        (!l.is_empty()).then(|| Commit { seals: l, ..self.draft(p, t, by, Kind::Seal) })
+    }
+}
