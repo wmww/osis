@@ -249,6 +249,11 @@ fn beside_a_long_history() {
         });
         go("a writer revoked", Linear, &mut |p| drop(p.engine.lower(&t, &Lowering { actor: who[0], new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
+        // a table follows only what it can say something of: here one request, and no commit that lacks a part
+        let open = |k| out.last().unwrap().2.get(k).copied().unwrap_or(0);
+        assert!(open("validity: judged") >= n as u64);
+        let few = [open("asks: judged"), open("purge grades: judged")];
+        assert!(few.iter().sum::<u64>() < n as u64 / 2, "{few:?} beside {n}");
         out
     });
 }

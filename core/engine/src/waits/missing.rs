@@ -12,7 +12,7 @@
 //! the setting) is the same wait: it waits while a valid `retention^.0` part of a held header is
 //! missing and asked under a read unit (`waiting`; none read: it waits for nothing).
 //!
-//! Each held commit's ask is a verdict (`judge`, the asks table, stratum 4), acted on at the end
+//! The ask of each held commit that lacks a part is a verdict (`judge`, the asks table, stratum 4), acted on at the end
 //! of each transaction (`settle`): placed while a part counts missing, anew when a part it did not
 //! ask for comes to count missing, ended once the passes it waits for are noted (for good), gone
 //! with its last missing part. Rows `mw/` keep each ask across a restart, so a quiet start asks
@@ -101,9 +101,9 @@ pub(crate) const STRATUM: u8 = 4;
 /// The asks table (`Tables::asks`).
 pub(crate) type Table = Verdicts<CommitId, Asked>;
 
-/// A new table, its subjects the held commits and those asked for.
+/// A new table, its subjects the held commits that lack a part and those asked for.
 pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
-    Verdicts::new("asks", STRATUM, ix.commits.feed(), ix.commits.removals()).also(ix.asks.feed(), ix.asks.removals())
+    Verdicts::new("asks", STRATUM, ix.lacking.feed(), ix.lacking.removals()).also(ix.asks.feed(), ix.asks.removals())
 }
 
 /// Commit `c`'s ask as what is held says (the module doc): placed while a part counts missing,
@@ -141,7 +141,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Asked) -> bool {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("waits::missing::settle");
     loop {
-        let out = crate::engine::tables::judged(tx, |c| &mut c.tables.asks, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
+        let out = crate::engine::tables::judged(tx, |c| &mut c.tables.asks, |tx, c| tx.core.ix.lacking.contains(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
         if out.is_empty() {
             return Ok(());
         }

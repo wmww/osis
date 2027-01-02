@@ -128,6 +128,10 @@ pub struct Indexes {
     pub tolds: Facts<crate::actors::Tolds>,
     /// Held commits with a part not held (`Hold::Missing`), per aspect.
     pub missing: Sole<filing::Filing, JSetMap<(Tid, Ak), CommitId>> => Sole::over(JSetMap::by_run(|k| thing_run(&k.0))),
+    /// The commits of `missing`: the asks table's subjects.
+    pub lacking: Sole<filing::Filing, JSet<CommitId>>,
+    /// The held commits that purge or release (`View::purges`): the grades table's subjects.
+    pub requests: Sole<filing::Filing, JSet<CommitId>>,
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
     /// and whether its body is held. Invariant: it finds
     /// commits, never decides anything alone, since any author's header can list any aspect.

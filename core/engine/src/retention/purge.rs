@@ -364,7 +364,7 @@ pub(crate) fn purged_by<R: crate::engine::reads::Reads + ?Sized>(j: &mut R, ch: 
 
 /// The held purge requests by `actor` with an item on one of `things`: what a lowering of its grant there lists beside its content.
 pub(crate) fn requests_resting_on(core: &Core, actor: &ActorId, things: &BTreeSet<Tid>) -> Vec<CommitId> {
-    let by = core.ix.commits.iter().filter(|(_, m)| m.view.purges && m.view.author == *actor);
+    let by = core.ix.requests.iter().filter_map(|c| Some((c, core.ix.commits.get(c)?))).filter(|(_, m)| m.view.author == *actor);
     by.filter(|(_, m)| m.header.purge.iter().any(|i| things.contains(i.tid()))).map(|x| *x.0).collect()
 }
 
@@ -377,21 +377,21 @@ pub(crate) fn known_purged(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai:
 /// snapshot's grade reads, its acts after validity's in each pass (`validity::rejudge_all`).
 pub(crate) const STRATUM: u8 = crate::apply::validity::STRATUM;
 
-/// The grades table (`Tables::grades`): each held commit's grades on the aspects its purge items
-/// name (`grades`; none for a commit naming none). The held state its acts keep is the grades
+/// The grades table (`Tables::grades`): each held request's grades on the aspects its purge items
+/// name (`grades`). The held state its acts keep is the grades
 /// each request's purges were last judged by (`Meta::grades`, persisted with its validity), so an
 /// open finds them as they were and acts on no grade that did not move.
 pub(crate) type Grades = osis_base::memo::Verdicts<CommitId, Vec<Grade>>;
 
-/// A new grades table, its subjects the held commits.
-pub(crate) fn grades_table(commits: &crate::engine::Commits) -> Grades {
-    osis_base::memo::Verdicts::new("purge grades", STRATUM, commits.feed(), commits.removals())
+/// A new grades table, its subjects the held requests.
+pub(crate) fn grades_table(requests: &crate::engine::maps::JSet<CommitId>) -> Grades {
+    osis_base::memo::Verdicts::new("purge grades", STRATUM, requests.feed(), requests.removals())
 }
 
-/// Held commit `id`'s grades (`grades`): its header, the indexes its reading reads and the
+/// Held request `id`'s grades (`grades`): its header, the indexes its reading reads and the
 /// walk's verdicts on it, each stamped.
 fn judge_grades(st: &State, id: &CommitId) -> Vec<Grade> {
-    let Some(m) = st.ix.commits.get(id).filter(|m| m.view.purges) else { return Vec::new() };
+    let Some(m) = st.ix.commits.get(id) else { return Vec::new() };
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("purge grades: judged", 1);
     grades(st, &m.header, id)
@@ -402,7 +402,7 @@ fn judge_grades(st: &State, id: &CommitId) -> Vec<Grade> {
 /// once, and the grades noted as acted on. `act` false (an open rebuilding its index, whose
 /// purges are as the commit records keep them) notes them alone.
 pub(crate) fn settle_grades(tx: &mut Tx<'_>, act: bool) -> Result<()> {
-    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.grades, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge_grades(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.grades() == v.as_slice()));
+    let news = crate::engine::tables::judged(tx, |c| &mut c.tables.grades, |tx, k| tx.core.ix.requests.contains(k), |tx, k| judge_grades(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.grades() == v.as_slice()));
     let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     for (pc, now) in news {
         let Some(m) = tx.core.ix.commits.get(&pc) else { continue };

@@ -33,6 +33,9 @@ impl Core {
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).insert((a.tid, a.ak.clone()), (m.view.ts, id));
         }
+        if m.view.purges {
+            self.ix.requests.own(Filing(())).insert(id);
+        }
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
@@ -55,12 +58,13 @@ impl Core {
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).remove(&(a.tid, a.ak.clone()), &(m.view.ts, *id));
         }
+        self.ix.requests.own(Filing(())).remove(id);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
         Some(m)
     }
 
-    /// Moves commit `id` in `Indexes::missing` from aspects `was` to `now` (`missing_of`).
+    /// Moves commit `id` in `Indexes::missing` and `lacking` from aspects `was` to `now` (`missing_of`).
     fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Tid, Ak)>, now: &BTreeSet<(Tid, Ak)>) {
         for k in was.difference(now) {
             self.ix.missing.own(Filing(())).remove(k, id);
@@ -68,6 +72,8 @@ impl Core {
         for k in now.difference(was) {
             self.ix.missing.own(Filing(())).insert(k.clone(), *id);
         }
+        let lacking = self.ix.lacking.own(Filing(()));
+        if now.is_empty() { lacking.remove(id) } else { lacking.insert(*id) };
     }
 
     /// Moves commit `id` in `Indexes::covered_under` from coverers `was` to `now` (`covers_of`).

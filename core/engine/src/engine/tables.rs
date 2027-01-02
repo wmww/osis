@@ -70,8 +70,8 @@ tables! {
     struck_dates: crate::flows::vouches::Dates = crate::flows::vouches::dates;
     /// The validity table (`apply::validity`), its subjects the held commits.
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
-    /// The purge grades table (`retention::purge`), its subjects the held commits.
-    grades: crate::retention::purge::Grades = |st: &State| crate::retention::purge::grades_table(&st.ix.commits);
+    /// The purge grades table (`retention::purge`), its subjects the held requests.
+    grades: crate::retention::purge::Grades = |st: &State| crate::retention::purge::grades_table(&st.ix.requests);
     /// The drop table (`retention::drops`), its subjects `Subjects::parts`.
     drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(st.ix.drops.parts());
     /// The chains table (`retention::drops::Chains`), its subjects `Subjects::parts`.
@@ -86,7 +86,7 @@ tables! {
     freed: crate::retention::freed::Table = |st: &State| crate::retention::freed::table(st.ix.freed.rows());
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`.
     resnapshots: crate::retention::resnapshots::Table = |st: &State| crate::retention::resnapshots::table(&st.ix.resnapshots_owed);
-    /// The asks table (`waits::missing`), its subjects the held commits and `Indexes::asks`.
+    /// The asks table (`waits::missing`), its subjects `Indexes::lacking` and `Indexes::asks`.
     asks: crate::waits::missing::Table = |st: &State| crate::waits::missing::table(&st.ix);
     /// The redelivery table (`waits::redeliver`), its subjects the commits with blob rows and
     /// those named.
