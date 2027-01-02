@@ -3,13 +3,15 @@
 
 **Run** = played in the engine's history tests, not landed. **Read** = from the spec or code. **Argued** or **guess** = neither. Nothing here was modelled.
 
+**What came of it** (issues/design-pass.md, Snapshots): Design 1. A snapshot is trusted for values and nothing else, and whoever may write may change a value. So the first two rows below are no faults, and Design 2 is not wanted. What is left: issues/covered-drop-final.md and issues/false-copies-loop-covers.md.
+
 ## One cause, and a smaller one
 **A snapshot puts its writer's word in place of what made each write count by itself: its author's signature, when it was received, and its own fate under a revoke.** Of a write it carries, a node that lacks the original can check none of these. Three issues are this, one for each thing lost:
 
 | issue | smallest story | lost |
 |---|---|---|
-| issues/snapshot-keeps-late-revoked-write.md | Alice revokes Bob. Bob writes to Carol, who has not heard. Carol compacts: the write counts at every node for good. Without the snapshot it falls (run) | when it was received |
-| issues/false-copies-loop-covers.md | Carol's snapshot holds Bob's write with another text. Who lacks Bob's commit reads hers, and others too where hers sorts higher (run: engine `a_writers_false_copy_counts_until_its_writer_falls`) | the signature |
+| late write | Alice revokes Bob. Bob writes to Carol, who has not heard. Carol compacts: the write counts at every node for good. Without the snapshot it falls (run) | when it was received |
+| altered copy | Carol's snapshot holds Bob's write with another text. Who lacks Bob's commit reads hers, and others too where hers sorts higher (run: engine `a_writers_false_copy_counts_until_its_writer_falls`) | the signature |
 | issues/covered-drop-final.md | Carol, revoked and not knowing, compacts Erin's honest write. The others drop it under her snapshot, then hear of the revoke: the snapshot falls, and nobody has the write (read; the issue has a seed) | its own fate |
 
 **The first needs no luck.** Bob marks his late write purge on replace and writes again. Carol's node then MUST write a snapshot in the same transaction (spec/history.md §4, A writer covers it), and the second write counts for good (run). He need not date anything back.

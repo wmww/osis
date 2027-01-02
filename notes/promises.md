@@ -33,14 +33,14 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot alters another's write, and keeps replaced content purged on replace), overlap-among-valid-commits, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, simplify-successions (what is named ahead).
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content that was marked purge on replace), overlap-among-valid-commits, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, simplify-successions (what is named ahead).
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
-- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write. (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation.)
+- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), false-copies-loop-covers. (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation.)
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12).
-- [own-verification] **Each node verifies for itself**: holds except false-copies-loop-covers.
+- [own-verification] **Each node verifies for itself**: holds except false-copies-loop-covers (who may purge a write, where its header is not held).
 - [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), ephemeral-history-setting-late.
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
@@ -95,7 +95,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
-- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write), reach-page-linked-twice.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final; a late write by somebody revoked stands where a writer compacted it first), reach-page-linked-twice.
 - [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, superseded-parts-stay, actor-aspects-grow.
