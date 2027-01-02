@@ -27,7 +27,7 @@ Run: `two_who_take_another_end_for_the_one_that_stays_join_for_ever`. Two honest
 - **Leave several good ends standing**, and join nothing until a key is bad. That may rest with no order, and F then has several keys for as long as nobody is put out.
 - **An order that all compute alike from the commits**, over all ends, whoever opens them. Who does not open the one that stays waits to be given it. It is enough to say which end stays, not who writes: any number of joins that leave the same keys change nothing.
 
-**Direction**: the second. Tried by leaving out "that open to them", and nothing else: 167 rests, and so do all of 224 random layouts of two or three things, of which 9 did not in 6 exchanges; and 1,600 others, in 7. That is no proof: what comes of it where the end that stays is a liar's, or nobody is left who opens it (3), is not asked.
+**Direction**: the second. Tried by leaving out "that open to them", and nothing else: 167 rests, and so do all of 224 random layouts of two or three things, of which 9 did not in 6 exchanges; and 1,600 others, in 7. That is no proof: what comes of it where the end that stays is a liar's, or nobody is left who opens it (4), is not asked.
 
 **The order itself cannot be had as it is written.** "An order of people that is the same for all" takes that all know who made an end. They don't: who is behind an actor sees who wrote one step in, and no further (spec/actors.md §6), so for an end made by H the people of X see H. The model reads the person from a field "which no reader knows" (`Commit::by`). In those layouts an order by the ID of the succession rests as well. But by IDs F's end may be one person's and H's another's, and then neither is good: whoever is unlucky so each time does not rest (argued). What all that one person made at once has in common, and everybody behind any of these actors sees, would have to be new in the format, and whoever sees it on two actors learns that they belong together.
 
@@ -62,7 +62,7 @@ Ann and Olga, admins of X and of Y, put each other out of Y, neither having hear
 ## 7. Who is not behind H may go by whoever was first
 Ben is the only admin of X, and let H in before its keys changed. Mallory, put out of Y by everybody, makes a rival of H's keys from the old ones, or made it before she was put out. Ben hears hers first. Mallory opens all F's later keys, and Olga, who is in, none. A peer that picks what Ben sees can bring it about. Ben's node shows a fork of H's keys, and only his user ends it. Where both come at once, neither opens anything until he picks. Run: `who_is_not_behind_an_actor_seals_to_whoever_was_first_and_to_rivals_together`.
 
-Ben cannot tell: notes/impossible.md, Keys that have been replaced. Where H was let in after its keys changed, no rival from older ones gets a seed, as a grant is to keys (rule 6). Where somebody behind both H and F writes X, they set it right unasked; and an admin of X who can tell ends it for good by letting H in anew.
+Ben cannot tell: notes/impossible.md, Keys that have been replaced. Where H was let in after its keys changed, no rival from older ones gets a seed, as a grant is to keys (rule 5). Where somebody behind both H and F writes X, they set it right unasked; and an admin of X who can tell ends it for good by letting H in anew.
 
 ## 8. Made-up rivals are free to make
 Who is out can make rivals of F's keys from the old ones without end. Each costs those behind F one join, and changes no keys (`a_made_up_rival_changes_no_keys`). Nothing bounds how many: issues/resource-limits.md.
