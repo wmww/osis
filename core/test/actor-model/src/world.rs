@@ -169,6 +169,8 @@ pub struct World {
     pub behind: Vec<Option<Thing>>,
     pub commits: Vec<Commit>,
     pub off: Vec<Rule>,
+    /// Seals that somebody who lies made to open nothing: of a commit, those to an actor. That actor alone can tell.
+    pub junk: BTreeSet<(Id, Actor)>,
 }
 
 impl World {

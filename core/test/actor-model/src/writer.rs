@@ -37,7 +37,7 @@ impl World {
         for c in held.clone().filter(|&c| self.commits[c].by == me && self.stays(c).is_none()) { if let Kind::Next(_, top) = self.commits[c].kind { ring.extend(LEVELS.into_iter().filter(|&l| l <= top).map(|l| (self.commits[c].author, l, c))); } }
         loop {
             let n = ring.len();
-            for x in held.clone().flat_map(|c| &self.commits[c].seals) {
+            for x in held.clone().flat_map(|c| self.commits[c].seals.iter().filter(move |s| !self.junk.contains(&(c, s.to)))) {
                 for l in LEVELS.into_iter().filter(|&l| l <= x.role) { if x.ends.iter().all(|&e| self.opens(&ring, x.to, e, l)) || !self.on(Rule::Together) && x.ends.iter().any(|&e| self.opens(&ring, x.to, e, l)) { ring.insert((x.of, l, self.key_of(x.set, l))); } }
             }
             if ring.len() == n { return ring; }
@@ -131,7 +131,7 @@ impl Game {
     /// A commit made, by whomever, that nobody has heard of.
     pub fn push(&mut self, c: Commit) -> Id { self.w.commits.push(c); self.made.push(self.at); self.w.commits.len() - 1 }
     pub fn add(&mut self, p: Person, c: Commit) -> Id {
-        if std::env::var_os("TRACE").is_some() { println!("{}: by {p} on {} as {} {:?} roles {:?} against {:?}", self.w.commits.len(), c.on, c.author, c.kind, c.roles, c.against); }
+        if std::env::var_os("TRACE").is_some() { println!("{}: by {p} on {} as {} {:?} stays {:?} roles {:?} against {:?}", self.w.commits.len(), c.on, c.author, c.kind, c.under, c.roles, c.against); }
         let (i, passed) = (self.push(c), self.views[p].passed);
         self.hear(p, &[i]);
         self.views[p].passed = passed;

@@ -302,7 +302,7 @@ impl Game {
         }
     }
     /// Whether `q`, or an actor that they may act by, is in on some side of a fork of what is behind `g`, or of what is behind an actor there
-    /// (issues/keys-between-nested-actors.md, 1).
+    /// (issues/keys-between-nested-actors.md, 6).
     fn on_a_side(&self, p: Person, q: Person, g: Actor) -> bool {
         let (w, v) = (&self.w, &self.views[p]);
         let Some(t) = w.behind[g].filter(|_| v.now().mine.contains_key(&g)) else { return false };
@@ -358,7 +358,7 @@ impl Game {
             let ends = w.goes(v, t, f).0;
             let lies = |g: Actor| w.behind[g].is_some_and(|t| w.goes(v, t, g).0.iter().any(|&e| w.line([e]).iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by))));
             if now.mine.keys().any(|&g| lies(g)) { continue; }
-            // (who is in by an actor whose keys were given together with a liar's rival of them waits for the user of who gave them: issues/keys-between-nested-actors.md, 2)
+            // (who is in by an actor whose keys were given together with a liar's rival of them waits for the user of who gave them: issues/keys-between-nested-actors.md, 7)
             let with = |g: Actor| v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|s| s.of == f && s.to == g && ends.iter().any(|&e| w.key_of(s.set, Role::Read) == w.key_of(e, Role::Read)) && s.ends.iter().any(|&e| e != FIRST && self.bad.contains(&w.commits[e].by)));
             if now.mine.keys().any(|&g| with(g)) { continue; }
             // (nor is there a way where whoever held the keys is gone for good, of this actor or of one that leads to it: README.md, Faults found)
