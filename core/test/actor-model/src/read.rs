@@ -129,7 +129,7 @@ impl World {
     fn role(&self, a: Actor, mint: Actor, held: &[Id], side: &Side, up: &dyn Fn(Node) -> bool) -> Role {
         // (by an end that is gone by: where it came with others, by one that stands)
         let ends = side.ends.get(&a).map(|e| &e.0);
-        let to = |g: Id| ends.is_none_or(|l| l.iter().any(|&e| self.is_to(g, e) && (l.len() == 1 || side.behind.contains(&a) || up(Node::Goes(a, e)))));
+        let to = |g: Id| ends.is_none_or(|l| l.iter().any(|&e| self.is_to(g, &[e].into()) && (l.len() == 1 || side.behind.contains(&a) || up(Node::Goes(a, e)))));
         let left = |k: Option<(u64, Id)>| held.iter().filter(|&&t| Some(self.key(t)) > k && up(Node::Takes(t))).filter_map(|&t| match self.commits[t].kind { Kind::Lower(x, l) if x == a => Some(l), _ => None }).min().unwrap_or(Role::Admin);
         let given = held.iter().filter(|&&g| up(Node::Gives(g)) && (self.commits[g].against.is_empty() || to(g))).filter_map(|&g| match self.commits[g].kind { Kind::Give(x, l) if x == a => Some(l.min(left(Some(self.key(g))))), _ => None }).max().unwrap_or(Role::None);
         if a == mint { given.max(left(None)) } else { given }
@@ -220,7 +220,7 @@ impl Build<'_> {
                 let l = self.side.ends[&a].0.iter().filter(|&&x| x != e).map(|&x| Node::Goes(a, x)).collect();
                 let mut way = self.unless(l);
                 // (an admin who let it in by others says which are its keys, where none says so of these)
-                let named: Vec<(Id, bool)> = self.held.iter().copied().filter(|&g| w.on(Rule::Known) && matches!(w.commits[g].kind, Kind::Give(x, _) if x == a) && w.commits[g].against.iter().any(|&s| w.commits[s].author == a)).map(|g| (g, w.is_to(g, e))).collect();
+                let named: Vec<(Id, bool)> = self.held.iter().copied().filter(|&g| w.on(Rule::Known) && matches!(w.commits[g].kind, Kind::Give(x, _) if x == a) && w.commits[g].against.iter().any(|&s| w.commits[s].author == a)).map(|g| (g, w.is_to(g, &[e].into()))).collect();
                 let but: Vec<usize> = named.iter().filter(|x| x.1).map(|x| self.n(Node::Knows(x.0))).collect();
                 way.cuts.extend(named.iter().filter(|x| !x.1).map(|x| Cut { by: self.n(Node::Knows(x.0)), but: but.clone(), with: vec![] }).collect::<Vec<_>>());
                 vec![vec![way]]

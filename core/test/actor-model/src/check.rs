@@ -199,6 +199,8 @@ impl Game {
             if r.role(w.commits[c].author) < w.need_of(c, w.commits[c].author) { continue; }
             // (nobody speaks for what takes the role that they would speak by)
             if matches!(w.commits[c].kind, Kind::Lower(a, _) if now.mine.contains_key(&a)) { continue; }
+            // (nor a leave beside another that stands: the actor left all the same)
+            if w.leaves(c) && self.views[p].held.keys().any(|&x| x != c && w.leaves(x) && w.commits[x].on == t && w.commits[x].author == w.commits[c].author && r.up(Node::Takes(x))) { continue; }
             // (nor where one who lies keeps the actor's new keys, so that nobody else can speak)
             if now.mine.contains_key(&w.commits[c].author) && self.signs_by(p, t, Role::None, w.commits[c].level, Some(w.commits[c].author)).is_none() { continue; }
             if !r.up(Node::Own(c)) && r.asks[&c].iter().all(|&s| self.had(p, c, s)) && !w.entries(&self.views[p], t).iter().any(|e| matches!(e.fork, Fork::Roles(_) | Fork::Keys(_))) { bad.push(format!("lost: {c} counted at {p}, who had it in time, and is its author's no more")); }
