@@ -26,7 +26,7 @@ Each file's doc says what its table judges. What they do not say:
 - **Needed** (`retention::needed`) waits for every pass in flight when a thing arrived, as the engine cannot tell which one brought it.
 
 ## Adding one
-Use a stamped map's keys as subjects. Write `judge` over `Judge`, give `agrees` from the act's own state, and place the act at the transaction's end. Add a `costs` count for the n and 10n check. A fact no node stores cannot be derived: store it first. When testing that an input is read, let the table settle twice first: a fresh key is judged again whatever moved.
+Use a stamped map's keys as subjects: those that the verdict can say something of, where an index has them, as each subject costs memory and a judgement at an open. Write `judge` over `Judge`, give `agrees` from the act's own state, and place the act at the transaction's end. Add a `costs` count for the n and 10n check. A fact no node stores cannot be derived: store it first. When testing that an input is read, let the table settle twice first: a fresh key is judged again whatever moved.
 
 ## Still by hand
 The drops made by writer paths, which the drop verdict then judges; a repair the engine refused (issues/verdict-remnants.md); the dial entry (issues/core-structure.md, Judgements kept by hand); plain things' class (issues/plain-class-per-thing.md).

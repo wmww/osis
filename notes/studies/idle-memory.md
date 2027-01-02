@@ -78,7 +78,9 @@ The rules for its builder: issues/design-pass.md, Steps, 4.
 
 **Tried** with today's perm, in its own random worlds: per thing, a perm given that thing's role commits, its words and the successions, and no content, with what the node keeps of its trust. It reads every act and every write on that thing as the whole perm does, on every side, at the end of each of 30,000 worlds (which met 426 open forks and 2,045 of keys on their way). With the successions left out it fails at once.
 
-**Not shown**: what has to be read of the thing behind an actor, to know whether who made a succession is in. Among people with nodes (2,600 stories) all agree whether or not that is given, as rivals are too rare there to tell. By the code only rivals ask it. To be held in the new model.
+**Not shown**: what has to be read of the thing behind an actor, to know whether who made a succession is in. Among people with nodes rivals are too rare to tell: 2,600 stories agree whether or not that is given. By the code only rivals ask it. To be held in the new model.
+
+**It found a fault of keeping a reading as commits come and go** (run). In 3 of 17,575 stories with somebody who makes things up, a thing read alone differs from the perm that went on, and agrees with a perm given everything again, as a restart does. So what is astray is the kept one: issues/perm-kept-reads-otherwise.md. A reading worked out from what is held cannot go astray so.
 
 **Why no content** (read): a write's validity is judged from its header already. What perm keeps of each write serves to find it again by range, to make a revoke's list, and for snapshots that speak for others, which go (notes/studies/snapshots.md, Design 1).
 
@@ -87,7 +89,12 @@ The rules for its builder: issues/design-pass.md, Steps, 4.
 ## The path
 Each lands alone. Gains are for a commit and a thing; those of 1 to 3 are measured as what goes, if nothing comes in its place.
 1. **osis-perm rebuilt so**: 1.6 KB and 7.9 KB, and a fifth of an open's time. Deletes `Store`, `MemStore`, `Facts`, the carriers, and the engine's second copy of the grants (`Held`).
-2. **A table follows only what it can say something of.** `asks` follows every held commit, though only one that lacks a part has an ask; `purge grades` every one, though only requests have grades (read). Perhaps `redeliver`, `carriers` and `vouches: fallen` too (guess). Up to 2.3 KB a commit, and as many judgements fewer at a start. No new concept. `Core::states` gets a bound here.
+2. **A table follows only what it can say something of** (built, after the table above was measured): `asks` the commits that lack a part, `purge grades` the requests. 0.8 KB a commit and a thing, and two tables fewer to go through at a start (measured). Three others stay, as no index has just what they can speak of:
+   - `redeliver`: a commit matters while it lacks a part, or is neither held nor pending, or has a blob opened short of a check. Three places would have to remember it.
+   - `carriers`: a held commit has to be judged as it is forgotten, for its rows to go.
+   - `vouches: fallen`: any commit may fall. Which did, perm says, so it goes with steps 1 and 3.
+
+   Left: a bound for `Core::states`.
 3. **Validity at rest**: 0.7 KB, and the trial of the design with its check. Perm names what it moved already, so its index is there. If the check cannot be made simple, the design falls here, cheaply.
 4. **The other engine tables and rows** the same way: about 7 KB and 30 KB (guess).
 5. **The engine's indexes, metas and headers read from their rows**: about 6 KB and 18 KB (guess), and most of the open.

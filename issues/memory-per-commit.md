@@ -1,5 +1,5 @@
 # What is idle costs memory, and a start judges all of it again
-> Summary: An idle commit costs about 25 KB of memory on each node and an idle thing about 90 KB, for as long as they are held, and opening a store judges every one again. Only what is being synced, looked up or written should cost memory, and a start only what is not at rest.
+> Summary: An idle commit costs about 24 KB of memory on each node and an idle thing about 90 KB, for as long as they are held, and opening a store judges every one again. Only what is being synced, looked up or written should cost memory, and a start only what is not at rest.
 > Priority: normal
 > Tags: engine, sync, perm, performance
 
@@ -9,7 +9,7 @@
 
 **The way**: notes/studies/idle-memory.md. What is at rest is rows, and what moves finds what rests on it by an index. Steps, in order:
 1. osis-perm keeps nothing of content and reads one thing at a time: issues/design-pass.md, Steps, 4.
-2. Tables follow only the commits they can say something of (`asks`, `purge grades`, perhaps three more), and `Core::states`, which keeps every aspect's state once touched, gets a bound.
+2. `Core::states`, which keeps every aspect's state once touched, gets a bound, by the bytes of states read and written: to weigh a state at each write would cost the whole of it. After the rebuild of paged states, which changes the same functions.
 3. Validity of commits at rest without a follower, with the check that every read has a way back. This tries the design: nothing after it starts before it holds.
 4. The other engine tables; then the engine's indexes read from their rows; then sync's read and status.
 
