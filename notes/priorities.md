@@ -3,6 +3,10 @@
 
 **Simple before complete:** keep the rules and code small, coherent and easy to understand. Question any guarantee that takes convoluted rules to keep before building it. Where a failure sits in code a task below rewrites, do the rewrite rather than patch the old code.
 
+**Scope is osis core**: coherent, robust, simple. No resource limits, and no work in the app beyond what an API change asks of it. Features that can change later (deputize, links) get the simplest form that fits the design.
+
+**Where the right fix is unclear**, keep the simple version and open an issue. Where an area has taken several rounds of fixes, look for the fault in its design and mend that; if none is found, or mending it does not help, pause the area for Tess's design pass.
+
 **Bring it to Tess** when a rule needs something `vision/` does not say or contradicts, when a promise would have to be weakened, or when a fix adds a new mechanism.
 
 ## Now
@@ -15,7 +19,7 @@
 
 Until 4, no mend of today's rules on successions, vouches, whose a commit is, snapshots' own covers, or may-grant: what bottoms out there is noted in its issue.
 
-**Beside it**: trust in values kept in pages (notes/engine-paged-design.md): random stories that edit texts, and reviews until one finds nothing. Then bugs with a plain cause, and simplification.
+**Beside it**: trust in values kept in pages (notes/engine-paged-design.md): random stories that edit texts, then what its many losses have in common, mended at that level or left for a design pass. Then bugs in core with a plain cause. A third to a half of the workers cut and simplify code, tests and prose.
 
 The public API is rebuilt (notes/api-design.md, api.md). Questions it raised of the model: issues/api-and-the-model.md.
 
