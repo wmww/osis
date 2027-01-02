@@ -55,7 +55,7 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 - **Grant without history**: one thing deep. Who is let into `A` without history reads all that `F` reads, earlier content too. spec/keys.md, Properties, has to say so of the thing granted alone, and `a_grant_without_history_gives_none_of_the_actors` (osis-engine, attack.rs), which asks for more, goes.
 
 ## What is wrong until it is built
-Faults of today's rules. The rules above end each, and nothing mends them before (notes/priorities.md). The stories by which the model shows it: core/test/actor-model/README.md, Where each is.
+Faults of today's rules. The rules above are to end each, and nothing mends them before (notes/priorities.md). The stories by which the model shows it: core/test/actor-model/README.md, Where each is.
 
 **Somebody revoked gets in, or reads on**
 1. **Named ahead.** Mallory, still in, signs a grant to an actor of Mallory's own, shows nobody, and has a vouch or a list name it. Shown once Mallory is out, it stands everywhere, with no fork. Tests: engine `attack_fourth::a_word_said_ahead_lets_nobody_back_in`; osis-perm `attack_fourth`, its ignored ones; roles-model `what_is_named_ahead_falls_with_who_named_it`.

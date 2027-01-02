@@ -37,7 +37,7 @@ Whoever makes a client mints a thing for it, held by another that the node write
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
 - **Writes are judged as built** (`check_confined`), not by the call that recorded them. A client creates nothing with its own actor as mint admin, as that goes with it. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
 - **Only the client's node can enforce this.** Other nodes judge a commit by its author, and this node could write as others. What a client wrote in time stays valid after its roles are lowered, as anybody's.
-- **Kept copy** (spec/keys.md §13): a client reads it where its actor is one that the copy hangs on, or where it reads the thing behind such an actor (`State::copy_readable_by`). So a client that is let in there later reads what the actor once read.
+- **Kept copy** (spec/keys.md §13): a client reads it where its actor is one that the copy hangs on, or where it reads the thing behind such an actor (`State::copy_readable_by`). So a client that is let in there later reads what the actor once read: a fault, issues/a-client-reads-copies-from-before-it-came.md.
 - **A revert** needs the client's roles on all that is touched.
 - **Status** of everything counts for a client only what it may read, and as connected only the connections that are a source of that.
 - **Ending a client**: an ended session gets no answer and hears nothing more. It ends with its entry, or with its thing destroyed, each one commit.
