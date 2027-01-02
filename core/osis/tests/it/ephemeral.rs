@@ -341,3 +341,36 @@ fn a_set_beside_a_text_that_ends_leaves_what_it_cannot_read() {
     db.commit_with(|w| w.at(t, old()).set(&all("half more", &[0]))).unwrap();
     assert_eq!(db.at(t, new()).get().unwrap(), Some(all("half more", &[0, 1])));
 }
+
+// The same of an enum whose case is by a write that ends, and what it holds is not.
+#[test]
+fn a_set_of_a_case_that_ends_leaves_what_it_cannot_read_in_it() {
+    let (db, c) = setup(0);
+    let key = |cases: &str| typed(&format!("type en = enum {{ {cases} }};\ntype in = struct {{ s 1: set<en> }};\ntype ch = enum {{ of 0 (in) }};\naspect k:all.0: ch;\n"), "k:all.0");
+    let (old, new) = (|| key("a 0"), || key("a 0, b 1"));
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let all = |s: &[u64]| Value::Enum(0, Some(Box::new(Value::Map([(Value::Int(1), Value::Set(s.iter().map(|n| Value::Enum(*n, None)).collect()))].into()))));
+    let ends = osis::Time(osis_base::Clock::now_wall_ms(&*c).0 + 10_000);
+    db.commit_with(|w| w.at(t, old()).ends(Some(ends)).set(&all(&[0]))).unwrap();
+    db.commit_with(|w| w.at(t, new()).path::<Value>(osis::Path(vec![osis::Step::Case(0), osis::Step::Field(1)])).add(&Value::Enum(1, None))).unwrap();
+    db.commit_with(|w| w.at(t, old()).set(&all(&[0]))).unwrap();
+    assert_eq!(db.at(t, new()).get().unwrap(), Some(all(&[0, 1])));
+    c.advance(60_000);
+    assert_eq!(db.at(t, new()).get().unwrap(), Some(all(&[0, 1])));
+}
+
+// spec/crdt.md §9: an empty value set again over one that ends stays when that is gone.
+#[test]
+fn an_empty_value_set_again_lasts() {
+    let (db, c) = setup(0);
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let on = || untyped("t:a.0");
+    for v in [Value::Set([].into()), Value::Map([].into()), Value::List(vec![])] {
+        let ends = osis::Time(osis_base::Clock::now_wall_ms(&*c).0 + 10_000);
+        db.commit_with(|w| w.at(t, on()).ends(Some(ends)).set(&v)).unwrap();
+        db.commit_with(|w| w.at(t, on()).set(&v)).unwrap();
+        c.advance(60_000);
+        assert_eq!(db.at(t, on()).get().unwrap(), Some(v));
+        db.commit_with(|w| w.at(t, on()).remove()).unwrap();
+    }
+}

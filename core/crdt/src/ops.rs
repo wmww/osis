@@ -600,11 +600,17 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
             Fragment::Struct(Struct { meta: Meta::default(), fields: out })
         }
         (Encoding::Enum, Fragment::Enum(e), Value::Enum(id, p)) => {
-            if let Some(c) = e.case.as_ref().filter(|c| c.case == *id && !w.ends(&c.stamp.dot)) {
-                w.keep_dot(&c.stamp.dot);
-                let (Some(pview), Some(pv)) = (view.case(*id), p) else { return Ok(None) };
-                let Some(d) = diff(w, e.payloads.get(id), &pview, pv)? else { return Ok(None) };
-                Fragment::Enum(Enum { meta: Meta::default(), case: None, payloads: BTreeMap::from([(*id, d)]) })
+            if let Some(c) = e.case.as_ref().filter(|c| c.case == *id) {
+                // a case that ends is written again, and what it holds is kept: some of it may not have read (§9)
+                let case = w.ends(&c.stamp.dot).then(|| CaseWrite { stamp: w.delta_stamp(), case: *id });
+                if case.is_none() {
+                    w.keep_dot(&c.stamp.dot);
+                }
+                let payload = match (view.case(*id), p) {
+                    (Some(pview), Some(pv)) => diff(w, e.payloads.get(id), &pview, pv)?,
+                    _ => None,
+                };
+                Fragment::Enum(Enum { meta: Meta::default(), case, payloads: payload.map(|d| (*id, d)).into_iter().collect() })
             } else {
                 replace(w, view, v)?
             }
@@ -875,11 +881,14 @@ pub(crate) fn joined(a: Option<&Fragment>, b: Option<&Fragment>, e: Option<&Stam
     let mut out = a.cloned();
     #[cfg(debug_assertions)]
     if let (Some(x), None) = (&out, e) {
-        crate::recs::of_loaded(|| {
+        let pruned = || {
             let mut p = x.clone();
             p.prune(None, &mut Changes::new());
-            debug_assert!(p == *x, "joined: state not pruned");
-        });
+            p == *x
+        };
+        // (what looks at more than is loaded tells nothing)
+        let (pruned, missed) = crate::recs::of_loaded(|| crate::recs::asking(pruned));
+        debug_assert!(pruned || missed.values().any(crate::recs::Missed::any), "joined: state not pruned");
     }
     if let (Some(x), Some(_)) = (&mut out, e) {
         x.prune(e, &mut ch);
