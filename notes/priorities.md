@@ -19,7 +19,7 @@
 
 Until 4, no mend of today's rules on successions, vouches, whose a commit is, snapshots' own covers, or may-grant: what bottoms out there is noted in its issue.
 
-**Beside it**: trust in values kept in pages (notes/engine-paged-design.md): what is left is undo, whose pieces do not say what they left out (issues/pieces-of-a-state-unmarked.md), and a fresh review after it. If that finds losses of a new kind, the area waits for a design pass. What is idle costs disk alone (notes/studies/idle-memory.md, The path): its step 2 now, step 1 with the rebuild of osis-perm, step 3 as a trial after that. Then bugs in core with a plain cause. A third to a half of the workers cut and simplify code, tests and prose.
+**Beside it**: trust in values kept in pages (notes/engine-paged-design.md): what is left is undo, whose pieces do not say what they left out (issues/pieces-of-a-state-unmarked.md), and a fresh review after it. If that finds losses of a new kind, the area waits for a design pass. What is idle costs disk alone (notes/studies/idle-memory.md, The path): its step 1 with the rebuild of osis-perm, step 3 as a trial after that. Then bugs in core with a plain cause. A third to a half of the workers cut and simplify code, tests and prose.
 
 The public API is rebuilt (notes/api-design.md, api.md). Questions it raised of the model: issues/api-and-the-model.md.
 

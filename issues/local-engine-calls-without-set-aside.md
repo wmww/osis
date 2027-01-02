@@ -3,4 +3,8 @@
 > Priority: normal
 > Tags: security, engine, sync
 
-`close_pass`, `note_complete_pass`, `shredding`, `released`, `revoke_done` and `tick` are `local` calls: an error fails the step (notes/sync-driver.md, Failures). The drop table already takes a refusal as the item's own (`drops::act_steps`); the other acts at the end (`end_flows`, `end_drops`, `end_settle`) do not. **Direction**: the end sets the faulting key aside and tells, as `take_units` does. First each act needs its answer to what is left undone until the next open where its key is aside, and whether that is safe: a vouch owed, a cover, a thing let go of, a history row not dated. Most of them settle a whole table in one call and name no key of a fault.
+`close_pass`, `note_complete_pass`, `shredding`, `released`, `revoke_done` and `tick` are `local` calls: an error fails the step (notes/sync-driver.md, Failures). The fault is not theirs but of an act at the transaction's end. The drop table takes one as the item's own (`drops::act_steps`), and vouches, covers, re-snapshots and keys do in steps of their own; the other acts of `end_flows`, `end_drops` and `end_settle` do not.
+
+**Taking the error at the call does not mend it** (by reading): the faulting key stays due, so the end of every later transaction faults on it too. An arrival then fails, and so does the transaction that is to set it aside (`Engine::set_aside_arrival`), as does each write of the app. The node would be up and store nothing.
+
+**Direction**: the end sets the faulting key aside and tells. That needs each act to take one key and its verdict, where most settle a whole table in one call (issues/verdict-remnants.md, No one driver), and an answer for each to what is left undone until the next open, and whether that is safe. A thing not let go of or a history row not dated is a leftover. A validity flip or the node closure not followed is not: content of somebody revoked would stand.

@@ -23,8 +23,7 @@ One node by itself, test profile, so debug builds' small extras are in. Left out
 | **all** | **25 KB** | **about 91 KB** |
 | the same on disk, rows | 9 KB | 14 KB |
 
-- **Beside it, bounded**: decoded commits and the store's pages, 16 MB each.
-- **A cache with no bound**: `Core::states` keeps each aspect's decoded state once touched, about 15 KB a thing after a run, none after a start.
+- **Beside it, bounded**: decoded commits, decoded states and the store's pages, about 16 MB each.
 - Two nodes that sync: about 21 KB a commit and node. The 60 KB of before counted both nodes and the caches.
 - **So** a thing with a hundred commits costs about 2.5 MB, ten thousand things 0.9 GB, ten million 0.9 TB (worked out from the table, not run).
 
@@ -93,8 +92,6 @@ Each lands alone. Gains are for a commit and a thing; those of 1 to 3 are measur
    - `redeliver`: a commit matters while it lacks a part, or is neither held nor pending, or has a blob opened short of a check. Three places would have to remember it.
    - `carriers`: a held commit has to be judged as it is forgotten, for its rows to go.
    - `vouches: fallen`: any commit may fall. Which did, perm says, so it goes with steps 1 and 3.
-
-   Left: a bound for `Core::states`.
 3. **Validity at rest**: 0.7 KB, and the trial of the design with its check. Perm names what it moved already, so its index is there. If the check cannot be made simple, the design falls here, cheaply.
 4. **The other engine tables and rows** the same way: about 7 KB and 30 KB (guess).
 5. **The engine's indexes, metas and headers read from their rows**: about 6 KB and 18 KB (guess), and most of the open.

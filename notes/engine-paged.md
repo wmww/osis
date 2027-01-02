@@ -12,6 +12,8 @@
 - **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways, texts and lists edited among them, and holds those to the reference model; run it after any change to paging, and first `any_writes_are_the_same_in_pages_large` (engine/pages/tests_any.rs), which joins random writes straight into a state, far more of them a second, but sees no reference and no undo. The stories' pages are of one element and of a few: no planted fault was found at larger sizes alone, and tests/it/values.rs edits by index at the size kept. Why it is built so: notes/engine-paged-design.md.
 - **References count as a read shows them**, so a join compares what it reaches and all that reads with it (`Fragment::reach`): equal keys or values on other pages, an enum's case, other encodings, whether an entry is present.
 
+- **Decoded states are kept between transactions** until about `STATES_MAX` bytes of them were read and written; then all go (`Core::trim_states`). Never within a transaction, which holds what it loaded.
+
 ## Paged sequences
 - A paged text or list keeps its placement in a table. It is exact when present. A write it cannot follow removes it, and it is laid out again at the transaction's end.
 - The stored table serves the first edit of a text not loaded: without it that one lays the text out whole.
