@@ -354,7 +354,7 @@ fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
         w.partition(1, 2);
         w.write(0, |e| e.destroy(&t).unwrap());
         w.advance(10);
-        sets(&mut w, 2, t, "unheard").unwrap();
+        let unheard = sets(&mut w, 2, t, "unheard").unwrap().unwrap();
         // node 1 hears of one, then of the other
         let order = if write_first { [2, 0] } else { [0, 2] };
         for i in order {
@@ -370,6 +370,7 @@ fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
             let r = sets(&mut w, i, t, "late");
             assert!(matches!(r, Err(osis_engine::Error::UnknownThing(_))), "node {i}, write first: {write_first}: {r:?}");
         }
+        assert!(!w.engine(0).commit_ids().contains(&unheard), "node 0 applied what was written after the destruction");
         assert_eq!(read(&mut w, t), [None, None, None]);
     }
 }
