@@ -18,8 +18,8 @@ So it moves the ring and does not take it out.
 
 ## Giving up a wish
 - **New keys go to H at once, due or not** (indirect revocation is best effort). In a ring that never closes: each new key is opened by way of the last. Run: without `Sound`, `two_things_with_roles_on_each_other_come_to_rest` does not rest.
-- **No roles in a ring.** Two groups that are each other's members are such a ring, and two admins apart can make one that neither sees. Nobody could say which grant falls.
-- **Keys move only for what no side disputes**: who is in is then the same at every node with the same commits, and rest is plain. But whoever was put out makes up an old revoke of the admin who did it, and from then on no later revoke by that admin moves a key. Argued; too dear.
+- **No roles in a ring.** Two things whose people are let in on each other are such a ring, and two admins apart can make one that neither sees. Nobody could say which grant falls.
+- **Keys move only for what every side agrees on**: who is in is then the same at every node with the same commits, and rest is plain. But whoever was put out makes up an old revoke of the admin who did it, and from then on no later revoke by that admin moves a key. Argued; too dear.
 - **Each act moves each actor's keys once, by name**: a succession names the acts it was made for, and only an act that it does not name makes it due. Rest is plain by counting. But who is not behind H may go by a rival of who is out, and seals to it again with each change; that rival is named by then, so nobody mends it. Argued. Whether a key is good has to be asked of what it is open to, not of why it was made.
 - **While both sides of a fork behind H have sealed F's keys, H gets no new ones.** This one is worth its price (below).
 
