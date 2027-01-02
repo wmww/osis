@@ -503,7 +503,7 @@ fn suspended_transaction_is_one() {
     s.resume(held, &mut rng).commit().unwrap();
     assert!(s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "no journal left");
     drop(s);
-    let mut s = Store::open_or_create(dev.backend(), dev.root(), cfg, &mut rng).unwrap();
+    let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_len(tb).unwrap(), 20);
@@ -517,7 +517,7 @@ fn suspended_transaction_is_one() {
     }
     assert!(!s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "spilled");
     drop((held, s));
-    let mut s = Store::open_or_create(dev.backend(), dev.root(), cfg, &mut rng).unwrap();
+    let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
     assert!(s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "no journal left");
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();

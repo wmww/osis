@@ -427,8 +427,8 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
                 let whole = child.entries.len() == 1;
                 es.splice(i..=i, child.entries);
                 if whole && child.size < u.page_max() / 4 && es.len() > 1 {
-                    let (l, r) = if i + 1 < es.len() { (i, i + 1) } else { (i - 1, i) };
-                    rebalance(u, es, l, r, shred)?;
+                    let left = if i + 1 < es.len() { i } else { i - 1 };
+                    rebalance(u, es, left, shred)?;
                 }
             }
         }
@@ -442,8 +442,8 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
 }
 
 /// Merges siblings `l` and `l + 1` or, if too big for one page, splits them evenly.
-fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred: bool) -> Result<(), Error> {
-    let (ls, rs) = match (es.get(l), es.get(r)) {
+fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, shred: bool) -> Result<(), Error> {
+    let (ls, rs) = match (es.get(l), es.get(l + 1)) {
         (Some(a), Some(b)) => (a.child, b.child),
         _ => return Err(Error::Corrupt("rebalance")),
     };
@@ -474,7 +474,7 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred:
         new.push(entry(&p, slot));
         u.put_page(slot, p, shred || !merged)?;
     }
-    es.splice(l..=r, new);
+    es.splice(l..=l + 1, new);
     Ok(())
 }
 
@@ -482,41 +482,55 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred:
 /// (`rev`) descending.
 pub(crate) fn range(u: &mut dyn Units, root: u64, start: &[u8], end: Option<&[u8]>, limit: usize, rev: bool) -> Result<Vec<KeyValue>, Error> {
     let mut out = Vec::new();
-    collect(u, root, start, end, limit, rev, true, &mut out)?;
+    collect(u, root, &Asked { start, end, limit, rev, values: true }, &mut out)?;
     Ok(out)
 }
 
 /// `range`'s keys alone, ascending, each with an empty value: no value is read or copied.
 pub(crate) fn keys(u: &mut dyn Units, root: u64, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, Error> {
     let mut out = Vec::new();
-    collect(u, root, start, end, limit, false, false, &mut out)?;
+    collect(u, root, &Asked { start, end, limit, rev: false, values: false }, &mut out)?;
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect(u: &mut dyn Units, slot: u64, start: &[u8], end: Option<&[u8]>, limit: usize, rev: bool, values: bool, out: &mut Vec<KeyValue>) -> Result<(), Error> {
-    // the entries (a leaf's) or children (an inner page's, each holding its first key) in range
-    fn within<'a, T>(es: &'a [T], key: impl Fn(&T) -> &[u8], lo: usize, end: Option<&[u8]>, rev: bool) -> impl Iterator<Item = &'a T> {
-        let hi = end.map_or(es.len(), |end| es.partition_point(|e| key(e) < end)).max(lo);
+/// What `range` and `keys` ask for.
+struct Asked<'a> {
+    start: &'a [u8],
+    end: Option<&'a [u8]>,
+    limit: usize,
+    rev: bool,
+    /// Else each value is left empty.
+    values: bool,
+}
+
+impl Asked<'_> {
+    /// Of a page's entries (a leaf's) or children (an inner page's, each holding its first key) from `lo` on, those
+    /// before `end`, in the order asked.
+    fn within<'e, T>(&self, es: &'e [T], key: impl Fn(&T) -> &[u8], lo: usize) -> impl Iterator<Item = &'e T> {
+        let hi = self.end.map_or(es.len(), |end| es.partition_point(|e| key(e) < end)).max(lo);
         let es = es.get(lo..hi).unwrap_or_default();
-        let n = es.len();
+        let (n, rev) = (es.len(), self.rev);
         (0..n).filter_map(move |i| es.get(if rev { n - 1 - i } else { i }))
     }
+}
+
+/// Adds to `out` what `a` asks for below `slot`.
+fn collect(u: &mut dyn Units, slot: u64, a: &Asked<'_>, out: &mut Vec<KeyValue>) -> Result<(), Error> {
     match &*u.page(slot)? {
         Page::Leaf(es) => {
-            for e in within(es, |e| &e.key[..], es.partition_point(|e| &e.key[..] < start), end, rev) {
-                if out.len() >= limit {
+            for e in a.within(es, |e| &e.key[..], es.partition_point(|e| &e.key[..] < a.start)) {
+                if out.len() >= a.limit {
                     break;
                 }
-                out.push((e.key.to_vec(), if values { resolve(u, &e.val)? } else { Vec::new() }));
+                out.push((e.key.to_vec(), if a.values { resolve(u, &e.val)? } else { Vec::new() }));
             }
         }
         Page::Inner(es) => {
-            for e in within(es, |e| &e.key[..], child_index(es, start), end, rev) {
-                if out.len() >= limit {
+            for e in a.within(es, |e| &e.key[..], child_index(es, a.start)) {
+                if out.len() >= a.limit {
                     break;
                 }
-                collect(u, e.child, start, end, limit, rev, values, out)?;
+                collect(u, e.child, a, out)?;
             }
         }
     }

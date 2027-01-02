@@ -1,6 +1,6 @@
 //! osis-store: encrypted local store (notes/local-store.md): `Backend` (opaque transactional KV
 //! plus blob area; `MemoryBackend`, `RedbBackend` over redb) and `Store` (encrypted units on a
-//! key tree rooted in erasable `RootStorage`). Layer 2 (notes/architecture.md). Notes: notes/local-store.md.
+//! key tree rooted in erasable `RootStorage`). Layer 5 (notes/architecture.md).
 #![forbid(unsafe_code)]
 
 mod backend;
@@ -27,7 +27,6 @@ pub use error::Error;
 pub use nodelog::{CURSOR_LEN, INCARNATIONS_KEPT, LogRead, LoggedEvent, NodeEvent};
 pub use memory::{Fault, Faults, Io, MemoryBackend, Synced};
 pub use forensic::{Ciphers, Evidence, Recovered, Source, attack};
-pub use overlay::ROW_COST as MEM_ROW_COST;
 pub use pager::StoreConfig;
 pub use record::{RECORD_BUDGET, Record, RecordId, RecordRow};
 pub use root::{FileRoot, MemoryRoot, RootRecord, RootStorage, sync_parent};

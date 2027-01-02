@@ -126,8 +126,8 @@ fn counter_key(tid: &Tid, ak: &Ak, nonce: &[u8]) -> Vec<u8> {
     k
 }
 
-fn named_key(k: u8, name: &[u8]) -> Vec<u8> {
-    W::new().u8(k).bytes(name).take()
+fn index_key(name: &[u8]) -> Vec<u8> {
+    W::new().u8(kind::INDEX).bytes(name).take()
 }
 
 fn u64_value(v: Option<Vec<u8>>) -> Result<Option<u64>, Error> {
@@ -199,8 +199,6 @@ struct Stamping {
     all: Stamps,
     /// What the open or suspended transaction wrote, in order: stamped again if it is undone.
     log: Vec<Logged>,
-    /// A view's (`Store::view`): it stamps no write.
-    view: bool,
 }
 
 /// The same stamps; inside a world copy (`osis_base::copying`), each family the copy's.
@@ -210,7 +208,7 @@ impl Clone for Stamping {
             true => self.families.iter().cloned().collect(),
             false => self.families.clone(),
         };
-        Stamping { families, all: self.all.clone(), log: self.log.clone(), view: self.view }
+        Stamping { families, all: self.all.clone(), log: self.log.clone() }
     }
 }
 
@@ -242,7 +240,7 @@ impl Default for Stamping {
             };
             (0..KINDS + 512).map(|i| &*Box::leak(name(i).into_boxed_str())).collect()
         });
-        Stamping { families: names.iter().map(|n| Stamps::named(n)).collect(), all: Stamps::named("store: catalog"), log: Vec::new(), view: false }
+        Stamping { families: names.iter().map(|n| Stamps::named(n)).collect(), all: Stamps::named("store: catalog"), log: Vec::new() }
     }
 }
 
@@ -319,20 +317,12 @@ impl Stamping {
         }
     }
     fn stamp_row(&self, key: &[u8], present: bool) {
-        debug_assert!(!self.view, "a write stamped on a store view");
-        if self.view {
-            return;
-        }
         if let Some(t) = family(key).and_then(|f| self.table(f)) {
             t.wrote_bytes(key, present);
         }
         self.all.moved();
     }
     fn stamp_owner(&self, o: Owner, present: bool) {
-        debug_assert!(!self.view, "a write stamped on a store view");
-        if self.view {
-            return;
-        }
         if let Some(t) = self.table(o.0) {
             t.wrote_key(o.1, present);
         }
@@ -348,9 +338,6 @@ impl Stamping {
         self.log.push(Logged::TableRow(o, key.to_vec()));
     }
     fn stamp_table_row(&self, o: Owner, key: &[u8], present: bool) {
-        if self.view {
-            return self.stamp_owner(o, present);
-        }
         if let Some(t) = self.table(o.0) {
             t.wrote_bytes(&o.row_key(key), present);
         }
@@ -426,14 +413,6 @@ impl Store {
         Ok(Pager::open(backend, root, cfg)?.map(Store::over))
     }
 
-    /// Opens the store held by `root`, or creates one when `root` holds none.
-    pub fn open_or_create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRng) -> Result<Store, Error> {
-        match root.load().map_err(Error::Root)? {
-            Some(_) => Store::open(backend, root, cfg),
-            None => Store::create(backend, root, cfg, rng),
-        }
-    }
-
     /// From now on what any store of this file commits is seen by what comes after it, but
     /// nothing is durable until `land`.
     pub fn stage(&self) {
@@ -466,7 +445,7 @@ impl Store {
     }
 
     /// Bytes the memory overlay holds (its rows and blobs, at an estimate of their cost held:
-    /// `MEM_ROW_COST`): O(rows).
+    /// `overlay::ROW_COST`): O(rows).
     pub fn memory_held(&self) -> u64 {
         self.mem.held()
     }
@@ -474,7 +453,7 @@ impl Store {
     /// The store as its last commit left it (`StoreView`), landed or not, its memory overlay
     /// included. A transaction suspended meanwhile is not in it.
     pub fn view(&self) -> Result<StoreView, Error> {
-        Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: Stamping { log: Vec::new(), view: true, ..self.stamping.clone() } })
+        Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: Stamping { log: Vec::new(), ..self.stamping.clone() } })
     }
 
     /// Counts the changes of the store's rows, each write and each undo (`Stamping`): equal at
@@ -697,7 +676,8 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// `Misuse` on a view's transaction (`StoreView::read`), which writes nothing.
+    /// `Misuse` on a view's transaction (`StoreView::read`), which writes nothing: asked by every write before it stamps
+    /// a row, as a view has the store's own stamps.
     fn writable(&self) -> Result<(), Error> {
         match self.pager.is_view() {
             true => Err(Error::Misuse("a write on a store view")),
@@ -705,14 +685,14 @@ impl Transaction<'_> {
         }
     }
 
-    /// Whether this open of the store has drawn its node log incarnation (`pager::Meta`).
-    pub(crate) fn log_drawn(&self) -> bool {
-        self.d.meta.log_drawn
-    }
     pub(crate) fn cfg(&self) -> &StoreConfig {
         self.pager.cfg()
     }
 
+    /// Whether this open of the store has drawn its node log incarnation (`pager::Meta`).
+    pub(crate) fn log_drawn(&self) -> bool {
+        self.d.meta.log_drawn
+    }
     pub(crate) fn set_log_drawn(&mut self) {
         self.d.meta.log_drawn = true;
     }
@@ -964,18 +944,20 @@ impl Transaction<'_> {
             let root = u64_value(Some(v))?.ok_or(Error::Corrupt("table"))?;
             self.drop_rows(Table(root, o))?;
         }
-
         Ok(())
     }
 
     /// Drops table `t` whole, each row stamped as removed: what read a row, a range or the table
     /// moves, as at the row's own removal (work in proportion to what is dropped).
     fn drop_rows(&mut self, t: Table) -> Result<(), Error> {
-        for (k, _) in self.table_range(t, b"", None, usize::MAX)? {
-            self.st.s.table_row(t.1, &k, false);
+        let durable = t.0 & MEM_TABLE == 0;
+        let mut keys: Vec<Vec<u8>> = self.mem.o.tables.get(&t.0).into_iter().flat_map(|rows| rows.keys().cloned()).collect();
+        if durable {
+            keys.extend(btree::keys(self, t.0, b"", None, usize::MAX)?.into_iter().map(|(k, _)| k));
         }
+        keys.iter().for_each(|k| self.st.s.table_row(t.1, k, false));
         self.mem.drop_rows(t.0);
-        if t.0 & MEM_TABLE == 0 {
+        if durable {
             btree::drop_all(self, t.0, true)?;
         }
         Ok(())
@@ -1115,7 +1097,7 @@ impl Transaction<'_> {
     /// A rebuildable index table spanning aspects, created empty if absent (always durable: its
     /// memory rows are kept per row).
     pub fn index(&mut self, name: &[u8]) -> Result<Table, Error> {
-        let key = named_key(kind::INDEX, name);
+        let key = index_key(name);
         if let Some(root) = u64_value(self.cat_get(&key)?)? {
             return Ok(Table(root, owner(&key)));
         }

@@ -134,7 +134,12 @@ impl Disk {
 /// Sync's store file part alone over `backend` and `root` (created there if none is), for a test
 /// of the store with no engine.
 pub fn alone(backend: &MemoryBackend, root: &MemoryRoot) -> osis_store::Store {
-    osis_store::Store::open_or_create(Box::new(backend.clone()), Box::new(root.clone()), Default::default(), &mut SeededRng::from_u64(3)).unwrap()
+    let (b, r) = (Box::new(backend.clone()), Box::new(root.clone()));
+    match osis_store::RootStorage::load(root).unwrap() {
+        Some(_) => osis_store::Store::open(b, r, Default::default()),
+        None => osis_store::Store::create(b, r, Default::default(), &mut SeededRng::from_u64(3)),
+    }
+    .unwrap()
 }
 
 /// One world node.

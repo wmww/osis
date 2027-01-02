@@ -15,7 +15,7 @@ pub(crate) const MEM_TABLE: u64 = 1 << 63;
 /// B-tree slot of two `Vec` headers in nodes at worst half full (96), two allocations' headers
 /// (32), the stamp of its key (32). Minor consequence: an estimate of this representation, off by
 /// a few dozen bytes a row (0: only the bytes count; infinity: nothing seems to fit).
-pub const ROW_COST: u64 = 160;
+pub(crate) const ROW_COST: u64 = 160;
 
 /// A row's value: shared, so a write under a live copy copies its path's entries, not their bytes.
 pub(crate) type Val = Arc<Vec<u8>>;
