@@ -15,4 +15,4 @@
 
 **Without a clear answer yet**: the study, Open.
 
-A face of issues/work-grows-past-change.md. Measure with `tools/memprof` (notes/complaints/idle-memory.md says what it needs first).
+A face of issues/work-grows-past-change.md. Measure with `tools/memprof` (notes/test-harnesses.md, Measuring).

@@ -84,7 +84,7 @@ Debug builds (`engine/explain.rs`):
 ## Measuring
 Compare old and new code by instruction counts, never by wall time.
 - `tools/icount CMD...` repeats to under 0.1%, and does not say whether tests passed. Old binary: `tools/bin-at`. Threads: `OSIS_SEED_THREADS=1`. An `--exact` run counts its fixture too: compare module counts.
-- `tools/cpuprof` profiles by instructions; `tools/memprof` counts allocations by owner, and `--report A B --per N` gives the growth between n and 10n.
+- `tools/cpuprof` profiles by instructions; `tools/memprof` counts allocations by owner, and `--report A B --per N` gives the growth between n and 10n. The engine's, sync's and osis's test binaries allocate past it: take out the `#[global_allocator]` line of their `tests/it/main.rs` for the run.
 - `tools/pertest.py` runs every default test or module alone, and compares with the last profile.
 - Why a judgement ran again: `osis_base::costs::take()` (notes/engine.md, Why a key went due).
 

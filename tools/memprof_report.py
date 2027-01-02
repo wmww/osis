@@ -91,6 +91,8 @@ def main(argv):
             c[owner(fr)] += b
         by.append(c)
         print(f"{' '.join(head)}: {sum(c.values()) / 1024:.0f} KB live in {len(rows)} stacks")
+        if sum(c.values()) < 64 << 10:
+            sys.exit("memprof: next to nothing recorded: the program has an allocator of its own (take out its #[global_allocator] line for the run)")
     if len(by) == 2:
         a, b = by
         d = {k: (b[k] - a[k]) / per for k in set(a) | set(b)}
