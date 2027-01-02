@@ -37,7 +37,7 @@ A node that may write a snapshot writes one whenever a held body under purge on 
 - Replaced content lasts at a writer for no transaction, at a reader until a writer's snapshot arrives, and at a blind store until someone who may purge it next syncs.
 
 ### Forgetting covered commits
-A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a revoke it then reads as never received, so today the revoker's own cover must carry its live writes (spec/validity.md §1.7). With the rebuild a vouch for the snapshot that carries them does (issues/snapshots-as-plain-content.md).
+A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a revoke it then reads as never received, so today the revoker's own cover must carry its live writes (spec/validity.md §1.7). With the rebuild a vouch for the snapshot that carries them does (issues/design-pass.md).
 
 **What this can lose**: a cover reaching a node before a revoke that does not list it, then counting for nothing, loses the writes only it carried. Keeping the previous snapshot everywhere, or a receipt per covered commit, was rejected as too costly.
 

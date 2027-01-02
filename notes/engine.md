@@ -36,7 +36,7 @@ A fact or derived value is a private field of the module that owns it, and other
 - **Memos and cutoffs**: `declare::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
 
 ## Derived values
-A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/derived-state-recomputed.md.
+A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/work-grows-past-change.md.
 
 **The promise**: an answer given is the one a fresh computation would give on the state and at the time it is asked at, in a transaction, after an undone one, at a view and after a failed read alike. An act owed is given until it is done, and again if it is undone. The head of `memo/mod.rs` has what carries it and the states an entry may be in. `memo/view_sim.rs` checks it (notes/test-harnesses.md, The memo's promise).
 

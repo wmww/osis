@@ -21,7 +21,7 @@ What follows:
 - **No kind of actor or thing is special in core** but for two. A freestanding actor, as a node's and a link's, keeps its keys for good: nobody honest replaces them, and whoever holds a link's text could, by an old date, and so throw out all who joined by it. So one sees that such an actor has nothing behind it. And the public cannot take its own grant away. An account, a profile, a realm and a home are made by a library. A node is an actor as any, which happens to be freestanding.
 - **Core cannot ask who is behind an actor**, so no rule, warning or count in core may need to know.
 - **Behind one actor all are its equals**: an edit or a purge as the author is anybody's who may write as it. A role of sync on the thing behind an actor does not let one act as it.
-- **One commit writes as one actor** today. A write over things of two identities is refused (issues/multi-actor-commits.md).
+- **One commit writes as one actor** today. A write over things of two identities is refused (issues/design-pass.md).
 - **What still shows** of an actor: that and when its keys changed, roughly how many have a role behind it, and which actors' keys change together (spec/actors.md, Opaque; issues/privacy.md).
 
 ## What is asked of it
@@ -41,7 +41,7 @@ Bearable: no grant to an actor known by its ID alone; forks caused by writers; a
 - **A role commit writes one thing.** Roles on several things are changed by several commits in one transaction, so that the readers of one never see what else was changed.
 - **No snapshot of roles**: each role commit is held whole, and a node that starts to hold a thing judges them all. A snapshot of them saves little, as any later write may rest on any grant ever made.
 
-**May-grant** (to become deputize, with three levels: issues/deputize.md) lets an actor that is no admin let others in, up to its own role. It only adds, and takes nothing. Without it those who join by a link would share one identity, or could put each other out. To let somebody add readers and no more: give a thing's actor read with the flag, and that person write on that thing. An actor's reader grants nobody anything, as a key for read signs no commit.
+**May-grant** (to become deputize, with three levels: issues/design-pass.md) lets an actor that is no admin let others in, up to its own role. It only adds, and takes nothing. Without it those who join by a link would share one identity, or could put each other out. To let somebody add readers and no more: give a thing's actor read with the flag, and that person write on that thing. An actor's reader grants nobody anything, as a key for read signs no commit.
 
 ## Mint admins
 The actor that a thing is minted with is an admin like any other, and may be revoked like any other.

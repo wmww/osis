@@ -81,7 +81,7 @@ pub struct Node {
     opened: BTreeSet<ActingKeyId>,
     pub scope: BTreeSet<Tid>,
     /// The things whose record it holds: it comes with the founder's grants, or a thing would count as read before
-    /// (issues/a-thing-counts-as-read-too-early.md).
+    /// (issues/design-pass.md).
     records: BTreeSet<Tid>,
     /// It owes nothing by what it has: set as it comes to rest, until it takes something or its scope moves.
     rests: bool,

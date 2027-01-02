@@ -1,7 +1,7 @@
 # What a snapshot speaks for
 > Summary: Study: what a snapshot is for, why it is content like any other and trusted for values alone (Design 1, to be built), what that loses, and the two other designs: one that says when its writer received what it carries, and one that carries its writer's own writes alone.
 
-The design: issues/design-pass.md, Snapshots. To do: issues/snapshots-as-plain-content.md. What is left open: issues/covered-drop-final.md and issues/false-copies-loop-covers.md.
+The design: issues/design-pass.md, Snapshots. What is left open: issues/covered-drop-final.md and issues/false-copies-loop-covers.md.
 
 **Run** = played in the engine's history tests, not landed. **Read** = from the spec or code. **Argued** or **guess** = neither. Nothing here was modelled.
 

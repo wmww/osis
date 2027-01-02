@@ -22,7 +22,7 @@ The faults of "a judgement not made again" were each closed by moving a value in
 |---|---|---|
 | `set_kept_at_readers` | sync pushes `founding`'s changes; the engine unfollows rows by hand | a stamped set sync writes, a table over it |
 | the dial entry (`passes_in_flight`, `pass_ended`, `refresh_dial`) | on a changed set; a refused write waits for a later pass's end | a verdict: owed while missing and writable |
-| `Engine::take_relays` | drained once; a failed send loses signals | leave: issues/ephemeral-signals.md |
+| `Engine::take_relays` | drained once; a failed send loses signals | leave: issues/what-ephemeral-means.md |
 | `held::Perms` | stamps what perm says an update changed (`Changed`), so a read whose inputs that leaves out stands for good | perm says it by what each of its queries reads, held to a fresh answer in perm's own tests |
 | `tree_refs::Reaches`, `blobs::Cipher` | bare `Stamps`, each behind one type | leave: a count and a store, no map |
 | sync store `Memory::stamps`: caps, and the bytes no give-way frees (`room_fits`) | written at each change | a stamped cell each, if another judgement comes to read them |

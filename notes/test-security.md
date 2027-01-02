@@ -15,7 +15,7 @@
 ## Security reviews
 **Crypto** was reviewed and found sound: signature domains, seals, history entries, wraps and blob keys, wiped payloads, file modes.
 
-**The rules on roles and replaced keys are not sound**: four rounds of attack (`attack*.rs` in osis-engine, osis-perm, osis-sync and libs/account) found faults of their design, which is why they are rebuilt (issues/simplify-successions.md, issues/design-pass.md). What a step gives away was attacked with them: what a stranger, a contact or a store learns.
+**The rules on roles and replaced keys are not sound**: four rounds of attack (`attack*.rs` in osis-engine, osis-perm, osis-sync and libs/account) found faults of their design, which is why they are rebuilt (issues/design-pass.md). What a step gives away was attacked with them: what a stranger, a contact or a store learns.
 
 Invariants worth knowing before changing that code, each tested:
 - Secrets from seals not yet judged are for reading only until an applied, valid seal carries them. Every getter used to encrypt skips them.

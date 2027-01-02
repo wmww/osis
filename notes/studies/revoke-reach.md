@@ -1,7 +1,7 @@
 # How far back a revoke reaches
 > Summary: Study, not a design: the ways to make what users see independent of compaction when a revoke can take back writes, what each looks like to a user, and the questions left for Tess. No rule keeps all three wishes but at a price already ruled out, or by letting two revoked parties write on.
 
-The rule stays as it is: a write counts if received before the revoke's claimed time (issues/content-rules.md, Larger questions). This study asked for more, that compaction never matter at all. Its model, one register with every schedule of up to eight steps run with and without compactions: `git show 59680c80e1:notes/studies/revoke-reach-model.py`, and the whole text beside it.
+The rule stays as it is: a write counts if received before the revoke's claimed time (issues/covered-drop-final.md). This study asked for more, that compaction never matter at all. Its model, one register with every schedule of up to eight steps run with and without compactions: `git show 59680c80e1:notes/studies/revoke-reach-model.py`, and the whole text beside it.
 
 ## The three wishes
 1. A write others already took in can be cancelled later, as if it had never been made;

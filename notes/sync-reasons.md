@@ -10,7 +10,7 @@
 ## Blobs and units
 - **One commit ID and one blob for every unit** (one per time its deltas end), with a random key per blob. Sharing history adds wraps and never encrypts again.
 - **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
-- **Every thing syncs under its own address.** Units overlap freely. So a commit is entered once per unit that carries it, and attaching a large thing costs in its size (issues/many-units-cost.md). Rejected: one unit for a thing and what derives its keys from it, below.
+- **Every thing syncs under its own address.** Units overlap freely. So a commit is entered once per unit that carries it, and attaching a large thing costs in its size (issues/work-grows-past-change.md). Rejected: one unit for a thing and what derives its keys from it, below.
 - **Entitlement, not a reference, decides what goes under a unit** (spec/sync-judgement.md §1). A reference to a thing the readers hold no role on shares nothing, and the API warns (`NotHeld`).
 - Expiry is fixed by the blob ID, so nobody relaying it can change it. Content that must outlive it is encrypted again.
 
@@ -40,7 +40,7 @@ The question returns, and its answer was costly (the model: `git show 3e98c5b9a:
 - Giving a thing a key of its own later lost or stranded content.
 - A reference written from a bare ID brought nothing.
 
-Whatever the unit is, a reference from a thing that only syncs its target brings nothing (issues/sync-only-reference.md).
+Whatever the unit is, a reference from a thing that only syncs its target brings nothing (issues/ideas.md).
 
 ## Open
 **Abuse limits**: any writer can fill a unit's cap with junk a blind store cannot tell from data. Limits per actor need keys that can be linked to one. Deferred until it is a real problem (Tess).

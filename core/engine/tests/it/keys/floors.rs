@@ -126,7 +126,7 @@ fn one_without_history_hands_on_none() {
 }
 
 // spec/actors.md §7 Named again: who joins the thing behind an actor without history acts as it, and reads on. (From before too, by
-// the actor's keys: issues/history-less-grant.md)
+// the actor's keys, as it is meant: issues/design-pass.md)
 #[test]
 fn a_grant_without_history_behind_an_actor() {
     for sealed in [false, true] {

@@ -4,14 +4,14 @@
 A bare name is an issue (issues/<name>.md); the case is described there. "Rule" marks a spec rule that itself limits the promise: an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). The `[id]` is what a test names (`// promise: <id>`, notes/test-design.md). `python3 tools/promises.py` lists which promises a test shows. Read a promise where the line points.
 
 ## Broken in many places
-- [convergence] **Convergence** (spec/overview.md): holds except kept-where-had-in-time-alone (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md.
+- [convergence] **Convergence** (spec/overview.md): holds except design-pass (a commit by keys replaced since), covered-drop-final, sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others). Design: notes/convergence-design.md.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 
 ## The model (vision/abstract-model.md)
 - [tids] **Tids are permanent, unique and minted offline**: holds (a colliding record is ignored, spec/data-model.md §1; no test can make one).
 - [one-aspect-per-key] **At most one aspect per key on a thing**: holds.
-- [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except sync-only-reference, ephemeral-history-setting-late, refs-large-value-depth-room.
+- [strong-ref] **A strong reference syncs its target and keeps it from collection**: holds except what-ephemeral-means (held history of an ephemeral aspect), refs-large-value-depth-room.
 - [weak-ref] **A weak reference pulls nothing and holds nothing**: holds.
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
 - [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Untested: a fork's sides on a thing taken up again.
@@ -20,32 +20,32 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
 - [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds. Vision has three levels of it: deputize.
 - [least-role] **Who acts as a thing's actor has the lesser of its grant and their own role on that thing**: holds.
-- [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except two-lacking-each-others-grants-do-not-meet, role-commit-past-a-message.
+- [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except two-lacking-each-others-grants-do-not-meet, revoke-list-cost (a list too long for a message).
 - [edits-merge] **Edits merge with no user intervention, recursively**: holds except what-a-map-entry-is.
-- [commit-any-parts] **A commit has any number of parts on any number of things, by any number of authors**: holds except multi-actor-commits (one author each today), revoke-list-cost (rule: a revoke that would list two million role commits cannot be written).
+- [commit-any-parts] **A commit has any number of parts on any number of things, by any number of authors**: holds except design-pass (one author each today), revoke-list-cost (rule: a revoke that would list two million role commits cannot be written).
 
 ## Forks (spec/validity.md §5)
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what is reached by its actor alone, cannot be read or written**: holds.
 - [fork-blind-store] **A node keeping a forked thing in a blind store takes no side and syncs every one; it may serve one who has a role on none** (spec/validity.md §5.3): holds.
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
-- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good.
+- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds, until somebody revoked makes another; except vouch-corners. One of two parties that gives way ends it for good.
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content that was marked purge on replace), overlap-among-valid-commits, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, simplify-successions (what is named ahead).
-- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content that was marked purge on replace), overlap-among-valid-commits, data-key-gaps (a reader with may-grant forces rotations), dial-candidates, resource-limits, design-pass (what is named ahead).
+- [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, data-key-gaps (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
 - [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), false-copies-loop-covers. (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation.)
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12).
 - [own-verification] **Each node verifies for itself**: holds except false-copies-loop-covers (who may purge a write, where its header is not held).
-- [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), ephemeral-history-setting-late.
+- [determinism] **Determinism**: holds except purge-history-expiry and what-ephemeral-means (two nodes can list different history).
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
 - [commit-whole] **A node applies at once every part of a commit that is valid and applicable there; one applicable later joins alone then**: holds (notes/whole-commits.md).
 - [part-authorized] **Each part is authorized on its own thing**: holds except covered-drop-final (a snapshot that turns invalid takes others' writes with it; rule: spec/validity.md §2.4).
-- [wrong-clock] **A wrong clock harms only that node's own writes**: holds except pass-wait-clock-reset-at-boot.
+- [wrong-clock] **A wrong clock harms only that node's own writes**: holds except sync-unbuilt (a clock that reads the same at every boot).
 
 ## Confidentiality (spec/crypto.md, Properties)
 - [reader-learns-only-what-it-may] **A reader learns only what it may read**: holds.
@@ -56,20 +56,20 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Permissions (spec/permissions.md, Properties)
 - [who-holds-roles] **A thing never depends on who its actors are**: holds.
 - [grants] **Who sees the grants**: holds.
-- [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
-- [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork.
-- [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, simplify-successions (beside a fork, an end of an actor's keys left open to one revoked). (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation; issues/revoked-party-reads-until-actors-rotate.md.)
+- [same-thing-other-cost] **Same thing, other cost**: holds.
+- [no-combining] **No combining**: holds except vouch-corners.
+- [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, what-a-store-serves-in-a-fork.
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, design-pass (beside a fork, an end of an actor's keys left open to one revoked). (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation; issues/data-key-gaps.md.)
 
 ## Actors (spec/actors.md, Properties)
 - [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.
-- [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds except kept-where-had-in-time-alone.
-- [replaced-keys] **Replaced keys give nothing**: holds, but at a node that has not heard of the succession (revoked-party-reads-until-actors-rotate).
-- [successions-settle] **Successions made apart settle with no user**: holds except simplify-successions (an actor lost with who left, 3 in 20,000 random runs), kept-where-had-in-time-alone (1 in 37,000).
+- [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds.
+- [replaced-keys] **Replaced keys give nothing**: holds, but at a node that has not heard of the succession (data-key-gaps).
+- [successions-settle] **Successions made apart settle with no user**: holds except design-pass (an actor lost with who left, 3 in 20,000 random runs; who had a commit in time reads otherwise, 1 in 37,000).
 
 ## CRDT (spec/crdt.md)
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.
-- [join-laws] **Order, duplication and partial receipt do not matter** (§1): holds except reach-page-linked-twice.
+- [join-laws] **Order, duplication and partial receipt do not matter** (§1): holds.
 - [removal-final] **Removal is final** (§1): holds.
 - [crdt-ops] **Operations do what §5 says**: holds.
 
@@ -83,7 +83,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every node holding it sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
 - [only-writers-add] **Only who may have write adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds.
-- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, side-judgement-work, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, sync-unbuilt (a false wrap). No total bound is promised (resource-limits).
+- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, design-pass (role commits of a revoked admin), local-engine-calls-without-set-aside, stall-rule-reads-one-connection, sync-unbuilt (a false wrap). No total bound is promised (resource-limits).
 - [store-verifies] **A store takes only what verifies, by the grants it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
 - [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
@@ -94,11 +94,11 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on**, but in a key unit (§2): holds except parked-kept-for-good (a blind store lets go of a role entry it cannot read). Untested: that a node hands on what it cannot read, and reads it after an upgrade.
 
 ## Design principles (notes/principles.md)
-- [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
-- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final; a late write by somebody revoked stands where a writer compacted it first), reach-page-linked-twice.
-- [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
-- [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
-- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, superseded-parts-stay, actor-aspects-grow.
+- [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except born-with-a-key-is-inferred.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final; a late write by somebody revoked stands where a writer compacted it first).
+- [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (data-key-gaps).
+- [history-verified] **History is verified or absent**: holds. Untested: that a forged version is listed nowhere as valid.
+- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, what-ephemeral-means (until each write expires), actor-aspects-grow.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node. Untested but for aspects of a wrong shape.

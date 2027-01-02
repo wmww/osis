@@ -48,7 +48,7 @@ impl Passing {
 }
 
 /// `shown` in messages, the records first, each commit after those it names and with what it links: a receiver takes each as it
-/// comes. One that links more than a message holds goes without, and is not taken (issues/role-commit-past-a-message.md).
+/// comes. One that links more than a message holds goes without, and is not taken (issues/revoke-list-cost.md).
 pub(crate) fn pages(shown: Certificates) -> Vec<Certificates> {
     let mut out: Vec<Certificates> = Vec::new();
     let mut pieces: BTreeMap<usize, Vec<Vec<u8>>> = BTreeMap::new();

@@ -2,7 +2,7 @@
 > Summary: Ephemeral data (`+` aspects): durable rules, held in memory; what follows from memory, the two sessions, caps, expiry, values that live while their author is there, superseded writes, rejected lifetimes.
 
 ## Principle
-Ephemeral data has the same rules as durable data, just held in memory (spec/sync-compaction.md §2). Every node holding it keeps it, it merges on reconnect, a joiner gets it from any of them, and a restart loses it at that node. It is cheap and disposable; it does not promise never to touch a disk. What ephemeral should mean is parked with Tess (issues/connection-lived-data.md, issues/ephemeral-signals.md).
+Ephemeral data has the same rules as durable data, just held in memory (spec/sync-compaction.md §2). Every node holding it keeps it, it merges on reconnect, a joiner gets it from any of them, and a restart loses it at that node. It is cheap and disposable; it does not promise never to touch a disk. What ephemeral should mean is parked with Tess (issues/what-ephemeral-means.md).
 
 ## Model
 - The key's markers decide: `+` ephemeral, `~` a signal. `+~` reaches only nodes connected now. What a late joiner should see is an ephemeral value.
@@ -39,7 +39,7 @@ At its time the values go and the body follows, at every node alike, and nothing
 A cursor or an "online" mark is an ephemeral value with a short expiry that its author rewrites before it ends (a `set` makes the value last until its own end, an equal one too). When the author goes, the value ends by itself.
 - Key it by node, not by account, or two nodes overwrite each other.
 - Rejected: "until the author disconnects". Connection is per path, so nodes behind different peers would disagree.
-- At a map key the rewrite sheds the one before; at the root of an aspect it does not (issues/superseded-parts-stay.md).
+- At a map key the rewrite sheds the one before; at the root of an aspect it does not (issues/what-ephemeral-means.md).
 
 ## Superseded expiring writes
 The one rule durable data lacks: a later expiring write to the same place drops the earlier one before it expires. Without it a cursor costs a commit per move at every node, until each expires.

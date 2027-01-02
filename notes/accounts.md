@@ -55,7 +55,7 @@ Two nodes revoking each other make a fork on A. Two leaving at once can leave A 
 A reader of a thing sees F, never N or A: not in what it is sent nor in what it stores (libs/account/tests/it/stories.rs searches both). It sees that F's keys changed, and when, and by the size of that roughly how many nodes there are (spec/actors.md, Opaque); who dials them sees how many come as F. H's tid may show, as that of any thing a commit writes. The network address can tie two identities of one node together. The person's own nodes see which of them wrote what (`Commit::behind`).
 
 ## Not built
-A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md. One node acting for several accounts as the app's own notion: a node's settings name one, though it may act for any whose thing it holds.
+A person whose nodes are all lost: issues/ideas.md. Settings: issues/settings.md. One node acting for several accounts as the app's own notion: a node's settings name one, though it may act for any whose thing it holds.
 
 ## Costs
 - A grant on A with its seals at pairing, over 1 KB, and a seal per node at each replacing of F's keys: nest very large accounts.

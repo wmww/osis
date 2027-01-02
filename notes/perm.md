@@ -8,7 +8,7 @@ issues/design-pass.md, Steps, 4 deletes osis-perm and most of what is here. A fa
 - **Coming in time as a reason to count**, and with it what a succession takes by its date (`Dated`), answers by any admin, and successions that hand over or put out.
 - **Hidden role commits** that hold a thing pending.
 - **Grants to an actor** without saying to which of its keys.
-- **The own cover** of a revoke, and lists that name what a snapshot carries (issues/snapshots-as-plain-content.md).
+- **The own cover** of a revoke, and lists that name what a snapshot carries (issues/design-pass.md).
 - **May-grant**, and that an admin's node closes the grant of who left with it (`Engine::left_open`). In the rules to come no node lowers anybody unasked.
 - **That lowering a joiner ends the link** it came by.
 - **Facts of content in perm** (`Store`, `MemStore`), and a second copy of the grants in the engine (`Held`).
@@ -41,10 +41,10 @@ What stays is the way of judging: an act stands by its reasons, and what goes ro
 ### Keeping a reading
 Each settled act has a **rank**, and what settled it has a lower one. When something comes or goes, every act that reads it is judged again on its reasons of lower rank alone. One that they settle alike stays; any other is opened, with the whole of a loop it was settled in, and on from it. Without ranks two acts that each hold the other up would both stay once the reason they had is gone. New acts that move nothing are taken in as they are (`Reading::takes_in`), or a revoked admin has everything read again by each act anybody makes.
 
-A kept reading can go astray, where one worked out from what is held cannot: issues/perm-kept-reads-otherwise.md.
+A kept reading can go astray, where one worked out from what is held cannot: issues/design-pass.md.
 
 ### What it costs
-- One more act costs what it reads. Beside an open fork it may cost all that is undecided (issues/side-judgement-work.md).
+- One more act costs what it reads. Beside an open fork it may cost all that is undecided (issues/design-pass.md).
 - A succession costs its actor's successions so far, and the role commits by the keys whose reading it moves.
 - A delta costs the lowerings after it on its author's grant, and what names its commit, junk included: a hostile party can make one judgement long.
 

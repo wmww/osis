@@ -1,10 +1,10 @@
-# A close can leave another thing adminless unasked
-> Summary: A thing whose last admin is the actor of G is left adminless when G is destroyed or expires, with no `leave_adminless`, against notes/permissions.md, The last admin.
+# Destroying a thing can leave others without an admin, unasked
+> Summary: If the actor of G is the only admin of T, and G is destroyed or expires, nobody can ever change T's grants again. Leaving or revoking asks first (`leave_adminless`), this does not.
 > Priority: normal
 > Tags: osis, engine, tess-call
 
-`apply::validity::leaves_no_admin` reads grant writes only. When G ends, those behind it close its actors (spec/actors.md §9). That writes nothing on T, yet every grant such an actor holds then gives nothing.
+An actor ends with its thing (spec/actors.md §9). On T nothing is written and nothing is seen: its grant to the actor still stands, and gives nothing. `leaves_no_admin` (osis-engine, apply/validity.rs) reads grant writes alone. notes/permissions.md says that a thing goes adminless only by a call that says so.
 
-What to choose, as either way a user sees it:
-- **The check covers a destruction too**, by the held things that grant an actor of G admin. `Osis::destroy` then refuses, and needs a word that it is meant, as `leave_adminless` is for a leave. An expiry has nobody to ask, and what this node does not hold is not seen.
-- **The principle says that an actor's end takes its roles with it**: whoever destroys a thing ends what its actor alone administers. Nothing to build, and the docs of `destroy` and notes/permissions.md say so. The one that holds in every case.
+**For Tess**, one of:
+- **Say it**: whoever destroys a thing ends what its actor alone administers. Nothing to build but the docs of `destroy` and the principle in notes/permissions.md. It is true in every case, an expiry and things this node does not hold among them. I would take this one: what an actor's end means for T is no matter of G's.
+- **Ask**: `destroy` refuses while a thing held here has G's actor as its only admin, unless told that it is meant. It helps where that can be seen, which is not always, and never at an expiry.

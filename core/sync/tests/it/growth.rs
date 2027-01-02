@@ -760,7 +760,7 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
 // held from the grantee's account: the stranded report it sent goes with its unit being read.
 // And notes/test-scale.md Scale, spec/sync-judgement.md §3: read judges no more bodies per round
 // as the rounds' units add up (`flat_work`, judgements; the rows it reads:
-// issues/many-units-cost.md).
+// issues/work-grows-past-change.md).
 #[test]
 fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
     let work = grants_as_fresh(false, false, 4);

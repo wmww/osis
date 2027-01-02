@@ -19,7 +19,7 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 | a revoke of it | 18.9 KB | 670 B | 8.1 KB |
 | 100 things at a first sync, each | 9.8 KB | 0.8 KB | |
 
-- **Signatures are most of a small commit.** One is 3.3 KB, and a minimal commit of a freestanding actor 3.5 KB. What is written as the actor of a thing, as all that a person writes, carries a second one, of who wrote it behind that actor, padded: 4.4 KB more. So the change above is two signatures and some 600 B. Path keys would leave one (issues/path-keys.md). A blind store also needs the stamp, 3.35 KB with its actor and key. What else could be saved: issues/signature-cost.md.
+- **Signatures are most of a small commit.** One is 3.3 KB, and a minimal commit of a freestanding actor 3.5 KB. What is written as the actor of a thing, as all that a person writes, carries a second one, of who wrote it behind that actor, padded: 4.4 KB more. So the change above is two signatures and some 600 B. Path keys would leave one (issues/design-pass.md). A blind store also needs the stamp, 3.35 KB with its actor and key. What else could be saved: issues/signature-cost.md.
 - A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs, some 23 KB at each node.
 - A first grant of read to another actor is a commit as any, with two seals and history entries.
 - Memory grows by about 24 KB per small commit and 90 KB per thing on each node: issues/memory-per-commit.md.

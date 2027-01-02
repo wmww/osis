@@ -1,6 +1,6 @@
 //! What a member of a team learns of the others' accounts and nodes, and what a contact learns as time goes by (notes/permissions.md,
 //! What is asked of it, 1): all it was sent and all its store ever held is searched. That the home a thing was made from shows is known
-//! (issues/per-thing-headers.md).
+//! (issues/blind-store-learns-past-promise.md).
 
 use osis::internals::Internals as _;
 use crate::stories::*;

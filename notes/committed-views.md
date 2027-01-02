@@ -28,7 +28,7 @@ Stamps come from one sequence, so a view records the point it was published at, 
 - What a reader computes from stamps at most its horizon goes into the shared table, where the writer may use it. Otherwise it is kept for that view only.
 - A reader never refreshes a cutoff row or settles an effect. Where a row is due it derives the key itself and asks the writer to follow it.
 - What a read finds for the writer (a problem to report, a blob that is missing) is queued, and acted on where no step runs, else at the next.
-- Caches kept by hand are not views' to read (issues/derived-state-recomputed.md).
+- Caches kept by hand are not views' to read (issues/work-grows-past-change.md).
 
 ### Concurrency
 Tables lock per access, never across a computation. Two threads may compute one key. Cutoffs must form no cycle. `Effects::due` checks a pruned key's stamp and saves it in two steps, so a write to a followed table from another thread in between would be missed: today nothing writes one so.

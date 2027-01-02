@@ -1,7 +1,7 @@
 # CLI
 > Summary: The `osis` command line: one command is one API call, how it shares a store with a running daemon, what it waits for, streaming, editing; the value syntax, JSON mapping and exit codes.
 
-Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The value syntax, JSON mapping and exit codes below belong there too (issues/cli-docs-in-code.md).
+Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The value syntax, JSON mapping and exit codes below belong there too (issues/ideas.md).
 
 ## Design
 - **One call**: a command is one API call plus parsing and printing. What the API lacks says "not built yet: NAME", never a workaround here. What only means something while a process lives has no command.

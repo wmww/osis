@@ -1,8 +1,8 @@
-# A leaving node drops its writes on one source's word
-> Summary: A node leaving a thing drops its own writes once one source shows holding them (spec/sync-status.md §2). A hostile one can lie, or take them and throw them away.
+# A write can be lost with the one node that took it before its writer left
+> Summary: A node that leaves a thing drops its own writes once one source shows that it holds them (spec/sync-status.md §2). If that one lied, or throws them away, nobody has them.
 > Priority: normal
 > Tags: sync, security, tess-call
 
-Found by reading. Nothing simple closes it: a proof of having the bytes, or a signed statement, says nothing of keeping them; two readers may be one party, or not exist; keeping the writes breaks the rule that losing access deletes.
+Found by reading. No rule closes it: a proof of having the bytes says nothing of keeping them, two other readers may be one person or not exist, and keeping the writes breaks the rule that losing access deletes.
 
-**For Tess**: promise less, that a write only one other node holds is at that node's mercy? If the bar should rise, the cheapest step is fetching the writes back from it before leaving.
+**For Tess**: is it enough to promise that a write only one other node holds is at that node's mercy? If not, the cheapest step is to fetch the writes back from it before leaving.

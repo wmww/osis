@@ -95,7 +95,7 @@ fn an_undo_at_a_key_put_by_two_at_once() {
 // spec/history.md §14, spec/crdt.md §5.6: two put at a key at once, and one of the two ends. What replaces the value in one commit writes into
 // the lasting record and takes the other out; undone, the list reads as before.
 #[test]
-#[ignore = "issues/undo-of-two-writes-at-a-key.md"]
+#[ignore = "issues/what-a-map-entry-is.md"]
 fn an_undo_at_a_key_one_of_whose_records_ends() {
     let case = |v: &str| Value::Enum(2, Some(Box::new(Value::List(vec![s(v)]))));
     let at = |who: Who, name, op| who.write(ON[0], Some(name), vec![key("k")], op);
@@ -1019,7 +1019,7 @@ fn repeats(was: &Value, now: &Value) -> bool {
     }
 }
 
-/// issues/undo-of-two-writes-at-a-key.md: whether `now`, read once `delta` was undone, is `was` but for what `repeats` at keys where
+/// issues/what-a-map-entry-is.md: whether `now`, read once `delta` was undone, is `was` but for what `repeats` at keys where
 /// `delta` wrote into one record there was in `before` and took another out.
 fn doubled(delta: &osis_crdt::Fragment, before: &osis_crdt::Fragment, was: &Value, now: &Value) -> bool {
     use osis_crdt::{Fragment, Step};
@@ -1043,7 +1043,7 @@ fn doubled(delta: &osis_crdt::Fragment, before: &osis_crdt::Fragment, was: &Valu
     }
 }
 
-/// issues/a-false-copy-unsettled-in-pages.md: the aspects of `THING` where an entry's dot stands under two keys, and an element inside is
+/// issues/what-a-map-entry-is.md: the aspects of `THING` where an entry's dot stands under two keys, and an element inside is
 /// created in one record, and has lost its first place by moves another holds.
 fn beaten_beside(run: &mut Run) -> BTreeSet<&'static str> {
     use osis_crdt::{Fragment, Kind, Place, Stamp};
@@ -1096,7 +1096,7 @@ fn undone(seed: u64) {
     if !unsettled || !beaten_beside(&mut run).iter().any(|a| named(&a)) {
         std::panic::resume_unwind(e);
     }
-    osis_base::testenv::visible(true, &format!("seed {seed}: passed over from there on, issues/a-false-copy-unsettled-in-pages.md"));
+    osis_base::testenv::visible(true, &format!("seed {seed}: passed over from there on, issues/what-a-map-entry-is.md"));
 }
 
 fn tell_undone(seed: u64, run: &mut Run) {
@@ -1144,7 +1144,7 @@ fn tell_undone(seed: u64, run: &mut Run) {
                         e.body_fragment(&c, &t, &on).unwrap().into_iter().for_each(|f| _ = before.join(f));
                     }
                     if was[k].as_ref().zip(now[k].as_ref()).is_some_and(|(was, now)| doubled(&delta, &before, was, now)) {
-                        osis_base::testenv::visible(true, &format!("seed {seed} step {step}: {a} passed over, issues/undo-of-two-writes-at-a-key.md"));
+                        osis_base::testenv::visible(true, &format!("seed {seed} step {step}: {a} passed over, issues/what-a-map-entry-is.md"));
                         continue;
                     }
                     let p = |v: &Option<Value>| v.as_ref().map(plain);

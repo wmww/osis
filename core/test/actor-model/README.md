@@ -9,7 +9,7 @@ In it: whose a commit is, whether its author might make it, and who gets an acto
 - What strikes and upholds what is settled by roles-model's `Case`, with sides asked last. A need that is surely met leaves nothing to ask about what else would meet it.
 
 ## Reasons first, sides last
-**What no side can hold falls for everybody, whatever else is open. What is left open are the forks, the same at every node with the same commits. A node's sides answer these, and nothing else.** So outside a fork a reading depends on the commits alone. `check_reasons` holds every node to it after every step. Today's order, trust first, fails: issues/a-chosen-side-outside-the-open-reading.md.
+**What no side can hold falls for everybody, whatever else is open. What is left open are the forks, the same at every node with the same commits. A node's sides answer these, and nothing else.** So outside a fork a reading depends on the commits alone. `check_reasons` holds every node to it after every step. Today's order, trust first, fails: issues/design-pass.md, What is wrong until it is built, 6.
 
 What a node has left out stays out, also while some other fork below it is open.
 
@@ -217,4 +217,4 @@ As the model has it:
 6. What a store does with what is open beyond whom it serves: stamps, drops.
 
 ## Not modelled
-A road for a word by who has no role (above), and a pass that a hostile peer calls complete. The optimization for the mint admin alone: it takes more than one rule (issues/path-keys.md). Path keys (they count as the key that signed them), who rotates data keys and when, `purge_on_replace` but for the guard, the bytes of anything.
+A road for a word by who has no role (above), and a pass that a hostile peer calls complete. The optimization for the mint admin alone: it takes more than one rule (issues/design-pass.md). Path keys (they count as the key that signed them), who rotates data keys and when, `purge_on_replace` but for the guard, the bytes of anything.

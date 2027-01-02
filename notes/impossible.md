@@ -28,7 +28,7 @@ They come down to one question: when somebody is put out, what becomes of what t
 | **A public chain** that orders each lowering of an admin | it works, and then adminship can be handed over for good. But revoking an admin takes internet access, and osis hangs on one chain. To post only a hash of many does not do: Mallory posts one of a revoke of herself that she shows to nobody, sells the thing, and then shows it. Each has to be readable there, 200 to 400 bytes, and the successions of actors too |
 | A witness that one thing trusts | the only other real prevention. It is a trusted party |
 | Payment channels, or bonds against signing two stories | locked money; and a bond punishes a fork without preventing it |
-| **A key on paper that no admin can revoke** | the owner taking a thing back and a revoked admin taking it over are the same commits: issues/recovery-design.md |
+| **A key on paper that no admin can revoke** | the owner taking a thing back and a revoked admin taking it over are the same commits: issues/ideas.md |
 
 **The mint admin is no way out**: it is an admin like any other, and what it was is history.
 
@@ -66,7 +66,7 @@ Rules for whose a commit is, turned down (run, but where said). The studies with
 **An actor whose grants outsiders can judge by** would do away with most of this, as a commit could be followed along a path of grants. But then everybody who meets the actor sees who has a role behind it, and that is what actors are to hide. Shown only to who needs it, it took a secret for each grant, blinded names of seals and a state for what could not be told, and a revoked party was still accepted once by nodes that had not seen it act. To write an actor's keys on each thing, in place of one key unit, shows as much, costs a write on each thing at every change, and the revoker would have to know them all. To list the keys behind an actor without names shows the shape of who is there. Proofs in zero knowledge over a hidden history of roles might give both. Nobody was found to have built rules like these.
 
 ## How far a revoke reaches
-1. **Not everywhere at once.** Behind an actor a revoke works only once the actor's keys are replaced, and then the keys of each thing below. Where the revoker may not do that, or does not know the thing, somebody who does has to come first. This is best effort by vision (vision/permissions.md, Indirect revocation; issues/revoked-party-reads-until-actors-rotate.md). Letting whoever only reads replace the keys for read closes most of it, but then keys come to rest more seldom.
+1. **Not everywhere at once.** Behind an actor a revoke works only once the actor's keys are replaced, and then the keys of each thing below. Where the revoker may not do that, or does not know the thing, somebody who does has to come first. This is best effort by vision (vision/permissions.md, Indirect revocation; issues/data-key-gaps.md). Letting whoever only reads replace the keys for read closes most of it, but then keys come to rest more seldom.
 2. **Not without loss.** What nobody still in had received by then falls, honest or not, since an honest late commit looks like one made up later. What is wanted again is done again.
 3. **Cancelling, dropping and not noticing** (proved: notes/studies/revoke-reach.md): that a write others took in can be cancelled, that replaced data is dropped, and that nobody can tell whether a node compacted. They collide where a node drops what was replaced by a write that is cancelled later.
 

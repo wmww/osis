@@ -640,7 +640,7 @@ impl<'a> Node<'a> {
                 out.insert(format!("{at} read"), format!("{read:?}"));
             }
             // an ephemeral aspect's history goes with what superseded it
-            // (issues/ephemeral-history-setting-late.md)
+            // (issues/what-ephemeral-means.md)
             if !a.as_str().starts_with("t:") || a.ephemeral() {
                 continue;
             }

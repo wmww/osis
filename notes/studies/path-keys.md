@@ -1,7 +1,7 @@
 # Path keys, several authors, and what an answer costs
 > Summary: The format of path keys and of commits by several authors, what each has to hold against and the story that shows it, who learns what, what a change of keys costs on each thing, where it differs from vision/crypto.md, and the tests to build with it. On paper; nothing was run.
 
-Behind issues/path-keys.md and issues/multi-actor-commits.md. What is to be built: issues/design-pass.md, Path keys, multi-actor commits. Where this says otherwise, that holds.
+What is to be built: issues/design-pass.md, Path keys, multi-actor commits. Where this says otherwise, that holds.
 
 **Proved** = follows from the rules as written. **Read** = from the spec. **Argued** = neither. Sizes are counted from spec/wire.md.
 
@@ -44,7 +44,7 @@ Each part's verdict stays a function of what its own thing shows, with these thr
 - **Such a commit is in commit form**: a session belongs to one author.
 
 **What joins two actors**:
-- **Readers of any part see the header.** So several authors are each named by their certificate's hash, which says nothing to who cannot open it. It still shows the tid of each thing, as today (issues/per-thing-headers.md).
+- **Readers of any part see the header.** So several authors are each named by their certificate's hash, which says nothing to who cannot open it. It still shows the tid of each thing, as today (issues/blind-store-learns-past-promise.md).
 - **Who reads both things** sees one commit, so one hand. That is what writing them together means. The API and apps should not mix a person's identities unless told to.
 - **A blind store keeping both** would see one blob stamped by two actors. Each author's parts can go to stores in a blob of their own, as copies do in kept units.
 

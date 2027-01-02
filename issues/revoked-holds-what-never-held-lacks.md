@@ -16,4 +16,6 @@
 
 **What a fix has to settle**: whether a thing with no role here, reached by the node's own strong, is held or only wanted, as at one who never had it. Forgetting everything failed before: a peer that had not heard of the revoke served the old grant again, without end. Now a peer serves by its own grants and is shown the revoke first; check that with two peers, one behind. Dropping `secrets.0` at the loss would mend the worst by itself.
 
+The rebuild adds to what stays: a node that lets go of a thing is to remember which role commits its actor signed there (core/test/actor-model/README.md, An actor that has no role there), which waits for Tess (issues/attack-on-the-rules.md). If it is taken, the principle has to allow it.
+
 **Tests**: `World::revoked_never_held` (core/osis/tests/it/world/never_held.rs; `driver::NEVER_HELD`, off) compares a node that lost a role with a twin that never had it. Four are ignored on this issue, and all fail by this rule: `a_revoked_reader_holds_what_a_node_never_granted_does`, `a_reader_that_left_holds_what_a_node_never_granted_does`, `an_actor_of_a_thing_revoked_holds_what_one_never_granted_does`, `a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does`. `Engine::why_kept` says what keeps a thing.

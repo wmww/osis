@@ -1,5 +1,5 @@
 # A fault in peer data at the end of a local sync write closes the node
-> Summary: Sync's own engine writes run a whole transaction end over data peers wrote. Most acts there do not set a faulting item aside, so one fault closes the node, and it may not open again. No trigger is known.
+> Summary: Work at a transaction's end, over data that peers wrote, mostly does not set aside an item that faults. So one such item closes the node or has every later write fail, and it may not open again. A damaged row does the same. No trigger by a peer is known.
 > Priority: normal
 > Tags: security, engine, sync
 
@@ -14,3 +14,5 @@
 **To decide**, per act: what is left undone while its key is aside, until the next open, and whether that is safe.
 
 **Direction**: the end sets the faulting key aside and tells. That needs each act to take one key and its verdict, where most settle a whole table in one call (issues/verdict-remnants.md, No one driver). A thing not let go of or a history row not dated is a leftover. A validity flip or the node closure not followed is not: content of somebody revoked would stand.
+
+**A damaged row** is the same from below (read from code): a store read that fails in the work after a commit closes the node (`Engine::after_commit`; notes/local-store.md, Failed reads), and a row damaged for good closes it again after each open. First say what a node does with one: tell it, and refuse what reads it. No test fails a read under the client port, as the store's cache answers before the disk does.

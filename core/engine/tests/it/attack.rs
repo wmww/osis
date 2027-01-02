@@ -664,7 +664,7 @@ fn a_revoked_reader_below_two_actors_reads_nothing_new() {
 
 // spec/actors.md §7: who is granted on A without history reads nothing that F read before
 #[test]
-#[ignore = "issues/history-less-grant.md"]
+#[ignore = "issues/design-pass.md"]
 fn a_grant_without_history_gives_none_of_the_actors() {
     let mut w = account(Read, Write);
     let old = w.writes(0, "T", "before node 5 came").unwrap();

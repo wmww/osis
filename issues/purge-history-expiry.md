@@ -35,7 +35,7 @@ If the key becomes the entry (issues/what-a-map-entry-is.md), a reset that names
 ## What follows
 - What stays of purged text and list elements is what an ordinary delete leaves: the element's place, its dot and the delete, so that elements were there, how many, and whose session wrote them. Text others typed next to it keeps its place.
 - The purge's own commit is the only record that something was purged. It names D's stamp and is history like any delta. D is not listed; what D had replaced stays replaced, at the time it was.
-- A purge that falls takes its edit with it. If D's body is gone everywhere by then, what reads is whatever older body someone kept, as for any cancelled replace (issues/content-rules.md, Larger questions).
+- A purge that falls takes its edit with it. If D's body is gone everywhere by then, what reads is whatever older body someone kept, as for any cancelled replace (issues/covered-drop-final.md).
 - A write stamped below D that arrives after D's purge still loses, as it lost to D.
 - Where history is turned on later, the first edit after cannot be undone.
 

@@ -72,7 +72,7 @@ PLANTS = [
     ("core/base/src/format.rs", None, "\nstruct Wall" "Ms;\n"),
     # an old word in a file its entry's `ok` does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
-    ("issues/ephemeral-signals.md", None, "\nA kee" "per.\n"),
+    ("issues/what-ephemeral-means.md", None, "\nA kee" "per.\n"),
     # a word refused in texts alone: a use, and near misses: the code's name, a file's, and the code itself
     ("notes/fast.md", None, "\nIts fron" "tier.\n"),
     ("notes/sync.md", None, "\nIts `fron" "tier`.\n"),
@@ -146,7 +146,7 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"planted.fresh",
     r"(?s)(read as an answer.*){2}|(a hashed collection.*){2}|(identifier `.*){2}",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
-    r'issues/ephemeral-signals\.md:\d+: uses "kee' 'per"',
+    r'issues/what-ephemeral-means\.md:\d+: uses "kee' 'per"',
     r'(notes/sync\.md|format\.rs):\d+: uses "fron' 'tier"',
     r'vision/abstract-model\.md:\d+: uses "dem' 'ote"',
     r"engine-lost-access\.md:\d+: heading",

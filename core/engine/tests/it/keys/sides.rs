@@ -480,14 +480,14 @@ fn an_end_by_one_out(fork: bool, by: usize) -> bool {
 
 // spec/actors.md §8 Tended: an end made by one who is out on every side is replaced, a fork beside it or none
 #[test]
-#[ignore = "issues/simplify-successions.md"]
+#[ignore = "issues/design-pass.md"]
 fn an_end_by_one_out_on_every_side_is_replaced() {
     assert_eq!([false, true].map(|fork| an_end_by_one_out(fork, 0)), [false, false], "3 opens new text: no fork; a fork");
 }
 
 // The same where one whom the other side revoked revokes it
 #[test]
-#[ignore = "issues/simplify-successions.md"]
+#[ignore = "issues/design-pass.md"]
 fn an_end_by_one_out_by_a_third_is_replaced() {
     assert_eq!([false, true].map(|fork| an_end_by_one_out(fork, 2)), [false, false], "3 opens new text: no fork; a fork");
 }
@@ -516,7 +516,7 @@ fn text_by_a_key_of_one_revoked(shows: bool) -> [Option<String>; 2] {
 
 // spec/validity.md Properties, A revoked party gains nothing: where its revoke stands, a fork it makes up takes no text from anybody
 #[test]
-#[ignore = "issues/a-made-up-fork-hides-text.md"]
+#[ignore = "issues/design-pass.md"]
 fn a_made_up_fork_hides_no_text() {
     let had = Some("by two".to_string());
     assert_eq!([false, true].map(text_by_a_key_of_one_revoked), [[had.clone(), had.clone()], [had.clone(), had]], "nodes 0 and 2: no fork; a fork");

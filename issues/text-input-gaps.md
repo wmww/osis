@@ -8,4 +8,3 @@
 - **Android's selection menu lacks other apps' text actions** (Translate): query the activities for `ACTION_PROCESS_TEXT` when the menu opens, with a `<queries>` entry in the manifest, and replace the selection by the result only if field, text and selection are unchanged.
 - **Read-only text cannot be selected or copied** (chat messages): Masonry shows a selection only where there is focus.
 
-Not checked since 1442dc82b6.

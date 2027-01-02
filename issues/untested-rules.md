@@ -8,9 +8,9 @@ Found by planting faults (`tools/mutate.py`, `tools/plant_sites.py`). A plant th
 What peers' bytes are refused for has tables (`core/commit/src/tests/refusals.rs`, `rejections` in `core/proto/src/msg/tests.rs`): a new rule there takes a row.
 
 ## osis-engine, by weight
-Keys, words, validity and snapshots wait for issues/design-pass.md:
+Keys, words, validity and snapshots are rebuilt (issues/design-pass.md): what of these rules is left then wants its test.
 - `keys/act.rs` `seeds_missing`, `waits`: while a cause of a succession is not held, no seal of its keys is added for whom it may have left out (spec/actors.md §7). `actors::nobody_seals_to_who_a_cause_not_held_yet_took_out` passes without the rule too: something else stops the seal there, untraced.
-- `keys/lost.rs` `read_then`: an ended grant saying retain keeps a copy only for a node that read by it just before (spec/keys.md §13).
+- `keys/lost.rs` `copies`: an ended grant saying retain keeps a copy only for a node that read by it just before (spec/keys.md §13).
 - `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.4).
 - `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is.
 - `retention/pending.rs` `strip_carried_waiting`: a waiting snapshot that carries a purged value loses it on disk while it waits.

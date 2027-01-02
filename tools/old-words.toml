@@ -76,7 +76,7 @@
 "holder actor" = { now = "actor", find = '(?i)\bholder[ _-]?actors?\b' }
 "holders by copies" = { now = "nothing", find = '(?i)\bholders? by copies\b' }
 "inbox" = { now = "nothing: keys are read from the thing", find = '(?i)\binbox(es)?\b' }
-"keeper" = { now = "blind store; of a link: what it is kept on", find = '(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_', ok = ["issues/connection-lived-data.md", "issues/ephemeral-signals.md"] }
+"keeper" = { now = "blind store; of a link: what it is kept on", find = '(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_', ok = ["issues/what-ephemeral-means.md"] }
 "kept unread" = { now = "in a blind store", find = '''(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b''' }
 "keys-open travel" = { now = "nothing", find = '(?i)\bkeys[ _-]open[ _-]travel\b' }
 "kiosk" = { now = "a lowering to write", find = '(?i)kiosk' }

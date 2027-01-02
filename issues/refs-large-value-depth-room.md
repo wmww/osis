@@ -1,8 +1,8 @@
-# The reference index counts links nested too deep to read
-> Summary: A large value's links are read at full depth whatever its own position, so a link too deep to be read (spec/data-model.md §5) still counts as a reference, and a hostile writer can make a node hold a target no read shows.
+# A reference too deep to be read still holds its target
+> Summary: A hostile writer can hide a strong reference below the depth that a value may have. No read shows it, yet nodes hold and sync its target, so an admin cannot see why.
 > Priority: low
 > Tags: engine, data-model
 
-Honest writers refuse such values. Check first whether an app can hand a link into a deeper position.
+The references in a large value are found as if it lay at the top, whatever its own position, so one below `MAX_VALUE_DEPTH` (spec/data-model.md §5) counts. Honest writers refuse such values. Check first whether an app can hand a link into a deeper position.
 
-Fix: positions carry their depth. Each link gets the room left at its place (`MAX_VALUE_DEPTH` less its depth), and index rows are keyed by content and room, since the same content reads differently at two depths. Test: such a link holds no row, and the same content at a shallow position does.
+Direction: each link gets the depth left at its place, and index rows are keyed by content and that depth, as the same content reads otherwise at two depths. Test: such a reference holds no row, and the same content at a shallow position does.

@@ -1,11 +1,11 @@
 # Settings: one private place per account and per node
-> Summary: A setting is an aspect on a thing only the account's nodes read. Core's per-node settings are built so; the app's are not, and should take one shape with core's. Who may act through a node (`clients^.0`) stays on the node.
+> Summary: A setting is an aspect on a thing that only the nodes of an account read. A node's `caps^.0` is built so. The app's are on home, where whoever reads home reads them, and should take the same shape.
 > Priority: low
-> Tags: api, app, kit, spec
+> Tags: app, kit, accounts
 
-There is no settings protocol, store or merge rule: privacy and sync come from where the thing sits.
+There is no settings protocol, store or merge rule: privacy and sync come from who reads the thing.
 
-**Built**: a node's `caps^.0` is an entry keyed by its actor on the account, written by the account's admins (spec/sync-set.md §1). Not on the node root: the account's write on that would close a loop of keys. `clients^.0` stays on the node root, as an entry makes the node sign as itself for the thing it names, so a sibling writing one could sign as it. Tess wants per-node settings to sync: possible once a node acts for an entry only through the thing that wrote it (issues/act-as-several.md).
+**Built**: a node's `caps^.0` is an entry keyed by its actor on the account, written by the account's admins (spec/sync-set.md §1). Not on the node root: the account's write on that would close a loop of keys. `clients^.0` stays on the node root, as an entry makes the node sign as itself for the thing it names, so a sibling writing one could sign as it. Tess wants per-node settings to sync: possible once a credential names whom it acts as (issues/clients.md).
 
 **To build**
 - An account settings thing, minted with the account and named from it. `ui:theme.0` and `ui:mode.0` move there from home; the app's per-node settings take core's shape.

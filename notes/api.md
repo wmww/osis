@@ -184,7 +184,7 @@ What the listing does not say beside an item:
 - **Lowering and vouching**: a revoke is stamped at once, with what its writer had received, and nothing waits before it. Other nodes vouch unasked for what it left out; what reached nobody in time is lost, and a new grant brings none of it back. To keep more, wait until the thing is synced first, then revoke anyway.
 - **The last admin**: no reader judges `leave_adminless`, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.4).
 - **A kept copy** after a revoke is a thing read with no role there. It goes once nothing holds it, as any thing (spec/keys.md §13).
-- **Forks** are settled per node, never as a data write (issues/forks-in-the-api.md).
+- **Forks** are settled per node, never as a data write (issues/design-pass.md).
 
 **Errors**
 - Engine errors become API errors in one place. What is not the caller's error, peer-caused ones among them, is a signal on the node root (notes/notifications.md).

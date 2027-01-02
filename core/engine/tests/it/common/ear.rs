@@ -6,7 +6,7 @@
 //! - **The script** (`Act`): the grants, revokes, things and actors the test made, in order, each with who has heard of it.
 //! - **Judged** (`Ear::wrong`): a party opens a content commit only where, by what its writer had heard and goes by, it read the
 //!   thing when that was written, or where it reads it at some time since; and one let in without history, nothing from before.
-//! - What it does not tell: through an actor one let in without history may read from before (issues/history-less-grant.md).
+//! - What it does not tell: through an actor one let in without history may read from before, as it is meant (issues/design-pass.md).
 
 use osis_base::{ActorId, ActingKeyId, BlobId, CommitId, Role, SuccessionId, Tid, Value};
 use osis_blob::Wrap;

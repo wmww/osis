@@ -1,7 +1,7 @@
 # Client port: the API over a connection
 > Summary: Using the `osis` API from another process or machine: who a session acts as, the wire choices, clients' actors, the unix socket, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/thin.rs`.
 
-A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A handle is a node with a store or a thin client of one node, never both. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/cli-proxy.md.
+A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A handle is a node with a store or a thin client of one node, never both. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/clients.md.
 
 **Principle: one API, wherever the data is.** API requests and encrypted sync share one transport and one connection, and a remote call gives what the local call would. Nothing is faked: what cannot be done from here fails.
 
@@ -33,7 +33,7 @@ Every row, with the forms of what it takes and gives: spec/wire.md §11.2. Here 
 ## 3. Clients' actors
 Whoever makes a client mints a thing for it, held by another that the node writes, gives it an actor, and writes that with a hash of the client's secret in `clients^.0` on the node root (`core::CLIENTS`). An entry counts only while its thing is here, not destroyed, and has that actor. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
 - **An ordinary actor.** The node has its keys only by its role on the thing behind it, so a node revoked from the account stops acting as it by the ordinary rules, and the actor keeps its grants.
-- **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(actor)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
+- **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(actor)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/clients.md).
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
 - **Writes are judged as built** (`check_confined`), not by the call that recorded them. A client creates nothing with its own actor as mint admin, as that goes with it. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
 - **Only the client's node can enforce this.** Other nodes judge a commit by its author, and this node could write as others. What a client wrote in time stays valid after its roles are lowered, as anybody's.

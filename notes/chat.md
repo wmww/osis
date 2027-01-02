@@ -48,7 +48,7 @@ Check a new arrangement against these.
 - **Forward secrecy**: someone who recorded a store and later copies one node's keys reads what was deleted.
 - **Read-only participants** cannot react: use a second chat they may write.
 - **1:1 chats**: either side may revoke the other. Two made at once are two chats, which the app may show as one.
-- A new node fetches every old message; it cannot stop short. Closed apps are not woken (issues/push-wake-ups.md).
+- A new node fetches every old message; it cannot stop short. Closed apps are not woken (issues/ideas.md).
 
 ## Costs
 - A message is about 8 KB sent and stored at every node, for good, nearly all of it two signatures (notes/thing-cost.md).

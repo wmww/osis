@@ -7,7 +7,7 @@ Why there have to be forks, and what was weighed in their place: notes/impossibl
 
 ## Ground rules
 - A node reading a forked thing is on a side or holds it **pending**. Its side comes from what it alone knows: its own act, or what it held first. Failing those it waits for its user. Only there do nodes that hold the same commits stop agreeing. A user can switch back and forth, slowly if need be.
-- **An admin who is no party ends a fork for everybody** by revoking a party of it, as the list of that revoke leaves out what fell at its writer. So can a party, by leaving in a way that gives up its own revoke (spec/validity.md §1.8 Giving way; `Engine::give_way`): any node that holds the admin key of the actor whose revoke it is. Where three each revoked both others one leave does not settle it. Later somebody revoked can open another: issues/fork-ends-when-a-party-is-revoked-everywhere.md.
+- **An admin who is no party ends a fork for everybody** by revoking a party of it, as the list of that revoke leaves out what fell at its writer. So can a party, by leaving in a way that gives up its own revoke (spec/validity.md §1.8 Giving way; `Engine::give_way`): any node that holds the admin key of the actor whose revoke it is. Where three each revoked both others one leave does not settle it. Later somebody revoked can open another, which nothing prevents.
 - **One side per party**: a party's writes go to its side. None is kept on both because its writer holds roles on both.
 - Default sides take the simplest rule that finds the honest party where the node can tell.
 - **Contained** is said of the code, not of the damage: a fork may do wide harm, but its handling must not spread. Fix the design rather than an odd case.
@@ -21,7 +21,7 @@ Why there have to be forks, and what was weighed in their place: notes/impossibl
 - **A choice** is one transaction that judges everything again. In an open fork it withdraws no earlier answer, or two questions could take turns for ever.
 - **Told**: once per taking, or succession, come into an open fork on what the node reads. Forks that trust settled are listed, not told. The list is limited, and each author's first comes before anyone's second, so a flood hides nobody else's.
 - **Nobody shares a side.** A node chooses only by its own writes. Pairing passes on no trust, and another node behind the same actor that got the two in the other order is on the other side until its user switches. Who comes new, or was away for long, gets both at once and has no side.
-- **What a node takes reads no side**: every role commit that could have applied is held and handed on (spec/validity.md §1.9). But readers of two sides share nothing, so most of the other side's comes only through a blind store, or once that side is taken (issues/readers-of-two-sides-share-nothing.md).
+- **What a node takes reads no side**: every role commit that could have applied is held and handed on (spec/validity.md §1.9). But readers of two sides share nothing, so most of the other side's comes only through a blind store, or once that side is taken. Else one who was revoked and made a fork at a node would go on hearing the grants change there.
 
 ## Pending
 Pending covers the forked thing, and each thing that the node has its role on only through the actor of a pending one (spec/validity.md §5.4); today also a thing never read on which a hidden role commit matters. It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
@@ -39,13 +39,13 @@ Two behind an actor who replace its keys apart leave two sets, and no revoked ad
 - **Those behind the actor** see who made each set. They go by those of people still in, and the next succession joins them. So honest ones settle with no user.
 - **Outside** a node goes by what it had first, and by both where they came at once. It reports the fork, and its user may choose.
 - **Who holds replaced keys can leave such a fork**, and no more. It stays, as nobody in holds the key of its end to replace it.
-- **Beside a fork of the thing behind**, each side tends its own ends. One left so may be open to somebody revoked: issues/simplify-successions.md, 2.
+- **Beside a fork of the thing behind**, each side tends its own ends. One left so may be open to somebody revoked: issues/design-pass.md, What is wrong until it is built, 2.
 
 ## Blind stores
 A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be, each undecided act read as helps the question, however many sides there are (spec/validity.md §5.3).
-- **It does not pick one by itself.** A store with no order to go by would take the side of whoever dated lowest, the revoked admin. (Its user is to be able to: issues/a-rival-of-keys-lives-on-at-a-store.md.)
+- **It does not pick one by itself.** A store with no order to go by would take the side of whoever dated lowest, the revoked admin. (Its user is to be able to: issues/what-a-store-serves-in-a-fork.md.)
 - **It may not ask for what all sides allow.** Then no revoke would take effect while a fork stands, which a revoked admin starts at will.
-- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And a party with a role on no side may be served, and its stamps taken (issues/store-serves-by-no-side.md). Nobody seals a key to it: that goes by a node's own reading alone.
+- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And a party with a role on no side may be served, and its stamps taken (issues/what-a-store-serves-in-a-fork.md). Nobody seals a key to it: that goes by a node's own reading alone.
 - **Spent keys** are asked the same way. A key that counts on some side alone is kept as frozen. One that a side needs may still go where a key that surely counts carries it: that one stays, and a writer carries it on (spec/keys.md §7).
 
 ## Where the code may ask about sides

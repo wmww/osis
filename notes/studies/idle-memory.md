@@ -79,7 +79,7 @@ The rules for its builder: issues/design-pass.md, Steps, 4.
 
 **Not shown**: what has to be read of the thing behind an actor, to know whether who made a succession is in. Among people with nodes rivals are too rare to tell: 2,600 stories agree whether or not that is given. By the code only rivals ask it. To be held in the new model.
 
-**It found a fault of keeping a reading as commits come and go** (run). In 3 of 17,575 stories with somebody who makes things up, a thing read alone differs from the perm that went on, and agrees with a perm given everything again, as a restart does. So what is astray is the kept one: issues/perm-kept-reads-otherwise.md. A reading worked out from what is held cannot go astray so.
+**It found a fault of keeping a reading as commits come and go** (run). In 3 of 17,575 stories with somebody who makes things up, a thing read alone differs from the perm that went on, and agrees with a perm given everything again, as a restart does. So what is astray is the kept one: issues/design-pass.md. A reading worked out from what is held cannot go astray so.
 
 **Why no content** (read): a write's validity is judged from its header already. What perm keeps of each write serves to find it again by range, to make a revoke's list, and for snapshots that speak for others, which go (notes/studies/snapshots.md, Design 1).
 

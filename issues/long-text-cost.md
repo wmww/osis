@@ -10,6 +10,6 @@ Found by profile: three quarters of the time of typing into a 12 kB text and sav
 
 **Direction**: hold a run of visible chars as one record with its string, as deleted ones are held (`seq_span`) and as the wire writes them. Then a text costs its runs, in every reader at once. The rule "a visible element is a node of its own" (`seq_lin::Row`, `seq::visible`) goes. Not tried. Lists keep a record an element.
 
-**Edits that still place everything again** (module doc of osis-crdt's `seq_lin`): moves around a cycle; 256 or more siblings at one anchor, and deltas too large to follow; a delta written where a reset lies above the position; a join that changes the register of a text at a `Slots` position. Not checked since c720ead263.
+**Edits that still place everything again** (module doc of osis-crdt's `seq_lin`): moves around a cycle; 256 or more siblings at one anchor, and deltas too large to follow; a delta written where a reset lies above the position.
 
 **Size**: a text's snapshot is 7.22 times the plain text at ten edits a commit, against a budget of 7 (osis-bench `budget_text_snapshot_ratio`, by hand, fails). Untraced: the snapshot grew, or the budget was always too tight.

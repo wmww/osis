@@ -9,4 +9,3 @@ The lever for all: a snapshot that links the unchanged pages of the last one. A 
 
 Tests off or by hand: osis-kit `layout::a_scroll_costs_the_same_at_any_length` (mints 1,100 things); osis `commits::changes_on_as_many_things`.
 
-Not checked since 41232d753f.

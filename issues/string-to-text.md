@@ -1,10 +1,11 @@
-# A string aspect cannot become a text
-> Summary: No schema change turns a `string` into a `text`: an app that wants to needs a new AK and a transition. If it stays so, the text row of the register embedding has no purpose left.
+# A string cannot become a text
+> Summary: No schema change turns a `string` into a `text`, so an app that wants to starts a new aspect. For Tess: is that enough? Then the machinery that shows old writes through a new encoding goes, some 400 lines of osis-crdt and the harder part of its spec.
 > Priority: low
 > Tags: schema, crdt, spec, tess-call
 
-`string` to `text` is no allowed change (spec/versioning.md §4). A string above `CHUNK_THRESHOLD` is a link, which a join cannot embed (spec/crdt.md §7): the value would read absent and the first edit would hide it.
+**Today** the change is refused (spec/versioning.md §4), though much of spec/crdt.md §7 (Embedding) exists for such changes: it shows what was written under one encoding through another, as a number becomes a counter. For text it cannot be made whole. A string past `CHUNK_THRESHOLD` is a link, which a join cannot embed, so it would read absent and the first edit would hide it. Nor can the first edit write the characters itself: two nodes that each do so apart leave two copies, or one that drops all edits made on the other.
 
-The first edit writing the string's chars itself does not mend it. Two nodes that each make a first edit while apart write two copies of the text: joined, they show doubled, or, with a reset before each, the later drops every edit made on the other. Small strings merge, as both nodes derive the same dots for their chars. Large ones would need the same: chars written under `Derived` dots that the register's own value cannot confirm.
-
-For Tess: is a new AK enough? Then the text row of the embedding goes, with `embed_text`, `fit_embedding`, `Derived` sources and their part of crdt-model: a large simplification of osis-crdt and its spec. If not, the rule above is to be designed.
+**For Tess**, one of:
+- **A change of type is a new aspect**, as most others are. Each encoding keeps its own writes, and the read shows the one written last. An app copies old values over by itself, also from a number to a counter, which is allowed today. `embed_text`, `fit_embedding`, the `Derived` dots of a source and their part of crdt-model go.
+- **Keep it, and lose a little**: the first edit under the new type writes the whole value anew. Of two first edits made apart one is lost, once for each value. About as much code goes.
+- **Keep it whole**: characters written under dots that both nodes derive alike, which a string held as a link cannot confirm. To be designed.

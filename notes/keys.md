@@ -1,7 +1,7 @@
 # Keys
 > Summary: Why a thing has one data key and how that stays right: derived and sealed keys, sealing to actors, the seeds of an actor's keys, what counts, history, grants without history, stores that need no key, what was tried and fails.
 
-Rules: spec/keys.md for the keys of things, spec/actors.md for those of actors. Who gets an actor's keys and who replaces them is to change: core/test/actor-model/README.md, The keys of an actor. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/perm.md, The engine). Models: core/keys/src/tests/walks.rs, core/test/tla/README.md. Open: issues/keys-after-the-build.md, issues/keys-between-nested-actors.md.
+Rules: spec/keys.md for the keys of things, spec/actors.md for those of actors. Who gets an actor's keys and who replaces them is to change: core/test/actor-model/README.md, The keys of an actor. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/perm.md, The engine). Models: core/keys/src/tests/walks.rs, core/test/tla/README.md. Open: issues/data-key-gaps.md, issues/keys-between-nested-actors.md.
 
 **Principle: one key per thing, sealed to every actor that reads it; whoever writes brings the seals to what the grants ask.** Nothing else a role gives is secret: sync, write and admin are judged by the grants, which everyone with a role may read.
 
@@ -42,7 +42,7 @@ Each key of a thing's actor has its seed on the thing, sealed to the actors with
 - **A key's ID binds a check on its secret**, so a false secret handed on in an entry is told apart with the record long gone.
 
 ## Grants without history
-Rules: spec/keys.md §8, §11. They reach one thing deep: who is let in so on the thing behind an actor still reads the past of what the actor reads (issues/history-less-grant.md).
+Rules: spec/keys.md §8, §11. They reach one thing deep: who is let in so on the thing behind an actor still reads the past of what the actor reads (issues/design-pass.md).
 - **What a newcomer gets**: the current state, never a commit from before. A document shows its finished text; a chat no past message but its settings and name. To hide existing content while showing new additions is not offered. Showing history later is a later grant with history.
 - **Revoked and added again**, it keeps what it read before, and never gets what was written between.
 - Content written beside the grant, by a writer that had not heard of it, reaches the newcomer once a writer holding that content syncs.
