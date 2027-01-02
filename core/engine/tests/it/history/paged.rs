@@ -83,6 +83,15 @@ fn an_undo_at_a_key_of_two_records() {
     check_in_pages(&steps, |n| assert_eq!(n.value(THING, ON[0]), Some(was.clone())));
 }
 
+// spec/history.md §14, spec/crdt.md §5.6: an edit at a key whose writer had not seen another's record of it, made before: an undo of the
+// edit brings back what both read as.
+#[test]
+fn an_undo_at_a_key_put_by_two_at_once() {
+    let at = |who: Who, name, op| who.write(ON[0], Some(name), vec![key("k")], op);
+    let steps = [vec![A.keeps(u64::MAX), at(B, "one", Op::Set(Value::Int(1))), apart(B)], vec![at(C, "two", Op::Put(Value::Int(2))), at(B, "last", Op::Set(Value::Int(3))), meet(), B.undoes("last")]].concat();
+    check(&play(&steps), |n| assert_eq!(n.value(THING, ON[0]), Some(Value::Map([(s("k"), Value::Int(2))].into()))));
+}
+
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
 #[test]
 fn a_false_copy_in_a_fill() {
