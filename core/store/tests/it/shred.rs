@@ -372,3 +372,115 @@ fn what_a_staged_transaction_shreds_is_erased_by_the_landing() {
     assert!(!recoverable(&mut s, &dev, b"STAGED-SECRET"));
     assert!(recoverable(&mut s, &dev, b"public"));
 }
+
+/// Entries of `near_merging`'s table, every third of them held.
+const N: u32 = 120;
+
+fn near_key(i: u32) -> String {
+    format!("{i:04}{}", "k".repeat(30))
+}
+
+fn near_mark(v: &str, i: u32) -> String {
+    format!("{v}-{i:04}-MARK")
+}
+
+fn near_table(t: &mut osis_store::Transaction<'_>) -> osis_store::Table {
+    t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap()
+}
+
+/// A recording device with a table whose pages are all near empty, so that a removal merges two; each entry was "old" (`near_mark`)
+/// and is "new", rewritten unshredded.
+fn near_merging() -> (MemDevice, SeededRng) {
+    let (dev, mut rng, mut s) = recorded();
+    commit(&mut s, &mut rng, |t| {
+        let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
+        (0..N).for_each(|i| assert!(t.table_put(tb, near_key(i).as_bytes(), vec![1; 24], Shred::No).unwrap()));
+    });
+    commit(&mut s, &mut rng, |t| {
+        let tb = near_table(t);
+        (0..N).filter(|i| i % 3 != 0).for_each(|i| assert!(t.table_remove(tb, near_key(i).as_bytes(), Shred::No).unwrap()));
+    });
+    for v in ["old", "new"] {
+        commit(&mut s, &mut rng, |t| {
+            let tb = near_table(t);
+            (0..N).step_by(3).for_each(|i| assert!(!t.table_put(tb, near_key(i).as_bytes(), near_mark(v, i).into(), Shred::No).unwrap()));
+        });
+    }
+    (dev, rng)
+}
+
+// notes/local-store.md, Shred semantics: a shredded removal erases the earlier versions of every page it writes or deletes, both
+// that it merges among them, and where the power goes at any of its writes, once it is done again. What the page merged into had
+// replaced unshredded stayed in its freed versions otherwise.
+#[test]
+fn a_shredded_removal_that_merges_pages_erases_the_earlier_versions_of_both() {
+    let (dev, mut rng) = near_merging();
+    let (key, mark, table) = (near_key, near_mark, near_table);
+    let units = |d: &MemDevice| osis_store::Backend::scan_prefix(&d.backend, b"u", usize::MAX).unwrap().len();
+    // the first entry, whose page takes in the next one, and the last, whose page goes into the one before: each with an entry
+    // of that other page
+    for (gone, other) in [(0, 21), (N - 3, N - 21)] {
+        for n in 0.. {
+            let dev = dev.copy();
+            let mut s = reopen(&dev);
+            let before = units(&dev);
+            let found = |s: &mut Store, m: String| recoverable(s, &dev, m.as_bytes());
+            assert!(found(&mut s, mark("old", gone)) && found(&mut s, mark("old", other)));
+            let remove = |s: &mut Store, rng: &mut SeededRng| {
+                let mut t = s.transaction(rng)?;
+                let tb = table(&mut t);
+                assert!(t.table_remove(tb, key(gone).as_bytes(), Shred::Yes)?);
+                t.commit()
+            };
+            dev.faults.at(n, osis_store::Fault::Crash);
+            let crashed = remove(&mut s, &mut rng).is_err();
+            dev.faults.revive();
+            if crashed {
+                drop(s);
+                s = reopen(&dev);
+                let mut t = s.transaction(&mut rng).unwrap();
+                let tb = table(&mut t);
+                let left = t.table_get(tb, key(gone).as_bytes()).unwrap().is_some();
+                drop(t);
+                if left {
+                    remove(&mut s, &mut rng).unwrap();
+                }
+            }
+            assert!(units(&dev) < before, "merged");
+            for m in [mark("old", gone), mark("new", gone), mark("old", other)] {
+                assert!(!found(&mut s, m.clone()), "{m}, power lost at write {n}: {crashed}");
+            }
+            assert!(found(&mut s, mark("new", other)), "what stands is read");
+            if !crashed {
+                assert!(n > 2, "{n}");
+                break;
+            }
+        }
+    }
+}
+
+// notes/local-store.md, Shred semantics: an entry that an unshredded removal beside it moved to another page is erased by a
+// shredded write of it, in the page it was moved from too.
+#[test]
+fn an_entry_moved_by_a_merge_is_erased_where_it_was() {
+    let (dev, mut rng) = near_merging();
+    for i in (0..N).step_by(3) {
+        for j in [i.checked_sub(3), Some(i + 3)].into_iter().flatten().filter(|j| *j < N) {
+            let dev = dev.copy();
+            let mut s = reopen(&dev);
+            commit(&mut s, &mut rng, |t| {
+                let tb = near_table(t);
+                assert!(t.table_remove(tb, near_key(i).as_bytes(), Shred::No).unwrap());
+            });
+            // (a removal would merge again, and erase more)
+            commit(&mut s, &mut rng, |t| {
+                let tb = near_table(t);
+                assert!(!t.table_put(tb, near_key(j).as_bytes(), b"public".to_vec(), Shred::Yes).unwrap());
+            });
+            let found = attack(&mut s, &dev);
+            for v in ["old", "new"] {
+                assert!(!found.iter().any(|p| contains(p, near_mark(v, j).as_bytes())), "{v} {j}, after {i}");
+            }
+        }
+    }
+}
