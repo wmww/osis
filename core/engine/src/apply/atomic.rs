@@ -358,11 +358,16 @@ impl OwnedSet {
         set
     }
     /// Whether `f` holds a write of theirs (`Fragment::remove_gone` changes it; a record of
-    /// another's writes keyed by their dot is none).
+    /// another's writes keyed by their dot is none). A piece of a body in pages has places that hold nothing in it, which any
+    /// removal clears: those are no write of theirs.
     fn held_in(&self, f: &Fragment) -> bool {
-        let mut g = f.clone();
-        g.remove_gone(&|d| self.owns(d));
-        g != *f
+        let without = |gone: &dyn Fn(&osis_crdt::Dot) -> bool| {
+            let mut g = f.clone();
+            g.remove_gone(gone);
+            g
+        };
+        let g = without(&|d| self.owns(d));
+        g != *f && g != without(&|_| false)
     }
     /// `Owned::owns` of any of them.
     fn owns(&self, d: &osis_crdt::Dot) -> bool {
