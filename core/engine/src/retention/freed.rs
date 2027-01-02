@@ -96,7 +96,6 @@ impl Fact for FreedRows {
     const PREFIX: &'static [u8] = b"fl/";
     type Map = JMap<(BlobId, Tid), Arc<Freed>>;
     type By = JSetMap<Tid, BlobId>;
-    const SHRED: bool = true;
     fn by((b, t): &(BlobId, Tid), _: &Arc<Freed>) -> Vec<(Tid, BlobId)> {
         vec![(*t, *b)]
     }

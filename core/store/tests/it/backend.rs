@@ -182,14 +182,14 @@ mod file {
 // check: who reads one checks it by its name. The panics redb makes of the file are printed.)
 #[test]
 fn a_damaged_file_fails_and_never_panics() {
-    use osis_store::{Error, FileRoot, RedbBackend, Shred, Store};
+    use osis_store::{Error, FileRoot, RedbBackend, Store};
     let dir = temp_dir("damaged");
     let (db, root) = (dir.join("db"), dir.join("root"));
     let mut rng = osis_crypto::SeededRng::from_u64(0);
     let mut s = Store::create(Box::new(RedbBackend::open(&db).unwrap()), Box::new(FileRoot::new(root.clone())), Default::default(), &mut rng).unwrap();
     for round in 0..4u8 {
         crate::common::commit(&mut s, &mut rng, |t| {
-            (0..200u8).for_each(|i| t.put_local(&[i], &[round; 600], Shred::No).unwrap());
+            (0..200u8).for_each(|i| t.put_local(&[i], &[round; 600]).unwrap());
             t.put_blob(&osis_base::BlobId([round; 32]), vec![round; 100_000]).unwrap();
         });
     }
@@ -201,7 +201,7 @@ fn a_damaged_file_fails_and_never_panics() {
         s.view()?.read(|t| t.get_blob(&osis_base::BlobId([1; 32])))?;
         let mut t = s.transaction(rng)?;
         let rows = t.scan_local(b"", b"", usize::MAX)?;
-        t.put_local(b"new", b"row", Shred::Yes)?;
+        t.put_local(b"new", b"row")?;
         t.commit()?;
         Ok(rows.len() == 200 && rows.iter().all(|(_, v)| v == &[3; 600]))
     };
@@ -286,7 +286,7 @@ impl redb::StorageBackend for BadReads {
 // every call after it, and the next commit lands all the same, though views of before live on
 #[test]
 fn a_read_failing_at_a_view_does_not_close_the_store() {
-    use osis_store::{MemoryRoot, Shred, Store};
+    use osis_store::{MemoryRoot, Store};
     let dir = temp_dir("bad-read");
     let bad = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let open = || Box::new(BadReads::open(&dir, &bad, &Beside::default()));
@@ -299,7 +299,7 @@ fn a_read_failing_at_a_view_does_not_close_the_store() {
     let (v, other) = (s.view().unwrap(), s.view().unwrap());
     bad.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!((0..40).any(|n| v.read(|t| t.get_blob(&id(n))).is_err()), "every blob cached");
-    crate::common::commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::No).unwrap());
+    crate::common::commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v").unwrap());
     assert!(!s.closed());
     assert!(v.failed() && other.failed() && v.read(|t| t.get_blob(&id(39))).is_err(), "they hold the file no more");
     assert_eq!(s.view().unwrap().read(|t| t.get_blob(&id(39))).unwrap(), Some(vec![39; 100_000]));

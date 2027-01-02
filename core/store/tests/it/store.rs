@@ -22,7 +22,7 @@ fn transactions_commit_or_abort() {
         let mut t = s.transaction(&mut rng).unwrap();
         assert_eq!(t.get_aspect(&t1, &a).unwrap(), None);
         t.put_aspect(&t1, &a, &unit, Shred::No).unwrap();
-        t.put_local(b"secret", b"secret", Shred::No).unwrap();
+        t.put_local(b"secret", b"secret").unwrap();
         t.commit().unwrap();
         drop(s);
         let mut s = reopen(&*dev);
@@ -74,8 +74,8 @@ fn pending_commits() {
     assert_eq!(t.get_pending(&CommitId([6; 32])).unwrap(), Some(Pending { kind: PendingKind::Parked, verdict: Some([6; 32]), received: 1006, bytes: vec![6; 300] }));
     let page = t.pending(Some(&CommitId([4; 32])), 3).unwrap();
     assert_eq!(page.iter().map(|(c, _)| c.0[0]).collect::<Vec<_>>(), vec![5, 6, 7]);
-    assert!(t.remove_pending(&CommitId([5; 32]), Shred::No).unwrap());
-    assert!(!t.remove_pending(&CommitId([5; 32]), Shred::No).unwrap());
+    assert!(t.remove_pending(&CommitId([5; 32])).unwrap());
+    assert!(!t.remove_pending(&CommitId([5; 32])).unwrap());
     t.commit().unwrap();
     let mut t = s.transaction(&mut rng).unwrap();
     assert_eq!(t.pending(None, 100).unwrap().len(), 9);
@@ -88,14 +88,14 @@ fn shredded_drops_rotate_once() {
     let (_dev, mut rng, mut s) = fresh(cfg());
     let mut t = s.transaction(&mut rng).unwrap();
     for b in 0..20u8 {
-        t.put_local(&[b"a/", &[b][..]].concat(), &[b; 49], Shred::No).unwrap();
+        t.put_local(&[b"a/", &[b][..]].concat(), &[b; 49]).unwrap();
     }
-    t.put_local(b"b/0", &[0xee; 49], Shred::No).unwrap();
+    t.put_local(b"b/0", &[0xee; 49]).unwrap();
     t.commit().unwrap();
     let e = s.rotation();
     let mut t = s.transaction(&mut rng).unwrap();
-    assert!(t.remove_local(b"a/\x03", Shred::Yes).unwrap());
-    assert!(t.remove_local(b"b/0", Shred::Yes).unwrap());
+    assert!(t.remove_local(b"a/\x03").unwrap());
+    assert!(t.remove_local(b"b/0").unwrap());
     t.commit().unwrap();
     assert_eq!(s.rotation(), e + 1, "one rotation for the whole transaction");
     let mut t = s.transaction(&mut rng).unwrap();
@@ -150,7 +150,7 @@ fn a_durable_write_is_a_write() {
     let (_dev, mut rng, mut s) = fresh(cfg());
     let mut t = s.transaction(&mut rng).unwrap();
     assert!(!t.wrote());
-    t.put_local(b"k", b"v", Shred::No).unwrap();
+    t.put_local(b"k", b"v").unwrap();
     assert!(t.wrote());
 }
 
@@ -161,9 +161,9 @@ fn the_same_bytes_again_over_a_memory_row_move_no_reader() {
     let (_dev, mut rng, mut s) = fresh(cfg());
     let mut t = s.transaction(&mut rng).unwrap();
     t.set_memory(true);
-    t.put_local(b"k", b"v", Shred::No).unwrap();
+    t.put_local(b"k", b"v").unwrap();
     let stamp = t.local_stamp(b"k");
-    t.put_local(b"k", b"v", Shred::No).unwrap();
+    t.put_local(b"k", b"v").unwrap();
     assert_eq!(t.local_stamp(b"k"), stamp);
 }
 
@@ -176,8 +176,8 @@ fn removals_say_what_went() {
     t.table_put(tb, b"k", b"v".to_vec(), Shred::No).unwrap();
     t.commit().unwrap();
     let mut t = s.transaction(&mut rng).unwrap();
-    assert!(t.table_remove(tb, b"k", Shred::No).unwrap(), "a durable row");
-    assert!(!t.table_remove(tb, b"k", Shred::No).unwrap(), "gone");
+    assert!(t.table_remove(tb, b"k").unwrap(), "a durable row");
+    assert!(!t.table_remove(tb, b"k").unwrap(), "gone");
     let id = BlobId([5; 32]);
     t.set_memory(true);
     t.put_blob(&id, vec![1]).unwrap();
@@ -258,13 +258,13 @@ fn rollback_keeps_committed_blob() {
         let id = BlobId([7; 32]);
         let mut t = s.transaction(&mut rng).unwrap();
         t.put_blob(&id, vec![9; 50]).unwrap();
-        t.put_local(b"x", b"1", Shred::No).unwrap();
+        t.put_local(b"x", b"1").unwrap();
         t.commit().unwrap();
         let mut t = s.transaction(&mut rng).unwrap();
         if shredding {
             // Crash after the shredding commit's first batch: rolled back on open.
             t.put_blob(&id, vec![9; 50]).unwrap();
-            t.put_local(b"x", b"2", Shred::Yes).unwrap();
+            t.put_local(b"x", b"2").unwrap();
             dev.faults.at(1, Fault::Crash);
             assert!(t.commit().is_err());
             dev.faults.revive();
@@ -291,7 +291,7 @@ fn a_staged_commit_walks_nothing_staged_before_it() {
         walked();
         let decoded = s.pages_decoded();
         for i in 0..n {
-            commit(&mut s, &mut rng, |t| t.put_local(&i.to_be_bytes(), &[1; 40], Shred::No).unwrap());
+            commit(&mut s, &mut rng, |t| t.put_local(&i.to_be_bytes(), &[1; 40]).unwrap());
         }
         let commits = walked();
         Store::land(&mut [&mut s], &mut rng).unwrap();
@@ -312,7 +312,7 @@ fn crash_during_create() {
         dev.faults.at(n, Fault::Crash);
         let make = |rng: &mut SeededRng| {
             let [mut s] = Store::create_parts(dev.backend(), dev.root(), cfg(), rng)?;
-            commit(&mut s, rng, |t| t.put_local(b"first", b"v", Shred::No).unwrap());
+            commit(&mut s, rng, |t| t.put_local(b"first", b"v").unwrap());
             Store::land(&mut [&mut s], rng).map(|()| s)
         };
         let crashed = make(&mut rng).map(drop);
@@ -326,7 +326,7 @@ fn crash_during_create() {
             s => s.unwrap(),
         };
         assert_eq!(s.transaction(&mut rng).unwrap().get_local(b"first").unwrap(), Some(b"v".to_vec()), "crash at {n}");
-        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::No).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v").unwrap());
         if crashed.is_ok() {
             break;
         }
@@ -342,8 +342,8 @@ fn a_store_missing_a_part_is_told_and_left() {
     let mut rng = SeededRng::from_u64(0);
     let mut s = Store::create(Box::new(b.clone()), Box::new(r.clone()), cfg(), &mut rng).unwrap();
     let old = b.copy();
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::Yes).unwrap());
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"w", Shred::Yes).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v").unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"w").unwrap());
     drop(s);
     let rows = b.dump();
     let open = |b: &MemoryBackend, r: &MemoryRoot| Store::open(Box::new(b.clone()), Box::new(r.clone()), cfg()).err();
@@ -369,7 +369,7 @@ fn memory_overlay_rows() {
     let unit = AspectUnit { state: b"m".to_vec() };
     {
         let mut t = s.transaction(&mut rng).unwrap();
-        t.put_local(b"z/1", b"durable", Shred::No).unwrap();
+        t.put_local(b"z/1", b"durable").unwrap();
         t.put_aspect(&t1, &b, &unit, Shred::No).unwrap();
         t.commit().unwrap();
     }
@@ -379,7 +379,7 @@ fn memory_overlay_rows() {
     {
         let mut t = s.transaction(&mut rng).unwrap();
         t.set_memory(true);
-        t.put_local(b"z/2", b"memory", Shred::No).unwrap();
+        t.put_local(b"z/2", b"memory").unwrap();
         t.put_aspect(&t1, &a, &unit, Shred::No).unwrap();
         t.put_blob(&BlobId([7; 32]), b"blob".to_vec()).unwrap();
         t.table_put(ix, b"k2", b"m".to_vec(), Shred::No).unwrap();
@@ -392,7 +392,7 @@ fn memory_overlay_rows() {
         // a memory-class aspect's rows stay memory in a durable-mode transaction
         let mut t = s.transaction(&mut rng).unwrap();
         t.reserve_counters(&t1, &a, &[7u8; 16], 3).unwrap();
-        t.put_local(b"z/3", b"durable", Shred::No).unwrap();
+        t.put_local(b"z/3", b"durable").unwrap();
         t.table_put(ix, b"k1", b"d".to_vec(), Shred::No).unwrap();
         t.table_put(ix, b"k3", b"d".to_vec(), Shred::No).unwrap();
         let keys: Vec<_> = t.scan_local(b"z/", b"", 10).unwrap().into_iter().map(|(k, _)| k).collect();
@@ -407,15 +407,15 @@ fn memory_overlay_rows() {
         // dropped: the memory changes roll back
         let mut t = s.transaction(&mut rng).unwrap();
         t.set_memory(true);
-        t.put_local(b"z/4", b"memory", Shred::No).unwrap();
-        assert!(t.remove_local(b"z/2", Shred::No).unwrap());
+        t.put_local(b"z/4", b"memory").unwrap();
+        assert!(t.remove_local(b"z/2").unwrap());
         // a whole memory table dropped and a new one made, read back in the same transaction
         t.drop_table(&t1, &a, 0).unwrap();
         assert_eq!(t.table(&t1, &a, 0).unwrap(), None);
         let tab = t.create_table(&t1, &a, 1).unwrap();
         t.table_put(tab, b"n", b"1".to_vec(), Shred::No).unwrap();
         assert_eq!(t.table_get(tab, b"n").unwrap(), Some(b"1".to_vec()));
-        assert!(t.table_remove(ix, b"k2", Shred::No).unwrap());
+        assert!(t.table_remove(ix, b"k2").unwrap());
     }
     {
         let mut t = s.transaction(&mut rng).unwrap();
@@ -462,7 +462,7 @@ fn memory_rows_never_spill() {
     for i in 0..200u32 {
         t.table_put(tb, &i.to_be_bytes(), vec![1; 300], Shred::No).unwrap();
         t.table_put(ix, &i.to_be_bytes(), vec![2; 300], Shred::No).unwrap();
-        t.put_local(&[b"m/".as_slice(), &i.to_be_bytes()].concat(), &[3; 300], Shred::No).unwrap();
+        t.put_local(&[b"m/".as_slice(), &i.to_be_bytes()].concat(), &[3; 300]).unwrap();
         t.put_blob(&BlobId([i as u8; 32]), vec![4; 300]).unwrap();
     }
     t.commit().unwrap();
@@ -546,22 +546,22 @@ fn failed_commit_reports_its_outcome_on(dev: &dyn Device) {
     let name = dev.name();
     let mut rng = SeededRng::from_u64(0);
     let mut s = create(dev, &mut rng);
-    // writes `k`, removing `gone` when `shred` is given
-    let put = |s: &mut Store, rng: &mut SeededRng, k: &[u8], shred: Option<Shred>| {
+    // writes `k`, and where `shred` removes `gone`
+    let put = |s: &mut Store, rng: &mut SeededRng, k: &[u8], shred: bool| {
         let mut t = s.transaction(rng).unwrap();
         let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
         t.table_put(tb, k, k.to_vec(), Shred::No).unwrap();
-        if let Some(shred) = shred {
-            t.table_remove(tb, b"gone", shred).unwrap();
+        if shred {
+            t.table_remove(tb, b"gone").unwrap();
         }
         t.commit()
     };
-    put(&mut s, &mut rng, b"gone", None).unwrap();
-    for (n, shred) in [(0, Shred::No), (0, Shred::Yes), (1, Shred::Yes), (2, Shred::Yes)] {
+    put(&mut s, &mut rng, b"gone", false).unwrap();
+    for (n, shred) in [(0, false), (0, true), (1, true), (2, true)] {
         dev.faults().at(n, Fault::Fail);
         // a shredding commit writes batch A, the root (its commit point), then batch B
         let landed = n == 2;
-        assert_eq!(put(&mut s, &mut rng, b"failed", Some(shred)).is_ok(), landed, "{name}: fault at {n}");
+        assert_eq!(put(&mut s, &mut rng, b"failed", shred).is_ok(), landed, "{name}: fault at {n}");
         assert!(s.closed() && s.transaction(&mut rng).err() == Some(Error::Broken), "{name}: fault at {n}: closed");
         drop(s);
         s = reopen(dev);
@@ -570,7 +570,7 @@ fn failed_commit_reports_its_outcome_on(dev: &dyn Device) {
         assert_eq!(t.table_get(tb, b"failed").unwrap().is_some(), landed, "{name}: fault at {n}");
         assert_eq!(t.table_get(tb, b"gone").unwrap().is_some(), !landed, "{name}: fault at {n}");
         if landed {
-            t.table_remove(tb, b"failed", Shred::No).unwrap();
+            t.table_remove(tb, b"failed").unwrap();
             t.table_put(tb, b"gone", vec![], Shred::No).unwrap();
         }
         t.commit().unwrap();
@@ -594,7 +594,7 @@ fn failed_commit_reports_its_outcome_on(dev: &dyn Device) {
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_get(tb, &[b'x', 0]).unwrap(), None);
     drop(t);
-    put(&mut s, &mut rng, b"after", None).unwrap();
+    put(&mut s, &mut rng, b"after", false).unwrap();
     drop(s);
     let mut s = reopen(dev);
     let mut t = s.transaction(&mut rng).unwrap();
@@ -796,15 +796,15 @@ fn step_writes(t: &mut osis_store::Transaction<'_>) {
     for i in 0..40u32 {
         t.table_put(tb, &i.to_be_bytes(), vec![3; 40], Shred::No).unwrap();
     }
-    t.table_remove(tb, &5u32.to_be_bytes(), Shred::Yes).unwrap();
-    t.put_local(b"a", b"step", Shred::Yes).unwrap();
-    t.remove_local(b"b", Shred::No).unwrap();
+    t.table_remove(tb, &5u32.to_be_bytes()).unwrap();
+    t.put_local(b"a", b"step").unwrap();
+    t.remove_local(b"b").unwrap();
     t.put_blob(&BlobId([2; 32]), vec![2; 300]).unwrap();
     t.delete_blob(&BlobId([1; 32]));
     t.put_blob(&BlobId([3; 32]), vec![3; 10]).unwrap();
     t.reserve_counters(&tid(1), &ak("mem+.0"), b"n", 5).unwrap();
     t.set_memory(true);
-    t.put_local(b"m", b"memory row", Shred::No).unwrap();
+    t.put_local(b"m", b"memory row").unwrap();
     t.put_blob(&BlobId([4; 32]), vec![4; 10]).unwrap();
     t.create_table(&tid(2), &ak("x+.0"), 0).unwrap();
 }
@@ -820,7 +820,7 @@ fn savepoint_rollback_is_no_step() {
             let cfg = StoreConfig { spill_bytes: 600, ..cfg() };
             let mut s = Store::create(dev.backend(), dev.root(), cfg, &mut rng).unwrap();
             let mut t = s.transaction(&mut rng).unwrap();
-            t.put_local(b"b", b"before", Shred::No).unwrap();
+            t.put_local(b"b", b"before").unwrap();
             t.put_blob(&BlobId([1; 32]), vec![1; 50]).unwrap();
             t.commit().unwrap();
             let mut t = s.transaction(&mut rng).unwrap();
@@ -844,7 +844,7 @@ fn savepoint_rollback_is_no_step() {
                 assert!(!t.is_memory(), "memory mode restored");
             }
             // after the step: the transaction goes on
-            t.put_local(b"c", b"after", Shred::No).unwrap();
+            t.put_local(b"c", b"after").unwrap();
             t.table_put(tb, b"z", vec![9; 40], Shred::No).unwrap();
             t.commit().unwrap();
             out.push(observed(&mut s, &mut rng));
@@ -904,7 +904,7 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     let runs = || osis_base::costs::take().iter().filter(|x| x.0 == "test store read").map(|x| x.2).sum::<u64>();
     {
         let mut t = s.transaction(&mut rng).unwrap();
-        t.put_local(b"r/a", b"1", Shred::No).unwrap();
+        t.put_local(b"r/a", b"1").unwrap();
         let tb = t.create_table(&t1, &a, 0).unwrap();
         t.table_put(tb, b"k", b"v".to_vec(), Shred::No).unwrap();
         t.commit().unwrap();
@@ -913,15 +913,15 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     osis_base::costs::take();
     assert_eq!((ask(&mut t, 0), ask(&mut t, 1), ask(&mut t, 2)), (b"1".to_vec(), b"r/a1".to_vec(), b"v".to_vec()));
     assert_eq!(runs(), 3);
-    t.put_local(b"q/x", b"x", Shred::No).unwrap();
+    t.put_local(b"q/x", b"x").unwrap();
     t.put_aspect(&tid(2), &a, &AspectUnit { state: b"s".to_vec() }, Shred::No).unwrap();
     assert_eq!((ask(&mut t, 0), ask(&mut t, 1), ask(&mut t, 2)), (b"1".to_vec(), b"r/a1".to_vec(), b"v".to_vec()));
     assert_eq!(runs(), 0, "rows elsewhere");
-    t.put_local(b"r/b", b"2", Shred::No).unwrap();
+    t.put_local(b"r/b", b"2").unwrap();
     assert_eq!((ask(&mut t, 0), ask(&mut t, 1)), (b"1".to_vec(), b"r/a1r/b2".to_vec()));
     assert_eq!(runs(), 1, "a row under the scanned prefix");
     let sp = t.savepoint();
-    t.put_local(b"r/a", b"3", Shred::No).unwrap();
+    t.put_local(b"r/a", b"3").unwrap();
     assert_eq!(ask(&mut t, 0), b"3".to_vec());
     t.rollback_to(sp);
     assert_eq!(ask(&mut t, 0), b"1".to_vec());
@@ -934,13 +934,13 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     t.table_put(tb, b"k", b"w".to_vec(), Shred::No).unwrap();
     assert_eq!(ask(&mut t, 2), b"w".to_vec());
     assert_eq!(runs(), 1, "a row of the table, not the table's aspect unit");
-    t.put_local(b"r/a", b"4", Shred::No).unwrap();
+    t.put_local(b"r/a", b"4").unwrap();
     assert_eq!(ask(&mut t, 0), b"4".to_vec());
     drop(t);
     let mut t = s.transaction(&mut rng).unwrap();
     assert_eq!((ask(&mut t, 0), ask(&mut t, 2)), (b"1".to_vec(), b"v".to_vec()));
     assert_eq!(runs(), 3, "a write, and the abort of it and of a table row");
-    t.remove_local(b"r/a", Shred::No).unwrap();
+    t.remove_local(b"r/a").unwrap();
     assert_eq!((ask(&mut t, 0), ask(&mut t, 1)), (Vec::new(), Vec::new()));
     let tb = t.table(&t1, &a, 0).unwrap().unwrap();
     let rows: Memo<(), Vec<u8>> = Memo::new("test table rows");
@@ -952,12 +952,12 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     assert_eq!(runs(), 3, "a removal, a table dropped");
     t.commit().unwrap();
     let mut t = s.transaction(&mut rng).unwrap();
-    t.put_local(b"r/a", b"5", Shred::No).unwrap();
+    t.put_local(b"r/a", b"5").unwrap();
     assert_eq!(ask(&mut t, 0), b"5".to_vec());
     drop(t.suspend().unwrap());
     let mut t = s.transaction(&mut rng).unwrap();
     assert_eq!(ask(&mut t, 0), Vec::new(), "a transaction set aside and dropped");
-    t.put_local(b"r/a", b"6", Shred::No).unwrap();
+    t.put_local(b"r/a", b"6").unwrap();
     assert_eq!(ask(&mut t, 0), b"6".to_vec());
     dev.faults.at(0, Fault::Fail);
     assert!(t.commit().is_err());
@@ -979,7 +979,7 @@ fn aspects_are_their_units_keys() {
     t.put_aspect(&t1, &ak("m+.0"), &small, Shred::No).unwrap();
     t.put_aspect(&t1, &ak("gone.0"), &small, Shred::No).unwrap();
     t.put_aspect(&t2, &ak("a.0"), &small, Shred::No).unwrap();
-    t.remove_aspect(&t1, &ak("gone.0"), Shred::Yes).unwrap();
+    t.remove_aspect(&t1, &ak("gone.0")).unwrap();
     assert_eq!(t.aspects_of(&t1).unwrap(), vec![ak("a.0"), ak("b.0"), ak("m+.0")]);
     assert_eq!(t.all_aspects().unwrap(), vec![(t1, ak("a.0")), (t1, ak("b.0")), (t1, ak("m+.0")), (t2, ak("a.0"))]);
     t.commit().unwrap();
@@ -997,17 +997,17 @@ fn aspects_are_their_units_keys() {
 fn a_transaction_over_a_failed_read_commits_nothing() {
     let (backend, mut rng) = (MemoryBackend::new(), SeededRng::from_u64(0));
     let mut s = Store::create(Box::new(backend.clone()), Box::new(MemoryRoot::new()), StoreConfig { unit_cache_bytes: 0, ..cfg() }, &mut rng).unwrap();
-    commit(&mut s, &mut rng, |t| t.put_local(b"a", b"1", Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"a", b"1").unwrap());
     let mut t = s.transaction(&mut rng).unwrap();
     let sp = t.savepoint();
     backend.faults().fail_read(1, false);
     assert!(t.get_local(b"a").is_err());
     t.rollback_to(sp);
-    t.put_local(b"b", b"2", Shred::No).unwrap();
+    t.put_local(b"b", b"2").unwrap();
     assert_eq!(t.commit(), Err(Error::Backend(osis_store::BackendError::Fault)));
     assert!(!s.closed());
     commit(&mut s, &mut rng, |t| {
         assert_eq!((t.get_local(b"a").unwrap(), t.get_local(b"b").unwrap()), (Some(b"1".to_vec()), None));
-        t.put_local(b"b", b"3", Shred::No).unwrap();
+        t.put_local(b"b", b"3").unwrap();
     });
 }

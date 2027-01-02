@@ -27,7 +27,6 @@ impl Fact for Bodies {
     const PREFIX: &'static [u8] = b"br/";
     type Map = JMap<CommitId, Arc<Vec<Body>>>;
     type By = ();
-    const SHRED: bool = true;
 }
 
 /// A counted body: part `ai` of its commit, and each reference and link it holds as written, with how often.

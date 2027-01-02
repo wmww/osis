@@ -32,7 +32,6 @@ use osis_engine::Engine;
 use osis_blob::{DialHint, Link, ShareLink};
 use osis_engine::sync::By;
 use crate::opens::Name;
-use osis_store::Shred;
 use std::collections::BTreeSet;
 
 const ROWS: &[u8] = b"r/";
@@ -243,7 +242,7 @@ impl Redemptions {
         }
         let p = Pending { link: link.clone(), since: cx.now, held_from, joined: None };
         let row = p.encode()?;
-        cx.store.with_tx(|t| t.put_local(&k.row(), &row, Shred::Yes))?;
+        cx.store.with_tx(|t| t.put_local(&k.row(), &row))?;
         self.follow(cx, k, p)?;
         Ok(Waiting::Pending)
     }
@@ -302,7 +301,7 @@ impl Redemptions {
                     self.ready.unwant(&k);
                     let p = Pending { joined: Some(c), ..p };
                     let row = p.encode()?;
-                    cx.store.with_tx(|t| t.put_local(&k.row(), &row, Shred::Yes))?;
+                    cx.store.with_tx(|t| t.put_local(&k.row(), &row))?;
                     self.pending.insert(k, p);
                     self.held.want(k);
                     acted = true;
@@ -327,7 +326,7 @@ impl Redemptions {
             let Some((_, false)) = self.kept.try_settle(&k, || peers_kept(cx.engine, &k))? else { continue };
             self.kept.unwant(&k);
             self.kept_peers.remove(&k);
-            cx.store.with_tx(|t| t.remove_local(&peers_row(&k), Shred::No))?;
+            cx.store.with_tx(|t| t.remove_local(&peers_row(&k)))?;
             acted = true;
         }
         Ok(acted)
@@ -339,7 +338,7 @@ impl Redemptions {
         let old = all.len();
         all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
         if all.len() != old {
-            cx.store.with_tx(|x| x.put_local(&peers_row(&t), &encode_peers(&all), Shred::No))?;
+            cx.store.with_tx(|x| x.put_local(&peers_row(&t), &encode_peers(&all)))?;
             self.kept_peers.insert(t, all);
         }
         if !self.kept.wants(&t) {
@@ -356,7 +355,7 @@ impl Redemptions {
         unfollow(cx, k)?;
         let target = p.link.target();
         let keep = !peers(&p.link).is_empty() && peers_kept(cx.engine, &target)?;
-        cx.store.with_tx(|t| t.remove_local(&k.row(), Shred::Yes))?;
+        cx.store.with_tx(|t| t.remove_local(&k.row()))?;
         if keep {
             self.keep_peers(cx, target, peers(&p.link))?;
         }

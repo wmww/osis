@@ -27,7 +27,7 @@ fn snapshot(s: &mut Store) -> State {
 fn setup(s: &mut Store, rng: &mut SeededRng) {
     let mut t = s.transaction(rng).unwrap();
     for i in 0..30u8 {
-        t.put_local(&[b'k', i], &[i; 20], Shred::No).unwrap();
+        t.put_local_in(&[b'k', i], &[i; 20], Shred::No, false).unwrap();
     }
     let tb = t.create_table(&tid(1), &ak("t.0"), 0).unwrap();
     for i in 0..200u32 {
@@ -36,17 +36,19 @@ fn setup(s: &mut Store, rng: &mut SeededRng) {
     t.commit().unwrap();
 }
 
-/// Transaction shapes: 0 plain, 1 shredding, 2 large (spills) and shredding.
+/// Transaction shapes: 0 plain (it removes nothing), 1 shredding, 2 large (spills) and shredding.
 fn scenario(t: &mut Transaction, kind: u8) -> Result<(), Error> {
     let tb = t.table(&tid(1), &ak("t.0"), 0)?.unwrap();
     let shred = if kind == 0 { Shred::No } else { Shred::Yes };
     for i in 0..10u8 {
-        t.put_local(&[b'k', i], b"changed", shred)?;
+        t.put_local_in(&[b'k', i], b"changed", shred, false)?;
     }
-    t.remove_local(&[b'k', 20], shred)?;
-    t.put_local(b"new", b"value", Shred::No)?;
-    for i in (0..200u32).step_by(7) {
-        t.table_remove(tb, &i.to_be_bytes(), shred)?;
+    t.put_local_in(b"new", b"value", Shred::No, false)?;
+    if kind > 0 {
+        t.remove_local(&[b'k', 20])?;
+        for i in (0..200u32).step_by(7) {
+            t.table_remove(tb, &i.to_be_bytes())?;
+        }
     }
     if kind == 2 {
         for i in 1000..1300u32 {
@@ -115,7 +117,7 @@ fn crash_every_write(dev_name: &str, kind: u8) {
             assert_eq!(state == after, rooted, "kind {kind}: committed exactly when the new root is durable (crash at {n})");
         }
         // The store works on.
-        commit(&mut s, &mut rng, |t| t.put_local(b"later", b"x", Shred::Yes).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local_in(b"later", b"x", Shred::Yes, false).unwrap());
         drop(s);
         let mut s = reopen_cfg(&*dev);
         assert_eq!(snapshot(&mut s).0.iter().find(|(k, _)| k == b"later").map(|(_, v)| v.clone()), Some(b"x".to_vec()));
@@ -159,12 +161,12 @@ fn a_crashed_commit_takes_only_the_blobs_it_added() {
         0..16,
         |s, rng| commit(s, rng, |t| {
             t.put_blob(&old, vec![1; 40]).unwrap();
-            t.put_local(b"x", b"", Shred::No).unwrap();
+            t.put_local_in(b"x", b"", Shred::No, false).unwrap();
         }),
         |t, _| {
             t.put_blob(&old, vec![1; 40]).unwrap();
             t.put_blob(&new, vec![2; 40]).unwrap();
-            assert!(t.remove_local(b"x", Shred::Yes).unwrap());
+            assert!(t.remove_local(b"x").unwrap());
         },
         |k, t, _| {
             let landed = t.get_local(b"x").unwrap().is_none();
@@ -181,7 +183,7 @@ fn two(dev: &dyn Device, rng: &mut SeededRng) -> [Store; 2] {
     let [a, b] = &mut parts;
     Store::land(&mut [a, b], rng).unwrap();
     for s in &mut parts {
-        commit(s, rng, |t| t.put_local(b"old", b"value", Shred::No).unwrap());
+        commit(s, rng, |t| t.put_local_in(b"old", b"value", Shred::No, false).unwrap());
     }
     commit(&mut parts[1], rng, |t| t.put_blob(&osis_base::BlobId([1; 32]), vec![1; 40]).unwrap());
     parts
@@ -194,16 +196,16 @@ fn stage(parts: &mut [Store; 2], rng: &mut SeededRng, shred: [Shred; 2], large: 
     for round in 0..3u8 {
         for (s, shred) in parts.iter_mut().zip(shred) {
             let mut t = s.transaction(rng)?;
-            t.put_local(b"old", &[round], if round == 0 { shred } else { Shred::No })?;
+            t.put_local_in(b"old", &[round], if round == 0 { shred } else { Shred::No }, false)?;
             for i in 0..if large { 200u8 } else { 1 } {
-                t.put_local(&[b'n', i], &[round; 30], Shred::No)?;
+                t.put_local_in(&[b'n', i], &[round; 30], Shred::No, false)?;
             }
             t.commit()?;
             let mut t = s.transaction(rng)?;
             for i in 0..if large { 200u8 } else { 1 } {
-                t.put_local(&[b'n', i], b"aborted", Shred::Yes)?;
+                t.put_local_in(&[b'n', i], b"aborted", Shred::Yes, false)?;
             }
-            t.remove_local(b"old", Shred::Yes)?;
+            t.remove_local(b"old")?;
         }
     }
     let mut t = parts[1].transaction(rng)?;

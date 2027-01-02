@@ -721,7 +721,7 @@ pub fn write_full(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, f: Option<&Frag
         let mut set = PageSet::new(u32::try_from(i).map_err(|_| Error::Corrupt("state sets"))?, *salt, p.clone(), c.encoding());
         write_set(txn, t, kt, &mut set, c, &idx.nested(&p))?;
         if is_seq(&set) {
-            write_placement(txn, tid, ak, &mut set, c, Shred::No)?;
+            write_placement(txn, tid, ak, &mut set, c)?;
         }
         idx.sets.insert(p, set);
     }
@@ -757,7 +757,7 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
         let _s = osis_base::costs::span("state page write");
         let ds = c.elem_dots(r.0.as_ref(), r.1.as_ref());
         if r.0.is_some() && ds.is_empty() {
-            txn.table_remove(t, &key, shred)?;
+            txn.table_remove(t, &key)?;
             set.loaded.remove(&key);
             relink_prev(txn, t, set, &key, r.1.clone(), shred)?;
             continue;
@@ -829,11 +829,11 @@ pub fn write_changed(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
             let cur = c.seq_place_cached();
             let old = set.stored().cloned();
             let kept = match cur {
-                Some(cur) if old.is_some() || c.held_whole(&[]) => write_place(txn, tid, ak, set, &cur, old.as_ref(), shred)?,
+                Some(cur) if old.is_some() || c.held_whole(&[]) => write_place(txn, tid, ak, set, &cur, old.as_ref())?,
                 _ => false,
             };
             if !kept {
-                invalidate_placement(txn, tid, ak, set, shred)?;
+                invalidate_placement(txn, tid, ak, set)?;
             }
         }
     }

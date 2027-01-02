@@ -9,7 +9,6 @@ use crate::error::Result;
 use osis_base::{CommitId, Tid};
 use osis_commit::{Decoded, Header};
 use osis_crdt::Fragment;
-use osis_store::Shred;
 use std::collections::BTreeSet;
 
 /// Whether part `ai` of a commit (header `h`), held while it waits, is past its expiry: it goes
@@ -143,7 +142,7 @@ fn rewrite_stored(tx: &mut Tx<'_>, id: &CommitId, edit: impl FnOnce(&mut osis_co
     let changed = edit(&mut b);
     if changed {
         crate::per_unit::bodies::unseal_pending(tx, id, Some(&b))?;
-        tx.txn.remove_pending(id, Shred::Yes)?;
+        tx.txn.remove_pending(id)?;
         // its signatures unchanged: their verdict stays
         tx.txn.put_pending(id, kind, verdict, received, &b.encode(), b.header.ephemeral.is_some())?;
     }

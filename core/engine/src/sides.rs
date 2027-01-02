@@ -63,7 +63,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     let now = tx.core.perm.peek().kept();
     if now != tx.core.trusted.trusted {
-        tx.txn.put_local(records::SIDES, &written(&now).to_bytes(), osis_store::Shred::No)?;
+        tx.txn.put_local(records::SIDES, &written(&now).to_bytes())?;
         tx.core.trusted.trusted = now;
     }
     Ok(())

@@ -6,7 +6,7 @@
 use super::entries::{bytes_arrived, unref};
 use super::{Inner, rows};
 use osis_base::BlobId;
-use osis_store::{Error, Shred, Transaction};
+use osis_store::{Error, Transaction};
 use std::sync::Arc;
 
 type Res<T> = std::result::Result<T, Error>;
@@ -100,7 +100,7 @@ impl osis_store::CipherStore for Inner {
             if t.blob_len(id)?.is_none() {
                 t.put_blob(id, blob)?;
             }
-            t.put_local(&rows::engine_key(id), &[], Shred::No)?;
+            t.put_local(&rows::engine_key(id), &[])?;
             if fresh {
                 bytes_arrived(t, env, id)?;
             }
@@ -115,7 +115,7 @@ impl osis_store::CipherStore for Inner {
 
     fn release(&mut self, id: &BlobId) -> Res<()> {
         let release = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| {
-            t.remove_local(&rows::engine_key(id), Shred::No)?;
+            t.remove_local(&rows::engine_key(id))?;
             unref(t, env, id)
         };
         match self.in_memory(id)? {
@@ -158,7 +158,7 @@ impl osis_store::CipherStore for Inner {
     /// S is pulled anew from every source (`N/` marked as a move of class is), so the bodies it lacks are fetched again (spec/sync-judgement.md §4 Dropped bodies).
     fn refetch(&mut self, s: &crate::types::Unit) -> Res<()> {
         self.engine_tx(|t, env| {
-            t.put_local(&rows::anew_key(s), &[], Shred::No)?;
+            t.put_local(&rows::anew_key(s), &[])?;
             env.mem.anew.wrote_added(s, true, true);
             Ok(())
         })

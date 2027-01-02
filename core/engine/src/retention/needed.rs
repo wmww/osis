@@ -24,7 +24,6 @@ use crate::engine::{Core, Engine, State, Tx};
 use crate::error::Result;
 use osis_base::memo::{self, Verdicts};
 use osis_base::{ActorId, Tid};
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
@@ -523,7 +522,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
         tx.core.ix.needed.judged.remove(t);
         crate::waits::held::forget_thing(tx, t);
         if tx.core.created(t).is_some() {
-            tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
+            tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat())?;
             tx.core.ix.held.forget_record(t);
             tx.core.reach.forget(t);
         }

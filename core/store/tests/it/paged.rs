@@ -52,7 +52,7 @@ fn stream_and_positions() {
     // Positions (text dot -> position needs rank; position -> element needs nth).
     assert_eq!(t.table_rank(elems, b"key00000777").unwrap(), 777);
     assert_eq!(t.table_nth(elems, 1234).unwrap().unwrap().0, b"key00001234");
-    t.table_remove(elems, b"key00000010", Shred::Yes).unwrap();
+    t.table_remove(elems, b"key00000010").unwrap();
     assert_eq!(t.table_rank(elems, b"key00000777").unwrap(), 776);
     let bounded = t.table_range(elems, b"key00000005", Some(b"key00000012"), 100).unwrap();
     assert_eq!(bounded.len(), 6);

@@ -433,7 +433,7 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
         return Ok(false);
     }
     let key = [records::CREATED, t.as_bytes()].concat();
-    tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
+    tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()))?;
     tx.core.ix.held.create(rec);
     tx.core.update_perm();
     // judged once the pass that brought it ends (`retention::needed`)

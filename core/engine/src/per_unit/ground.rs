@@ -22,6 +22,7 @@ impl Fact for AspectMarks {
     const PREFIX: &'static [u8] = b"gm/";
     type Map = JMap<(Tid, Ak), u64>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// Per thing, its ground mark.
@@ -31,6 +32,7 @@ impl Fact for ThingMarks {
     const PREFIX: &'static [u8] = b"gt/";
     type Map = JMap<Tid, u64>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// The running durable transaction's end: each durable aspect a changed commit has a part on

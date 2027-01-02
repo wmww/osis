@@ -72,7 +72,7 @@ use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRng, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
 pub use held::Point;
-use osis_store::{Shred, Store};
+use osis_store::Store;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -1007,7 +1007,7 @@ impl Engine {
         // a new store: its (empty) persisted index is current
         e.stage();
         e.run(|tx| {
-            tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
+            tx.txn.put_local(records::SEED, &seed_bytes)?;
             crate::actors::loaded(tx.core);
             tx.core.update_perm();
             index::write_all(tx)
@@ -1076,13 +1076,13 @@ impl Engine {
     /// Writes a local record of the API layer.
     pub fn set_app_record(&mut self, name: &str, value: &[u8]) -> Result<()> {
         let k = [records::APP, name.as_bytes()].concat();
-        self.run(|tx| Ok(tx.txn.put_local(&k, value, Shred::No)?))
+        self.run(|tx| Ok(tx.txn.put_local(&k, value)?))
     }
 
     /// Drops a local record of the API layer.
     pub fn remove_app_record(&mut self, name: &str) -> Result<()> {
         let k = [records::APP, name.as_bytes()].concat();
-        self.run(|tx| Ok(tx.txn.remove_local(&k, Shred::No).map(drop)?))
+        self.run(|tx| Ok(tx.txn.remove_local(&k).map(drop)?))
     }
 
     /// The mint admin of `tid` (`None`: a thing minted with a key or an unknown thing).

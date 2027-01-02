@@ -42,6 +42,6 @@ impl Transaction<'_> {
 
     /// `unit` is named to nobody any more: its entry goes, shredded (its tid stays nowhere).
     pub fn held_forget(&mut self, unit: &[u8]) -> Result<(), Error> {
-        self.cat_erase(&[HELD, unit].concat()).map(drop)
+        self.cat_remove(&[HELD, unit].concat()).map(drop)
     }
 }

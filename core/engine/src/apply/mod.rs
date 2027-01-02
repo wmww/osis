@@ -39,7 +39,7 @@ use osis_base::{ActorId, ActingKey, Tid, BlobId, Classified, CommitId, CreationR
 use osis_crdt::Interner;
 use osis_crypto::dedup_secret;
 use osis_blob::BlobReader;
-use osis_store::{PendingKind, Shred};
+use osis_store::PendingKind;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -1184,7 +1184,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
         set_pending(tx, id, None);
         tx.core.touch();
         crate::per_unit::bodies::unseal_pending(tx, id, None)?;
-        tx.txn.remove_pending(id, Shred::Yes)?;
+        tx.txn.remove_pending(id)?;
         if !tx.core.ix.commits.contains_key(id) {
             crate::keys::forget_commit(&mut tx.core.st.ix, id);
         }
@@ -2140,11 +2140,11 @@ pub(crate) fn put_page_index(tx: &mut Tx<'_>, id: &CommitId, ai: usize, x: &osis
 /// Forgets the page index of part `ai` of commit `id` (its body goes), every part's with `None`.
 pub(crate) fn remove_page_index(tx: &mut Tx<'_>, id: &CommitId, ai: Option<usize>) -> Result<()> {
     match ai {
-        Some(ai) => drop(tx.txn.remove_local(&page_index_key(id, ai), osis_store::Shred::Yes)?),
+        Some(ai) => drop(tx.txn.remove_local(&page_index_key(id, ai))?),
         None => {
             let prefix = [crate::engine::records::PAGE_INDEX, &id.0[..]].concat();
             for (k, _) in tx.txn.scan_local(&prefix, &[], usize::MAX)? {
-                tx.txn.remove_local(&k, osis_store::Shred::Yes)?;
+                tx.txn.remove_local(&k)?;
             }
         }
     }

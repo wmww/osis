@@ -20,7 +20,6 @@ impl Fact for BlobRows {
     const PREFIX: &'static [u8] = b"bp/";
     type Map = JMap<BlobId, Arc<BlobOf>>;
     type By = JSetMap<CommitId, BlobId>;
-    const SHRED: bool = true;
     fn by(b: &BlobId, row: &Arc<BlobOf>) -> Vec<(CommitId, BlobId)> {
         vec![(row.commit, *b)]
     }

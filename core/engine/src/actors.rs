@@ -18,7 +18,6 @@ use crate::apply::Lack;
 use osis_base::{ActorId, ActingKey, ActingKeyId, ActorRecord, BlobId, SuccessionId, Value};
 use osis_commit::{Record, RecordId, SignedSuccession};
 use osis_perm::InnerAuthor;
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -301,7 +300,7 @@ pub(crate) fn learn(tx: &mut Tx<'_>, r: Record) -> Result<bool> {
             if !h.signed.tells(&sealed) {
                 return Err(Error::BadInput("told other than the succession says"));
             }
-            tx.txn.put_local(&told_row(&s), &sealed, Shred::No)?;
+            tx.txn.put_local(&told_row(&s), &sealed)?;
             tx.core.ix.tolds.put(Tolds(()), s, None);
             h.signed.actor()
         }
@@ -385,7 +384,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
                 if let Some((b, len)) = made {
                     tx.blobs.unmade(&b, None, len, false);
                 }
-                tx.txn.remove_local(&told_row(&s), Shred::No)?;
+                tx.txn.remove_local(&told_row(&s))?;
             }
             if gone {
                 tx.core.ix.successions.take(Successions(()), &s);

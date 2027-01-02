@@ -69,10 +69,10 @@ pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
         match tx.core.ix.gone.get(&(tid, ak.clone())) {
             Some(list) => {
                 let list: Vec<Owned> = list.iter().cloned().collect();
-                tx.txn.put_local_in(&records::aspect_key(records::GONE, &tid, &ak), &enc(&list), Shred::No, ak.ephemeral())?;
+                tx.txn.put_local_in(&records::aspect_key(records::GONE, &tid, &ak), &enc(&list), Shred::Yes, ak.ephemeral())?;
             }
             None => {
-                tx.txn.remove_local(&records::aspect_key(records::GONE, &tid, &ak), Shred::No)?;
+                tx.txn.remove_local(&records::aspect_key(records::GONE, &tid, &ak))?;
             }
         }
     }

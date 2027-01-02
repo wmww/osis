@@ -57,6 +57,6 @@ pub(crate) fn put(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize, 
 /// Forgets the leftover of part `ai` of `c`, shredded.
 pub(crate) fn remove(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<()> {
     tx.core.work.dating.rewrote((*tid, ak.clone()), *c);
-    tx.txn.remove_local(&records::leftover_key(tid, ak, c, ai), Shred::Yes)?;
+    tx.txn.remove_local(&records::leftover_key(tid, ak, c, ai))?;
     Ok(())
 }

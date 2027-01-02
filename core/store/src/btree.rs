@@ -3,7 +3,7 @@
 //! first key exactly and its entry count (rank and position queries). Values above a quarter
 //! page live in their own unit. A root keeps its slot for the table's life.
 //!
-//! `shred` on an operation applies to every unit it writes or deletes: the removed or replaced
+//! A removal shreds every unit it writes or deletes, as a put does where `shred`: the removed or replaced
 //! bytes, and every copy of a removed key in the interior path, become unrecoverable at commit.
 //! A page whose entries move to another slot (split, merge, root move or collapse) is always
 //! rewritten or deleted shredded: otherwise its old versions would keep copies that a later
@@ -365,11 +365,11 @@ fn pieces(max: usize, page: Page) -> Vec<Page> {
 }
 
 /// Removes `key`; true if it was present.
-pub(crate) fn remove(u: &mut dyn Units, root: u64, key: &[u8], shred: bool) -> Result<bool, Error> {
-    match del(u, root, key, shred)? {
+pub(crate) fn remove(u: &mut dyn Units, root: u64, key: &[u8]) -> Result<bool, Error> {
+    match del(u, root, key)? {
         None => return Ok(false),
-        Some(p) if p.empty => u.put_page(root, empty_page(), shred)?,
-        Some(p) => grow(u, root, p.entries, shred)?,
+        Some(p) if p.empty => u.put_page(root, empty_page(), true)?,
+        Some(p) => grow(u, root, p.entries, true)?,
     }
     // Collapse a root with one child into the root's slot.
     loop {
@@ -394,7 +394,7 @@ struct After {
 /// Removes `key` below `slot`; `None` if absent, else the node's page after the op (already
 /// saved, split if it outgrew a page, unless empty). A page is taken only once the key is found below it: every page taken
 /// is written back or deleted (`Units::take_page`).
-fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<After>, Error> {
+fn del(u: &mut dyn Units, slot: u64, key: &[u8]) -> Result<Option<After>, Error> {
     // the leaf entry's index, or the child's and what removing below it left
     let found = match &*u.page(slot)? {
         Page::Leaf(es) => match es.binary_search_by(|e| e.key[..].cmp(key)) {
@@ -408,7 +408,7 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
     };
     let below = match found {
         Ok(_) => None,
-        Err((_, child_slot)) => match del(u, child_slot, key, shred)? {
+        Err((_, child_slot)) => match del(u, child_slot, key)? {
             Some(child) => Some(child),
             None => return Ok(None),
         },
@@ -417,18 +417,18 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
     match (&mut page, found, below) {
         (Page::Leaf(es), Ok(i), None) => {
             let e = es.remove(i);
-            free_val(u, &e.val, shred);
+            free_val(u, &e.val, true);
         }
         (Page::Inner(es), Err((i, child_slot)), Some(child)) => {
             if child.empty {
                 es.remove(i);
-                u.delete(child_slot, shred);
+                u.delete(child_slot, true);
             } else {
                 let whole = child.entries.len() == 1;
                 es.splice(i..=i, child.entries);
                 if whole && child.size < u.page_max() / 4 && es.len() > 1 {
                     let left = if i + 1 < es.len() { i } else { i - 1 };
-                    rebalance(u, es, left, shred)?;
+                    rebalance(u, es, left)?;
                 }
             }
         }
@@ -438,11 +438,11 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
         return Ok(Some(After { empty: true, size: 0, entries: Vec::new() }));
     }
     let size = page.size();
-    Ok(Some(After { empty: false, size, entries: fit(u, slot, page, shred)? }))
+    Ok(Some(After { empty: false, size, entries: fit(u, slot, page, true)? }))
 }
 
 /// Merges siblings `l` and `l + 1` or, if too big for one page, splits them evenly.
-fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, shred: bool) -> Result<(), Error> {
+fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize) -> Result<(), Error> {
     let (ls, rs) = match (es.get(l), es.get(l + 1)) {
         (Some(a), Some(b)) => (a.child, b.child),
         _ => return Err(Error::Corrupt("rebalance")),
@@ -460,8 +460,7 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, shred: bool) -> 
     };
     let ps = pieces(u.page_max(), merged);
     // merged: the left page keeps its entries and gains the right's, deleted
-    let merged = ps.len() == 1;
-    if merged {
+    if ps.len() == 1 {
         u.delete(rs, true);
     }
     let mut new = Vec::with_capacity(ps.len());
@@ -472,7 +471,7 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, shred: bool) -> 
             _ => u.alloc()?,
         };
         new.push(entry(&p, slot));
-        u.put_page(slot, p, shred || !merged)?;
+        u.put_page(slot, p, true)?;
     }
     es.splice(l..=l + 1, new);
     Ok(())
@@ -584,16 +583,16 @@ pub(crate) fn nth(u: &mut dyn Units, root: u64, mut i: u64) -> Result<Option<Key
 }
 
 /// Deletes every unit of the table, its root included.
-pub(crate) fn drop_all(u: &mut dyn Units, root: u64, shred: bool) -> Result<(), Error> {
+pub(crate) fn drop_all(u: &mut dyn Units, root: u64) -> Result<(), Error> {
     match &*u.page(root)? {
-        Page::Leaf(es) => es.iter().for_each(|e| free_val(u, &e.val, shred)),
+        Page::Leaf(es) => es.iter().for_each(|e| free_val(u, &e.val, true)),
         Page::Inner(es) => {
             for e in es {
-                drop_all(u, e.child, shred)?;
+                drop_all(u, e.child)?;
             }
         }
     }
-    u.delete(root, shred);
+    u.delete(root, true);
     Ok(())
 }
 
@@ -687,7 +686,7 @@ mod tests {
                     let v = vec![k as u8; vlen];
                     assert_eq!(put(&mut u, root, &key, v.clone(), false).unwrap(), model.insert(key, v).is_none());
                 } else {
-                    assert_eq!(remove(&mut u, root, &key, false).unwrap(), model.remove(&key).is_some());
+                    assert_eq!(remove(&mut u, root, &key).unwrap(), model.remove(&key).is_some());
                 }
             }
             check(&mut u, root, &model);
@@ -700,7 +699,7 @@ mod tests {
             let mid = b"key00150".as_slice();
             let want: Vec<_> = model.range(mid.to_vec()..b"key00200".to_vec()).take(7).map(|(k, v)| (k.clone(), v.clone())).collect();
             prop_assert_eq!(range(&mut u, root, mid, Some(b"key00200"), 7, false).unwrap(), want);
-            drop_all(&mut u, root, false).unwrap();
+            drop_all(&mut u, root).unwrap();
             prop_assert!(u.units.is_empty());
         }
     }
@@ -718,7 +717,7 @@ mod tests {
         check(&mut u, root, &model);
         let before = u.units.clone();
         u.shredded.clear();
-        remove(&mut u, root, &1234u32.to_be_bytes(), true).unwrap();
+        remove(&mut u, root, &1234u32.to_be_bytes()).unwrap();
         let changed = u.units.iter().filter(|(s, v)| before.get(s) != Some(v)).count();
         let mut depth = 0;
         let mut s = root;
@@ -740,7 +739,7 @@ mod tests {
         }
         for k in (0..200u32).step_by(3) {
             let key = format!("k{k:04}");
-            remove(&mut u, root, key.as_bytes(), true).unwrap();
+            remove(&mut u, root, key.as_bytes()).unwrap();
             assert!(u.units.values().all(|p| !p.windows(key.len()).any(|w| w == key.as_bytes())), "{key}");
         }
     }

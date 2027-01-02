@@ -241,7 +241,7 @@ fn put_link(tx: &mut Tx<'_>, ak: &Ak, lk: &[u8], row: Option<&LinkRow>, was: Opt
     let now = row.and_then(|r| r.refs.as_ref().err().copied());
     if was != now {
         if let Some(b) = was {
-            tx.txn.table_remove(waits, &wait_key(&b, lk), Shred::Yes)?;
+            tx.txn.table_remove(waits, &wait_key(&b, lk))?;
         }
         if let Some(b) = now {
             tx.txn.table_put_in(waits, &wait_key(&b, lk), Vec::new(), Shred::No, ak.ephemeral())?;
@@ -249,7 +249,7 @@ fn put_link(tx: &mut Tx<'_>, ak: &Ak, lk: &[u8], row: Option<&LinkRow>, was: Opt
     }
     match row {
         Some(r) => drop(tx.txn.table_put_in(links, lk, r.encode(), Shred::No, ak.ephemeral())?),
-        None => drop(tx.txn.table_remove(links, lk, Shred::Yes)?),
+        None => drop(tx.txn.table_remove(links, lk)?),
     }
     Ok(())
 }
@@ -338,8 +338,8 @@ fn note_rows(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak, d: Delta) -> Re
         let new = u64::try_from(old as i64 + n).map_err(|_| Error::Corrupt("reference count below zero"))?;
         if new == 0 {
             // the data it came from went: no local copy of the row stays
-            tx.txn.table_remove(from, &fk, Shred::Yes)?;
-            tx.txn.table_remove(to, &tk, Shred::Yes)?;
+            tx.txn.table_remove(from, &fk)?;
+            tx.txn.table_remove(to, &tk)?;
             tx.core.ix.closure.note_row(*source, target);
         } else {
             tx.txn.table_put_in(from, &fk, new.to_be_bytes().to_vec(), Shred::No, memory)?;

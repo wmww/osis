@@ -521,3 +521,44 @@ fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
+
+// promise: deleted-stays-deleted
+// spec/sync-set.md §3 (Nothing of R stays), spec/crypto.md, Deleted stays deleted: node 1 reads two things and keeps two in
+// a blind store. Once it let one of each go, nothing on its disk gives the tids or actors of those, earlier versions of its
+// rows included, for whoever holds the device then. Each node of the disk's key tree has two keys: in one of 256 a shred
+// covers for the rows beside it that should have been (`World::store_cfg`).
+#[test]
+fn a_thing_left_is_named_nowhere_on_disk() {
+    let mut w = World::new(0);
+    w.record = true;
+    w.store_cfg = osis_store::StoreConfig { arity: 2, page_max: 2048, ..Default::default() };
+    (0..2).for_each(|_| _ = w.add_node());
+    crate::harness::history::introduce(&mut w);
+    let to = w.actor(1);
+    let things = [Role::Read, Role::Sync, Role::Read, Role::Sync].map(|role| {
+        let t = make_actor(&mut w, 0, None, "v");
+        w.told(0, t, to, role);
+        hold(&mut w, 1, t);
+        t
+    });
+    w.run();
+    for t in things {
+        w.set_value(0, t, "w");
+    }
+    w.run();
+    let left = [things[0], things[1]];
+    let names = left.map(|t| [t.as_bytes().to_vec(), actor_of(&mut w, 0, t).as_bytes().to_vec()]).concat();
+    let found = |w: &mut World| {
+        let all = w.forensic(1);
+        names.iter().map(|n| all.iter().filter(|r| r.plain.windows(n.len()).any(|x| x == n)).count()).collect::<Vec<_>>()
+    };
+    let before = found(&mut w);
+    assert!(before[0] > 0 && before[1] > 0 && before[2] > 0, "control: it held them: {before:?}");
+    for t in left {
+        w.strong(1, w.home(1), t, false);
+    }
+    // its home's last write no longer says what it let go of
+    make(&mut w, 1, None, "another");
+    w.run();
+    assert_eq!(found(&mut w), [0; 4], "the tid and the actor of the one read, then of the one kept");
+}

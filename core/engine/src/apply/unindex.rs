@@ -16,7 +16,6 @@ impl Fact for Forgotten {
     const PREFIX: &'static [u8] = b"f/";
     type Map = JMap<(Tid, osis_base::Ak), osis_base::Ts>;
     type By = ();
-    const SHRED: bool = true;
 }
 
 /// Removes commit `id` from every index applying it added to and its records from the store:

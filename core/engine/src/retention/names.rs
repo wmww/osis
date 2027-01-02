@@ -52,7 +52,6 @@ impl Fact for Names {
     const PREFIX: &'static [u8] = b"fn/";
     type Map = JNested<(Tid, Ak), CommitId, Name>;
     type By = ();
-    const SHRED: bool = true;
 }
 
 /// Commit `id`, being forgotten: a name on each aspect it has writes of its own on where a

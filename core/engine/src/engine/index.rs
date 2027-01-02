@@ -45,7 +45,7 @@ fn put_rows<K: Rec>(txn: &mut Transaction<'_>, name: &[u8], keys: Vec<K>, value:
     for k in &keys {
         match value(k) {
             Some(v) => txn.table_put(t, &enc(k), v, Shred::No)?,
-            None => txn.table_remove(t, &enc(k), Shred::No)?,
+            None => txn.table_remove(t, &enc(k))?,
         };
     }
     Ok(())
@@ -69,7 +69,7 @@ fn put_aspect_nested<K2: Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>,
     for k in &keys {
         match m.get(k) {
             Some(i) => txn.table_put_in(t, &enc(k), enc(&i.values().cloned().collect::<Vec<V>>()), Shred::No, k.1.ephemeral())?,
-            None => txn.table_remove(t, &enc(k), Shred::No)?,
+            None => txn.table_remove(t, &enc(k))?,
         };
     }
     Ok(())
@@ -91,7 +91,7 @@ pub(crate) fn put_perm(tx: &mut Tx<'_>, id: &CommitId, parts: &crate::apply::val
 /// Removes a commit's `PERM_PARTS` row, shredded (with its record).
 pub(crate) fn remove_perm(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let t = tx.txn.index(PERM_PARTS)?;
-    tx.txn.table_remove(t, &id.0, Shred::Yes)?;
+    tx.txn.table_remove(t, &id.0)?;
     Ok(())
 }
 
@@ -297,7 +297,7 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
                     txn.table_put_in(t, &id.0, meta_row(c, id, m), Shred::No, m.view.memory)?;
                 }
                 None => {
-                    txn.table_remove(t, &id.0, Shred::No)?;
+                    txn.table_remove(t, &id.0)?;
                 }
             };
         }
@@ -342,7 +342,7 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     write_perm_all(tx)?;
     store_facts(tx, true)?;
     write(tx, true)?;
-    tx.txn.put_local(VERSION_KEY, VERSION.as_bytes(), Shred::No)?;
+    tx.txn.put_local(VERSION_KEY, VERSION.as_bytes())?;
     Ok(())
 }
 

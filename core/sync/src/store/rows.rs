@@ -5,6 +5,9 @@
 //! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`, `L/`) with
 //! their aging rows (`w`); the rest are the durable store's alone.
 //!
+//! Nearly every row names a unit, in its key or (`M/`) its value, which the node may leave: what is removed or replaced
+//! goes shredded, by the store's own rule (`osis_store::Transaction::put_local`, `remove_local`).
+//!
 //! - `E/ s b` an entry (`EntryRow`).
 //! - `M/ b` blob `b`'s row (`BlobRow`), while an entry names it or the engine makes it: the first
 //!   unit whose entry names it, and its length where the engine makes it again whenever asked

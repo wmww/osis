@@ -38,8 +38,8 @@ fn plant(s: &mut Store, rng: &mut SeededRng, marker: &[u8]) {
     let mut t = s.transaction(rng).unwrap();
     let unit = AspectUnit { state: [b"live:", marker].concat() };
     t.put_aspect(&t1, &a, &unit, Shred::No).unwrap();
-    t.put_local(b"local/1", &[marker, b"local"].concat(), Shred::No).unwrap();
-    t.put_local(b"local/2", b"other local", Shred::No).unwrap();
+    t.put_local_in(b"local/1", &[marker, b"local"].concat(), Shred::No, false).unwrap();
+    t.put_local_in(b"local/2", b"other local", Shred::No, false).unwrap();
     let big = t.create_table(&t1, &ak("big.0"), 0).unwrap();
     for i in 0..300u32 {
         t.table_put(big, &i.to_be_bytes(), format!("element {i}").into_bytes(), Shred::No).unwrap();
@@ -67,9 +67,9 @@ fn shred_all(s: &mut Store, rng: &mut SeededRng) {
     t.put_aspect(&t1, &a, &AspectUnit { state: b"live".to_vec() }, Shred::Yes).unwrap();
     let big = t.table(&t1, &ak("big.0"), 0).unwrap().unwrap();
     t.table_put(big, &150u32.to_be_bytes(), b"element 150".to_vec(), Shred::Yes).unwrap();
-    assert!(t.remove_pending(&CommitId([3; 32]), Shred::Yes).unwrap());
+    assert!(t.remove_pending(&CommitId([3; 32])).unwrap());
     t.commit().unwrap();
-    commit(s, rng, |t| assert!(t.remove_local(b"local/1", Shred::Yes).unwrap()));
+    commit(s, rng, |t| assert!(t.remove_local(b"local/1").unwrap()));
 }
 
 // spec/history.md §8: dropping a body destroys every local copy so that later compromise recovers nothing; aspect units, catalog records, table pages and pending commits likewise.
@@ -97,29 +97,29 @@ fn shred_after_splits_and_merges() {
     let (dev, mut rng, mut s) = recorded();
     let mut t = s.transaction(&mut rng).unwrap();
     for i in 0..200u32 {
-        t.put_local(format!("a{i:04}").as_bytes(), &[1; 40], Shred::No).unwrap();
+        t.put_local_in(format!("a{i:04}").as_bytes(), &[1; 40], Shred::No, false).unwrap();
     }
     t.commit().unwrap();
-    commit(&mut s, &mut rng, |t| t.put_local(b"m-victim", b"SECRET-MARK", Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"m-victim", b"SECRET-MARK", Shred::No, false).unwrap());
     // Inserts around the victim split its page (each transaction commits a page version);
     // removals merge pages.
     for i in 0..12u32 {
         let mut t = s.transaction(&mut rng).unwrap();
         for j in 0..5 {
-            t.put_local(format!("l{i:02}{j}").as_bytes(), &[1; 40], Shred::No).unwrap();
-            t.put_local(format!("b{i:02}{j}").as_bytes(), &[1; 40], Shred::No).unwrap();
+            t.put_local_in(format!("l{i:02}{j}").as_bytes(), &[1; 40], Shred::No, false).unwrap();
+            t.put_local_in(format!("b{i:02}{j}").as_bytes(), &[1; 40], Shred::No, false).unwrap();
         }
         t.commit().unwrap();
     }
     for i in 0..10u32 {
         let mut t = s.transaction(&mut rng).unwrap();
         for j in 0..20 {
-            t.remove_local(format!("a{:04}", i * 20 + j).as_bytes(), Shred::No).unwrap();
+            t.remove_local(format!("a{:04}", i * 20 + j).as_bytes()).unwrap();
         }
         t.commit().unwrap();
     }
     assert!(recoverable(&mut s, &dev, b"SECRET-MARK"));
-    commit(&mut s, &mut rng, |t| assert!(t.remove_local(b"m-victim", Shred::Yes).unwrap()));
+    commit(&mut s, &mut rng, |t| assert!(t.remove_local(b"m-victim").unwrap()));
     assert!(!recoverable(&mut s, &dev, b"SECRET-MARK"), "recovered from a page version before a split or merge");
 }
 
@@ -130,12 +130,27 @@ fn unshredded_overwrite_is_recoverable_until_a_later_shred() {
     // the same bytes again, shredded, change nothing read and erase what came before
     for later in [&b"newer"[..], b"new"] {
         let (dev, mut rng, mut s) = recorded();
-        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"old-MARK", Shred::No).unwrap());
-        commit(&mut s, &mut rng, |t| t.put_local(b"k", b"new", Shred::No).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local_in(b"k", b"old-MARK", Shred::No, false).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local_in(b"k", b"new", Shred::No, false).unwrap());
         assert!(recoverable(&mut s, &dev, b"old-MARK"));
-        commit(&mut s, &mut rng, |t| t.put_local(b"k", later, Shred::Yes).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local_in(b"k", later, Shred::Yes, false).unwrap());
         assert!(!recoverable(&mut s, &dev, b"old-MARK"));
     }
+}
+
+// notes/local-store.md, Shred semantics: a local record put in place of another erases it with nobody asking; a new one,
+// and the same again, has nothing to erase and takes no new root.
+#[test]
+fn a_record_put_erases_what_it_replaces() {
+    let (dev, mut rng, mut s) = recorded();
+    let rotation = || dev.root().load().unwrap().unwrap().rotation;
+    let first = rotation();
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"old-MARK").unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"old-MARK").unwrap());
+    assert_eq!(rotation(), first, "nothing was replaced");
+    assert!(recoverable(&mut s, &dev, b"old-MARK"));
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"new").unwrap());
+    assert!(!recoverable(&mut s, &dev, b"old-MARK"));
 }
 
 // notes/local-store.md, Shred semantics: a shredded write stays shredded through later writes
@@ -146,16 +161,16 @@ fn a_shred_holds_through_later_writes_in_its_transaction() {
     let big = |m: &[u8]| [m, &[7u8; 300][..]].concat();
     type Then = fn(&mut osis_store::Transaction<'_>);
     let cases: [(&[u8], Then); 3] = [
-        (b"old-MARK", |t| t.put_local(b"k", b"newer", Shred::No).unwrap()),
-        (b"old-BIG-MARK", |t| t.put_local(b"k", &[b'x'; 301], Shred::No).unwrap()),
-        (b"old-BIG-MARK", |t| assert!(t.remove_local(b"k", Shred::No).unwrap())),
+        (b"old-MARK", |t| t.put_local_in(b"k", b"newer", Shred::No, false).unwrap()),
+        (b"old-BIG-MARK", |t| t.put_local_in(b"k", &[b'x'; 301], Shred::No, false).unwrap()),
+        (b"old-BIG-MARK", |t| assert!(t.remove_local(b"k").unwrap())),
     ];
     for (marker, then) in cases {
         let (dev, mut rng, mut s) = recorded();
         let old = if marker.len() > 8 { big(marker) } else { marker.to_vec() };
-        commit(&mut s, &mut rng, |t| t.put_local(b"k", &old, Shred::No).unwrap());
+        commit(&mut s, &mut rng, |t| t.put_local_in(b"k", &old, Shred::No, false).unwrap());
         commit(&mut s, &mut rng, |t| {
-            t.put_local(b"k", &if marker.len() > 8 { big(b"new") } else { b"new".to_vec() }, Shred::Yes).unwrap();
+            t.put_local_in(b"k", &if marker.len() > 8 { big(b"new") } else { b"new".to_vec() }, Shred::Yes, false).unwrap();
             then(t);
         });
         assert!(!recoverable(&mut s, &dev, marker), "{}", String::from_utf8_lossy(marker));
@@ -174,16 +189,16 @@ fn unshredded_large_overwrite_is_unrecoverable_after_a_later_shred() {
     let fill = |s: &mut Store, rng: &mut SeededRng, tag: &str| {
         let mut t = s.transaction(rng).unwrap();
         for i in 0..64u32 {
-            t.put_local(format!("{tag}{i:03}").as_bytes(), &big(b"filler"), Shred::No).unwrap();
+            t.put_local_in(format!("{tag}{i:03}").as_bytes(), &big(b"filler"), Shred::No, false).unwrap();
         }
         t.commit().unwrap();
     };
     fill(&mut s, &mut rng, "a");
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", &big(b"old-BIG-MARK"), Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", &big(b"old-BIG-MARK"), Shred::No, false).unwrap());
     fill(&mut s, &mut rng, "z");
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", &big(b"new"), Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", &big(b"new"), Shred::No, false).unwrap());
     assert!(recoverable(&mut s, &dev, b"old-BIG-MARK"));
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", &big(b"newer"), Shred::Yes).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", &big(b"newer"), Shred::Yes, false).unwrap());
     assert!(!recoverable(&mut s, &dev, b"old-BIG-MARK"), "an earlier version of a large value survived the shred");
 }
 
@@ -235,11 +250,11 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     let mut t = s.transaction(&mut rng).unwrap();
     t.put_blob(&inner, ib).unwrap();
     t.put_blob(&wrapped, wb).unwrap();
-    t.put_local(&[b"wrap/".as_slice(), &wrapped.0].concat(), &osis_crypto::wrap(&secret, &wrapped, &wkey, 1).unwrap(), Shred::No).unwrap();
+    t.put_local_in(&[b"wrap/".as_slice(), &wrapped.0].concat(), &osis_crypto::wrap(&secret, &wrapped, &wkey, 1).unwrap(), Shred::No, false).unwrap();
     t.put_blob(&big, bb).unwrap();
-    t.put_local(&[b"wrap/".as_slice(), &big.0].concat(), &[&osis_crypto::wrap(&secret, &big, &bkey, 1).unwrap()[..], &[7u8; 300]].concat(), Shred::No).unwrap();
+    t.put_local_in(&[b"wrap/".as_slice(), &big.0].concat(), &[&osis_crypto::wrap(&secret, &big, &bkey, 1).unwrap()[..], &[7u8; 300]].concat(), Shred::No, false).unwrap();
     t.put_blob(&keyed, kb).unwrap();
-    t.put_local(&[b"blobkey/".as_slice(), &keyed.0].concat(), kkey.expose(), Shred::No).unwrap();
+    t.put_local_in(&[b"blobkey/".as_slice(), &keyed.0].concat(), kkey.expose(), Shred::No, false).unwrap();
     t.commit().unwrap();
     let found = |s: &mut Store, m: &[u8]| {
         let ev = Evidence { secrets: vec![*secret.expose()], ..Evidence::of(s.forensic_keys().unwrap(), &dev.backend) };
@@ -252,7 +267,7 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     // one drop per transaction, each judged before the next: a shredded drop rewrites the whole
     // catalog page under a fresh key, erasing the other record's old copies too
     let mut t = s.transaction(&mut rng).unwrap();
-    assert!(t.remove_local(&[b"blobkey/".as_slice(), &keyed.0].concat(), Shred::Yes).unwrap());
+    assert!(t.remove_local(&[b"blobkey/".as_slice(), &keyed.0].concat()).unwrap());
     t.delete_blob(&keyed);
     t.delete_blob(&inner);
     t.commit().unwrap();
@@ -260,7 +275,7 @@ fn blob_keys_and_wraps_dropped_leave_the_blob_unopenable() {
     assert_eq!(found(&mut s, b"INNER-BLOB-MARK"), vec![], "a key inside a dropped blob opened its blob");
     assert_eq!(found(&mut s, b"WRAPPED-BLOB-MARK").len(), 1, "the live wrap still opens its blob");
     let mut t = s.transaction(&mut rng).unwrap();
-    assert!(t.remove_local(&[b"wrap/".as_slice(), &wrapped.0].concat(), Shred::Yes).unwrap());
+    assert!(t.remove_local(&[b"wrap/".as_slice(), &wrapped.0].concat()).unwrap());
     t.delete_blob(&wrapped);
     t.commit().unwrap();
     assert_eq!(found(&mut s, b"WRAPPED-BLOB-MARK"), vec![], "a dropped wrap opened its blob");
@@ -290,7 +305,7 @@ fn the_attack_finds_a_secret_wherever_it_lies() {
                     due.insert(id);
                 }
                 t.put_blob(&id, b).unwrap();
-                t.put_local(&[b"left/".as_slice(), &id.0].concat(), &[vec![0xee; before], left, vec![0xee; after]].concat(), Shred::No).unwrap();
+                t.put_local_in(&[b"left/".as_slice(), &id.0].concat(), &[vec![0xee; before], left, vec![0xee; after]].concat(), Shred::No, false).unwrap();
             }
         }
         for _ in 0..among {
@@ -331,12 +346,12 @@ fn shredded_small_drop_keeps_unit_lengths_within_a_class_step() {
     let (dev, mut rng, mut s) = recorded();
     let mut t = s.transaction(&mut rng).unwrap();
     for i in 0..100u32 {
-        t.put_local(format!("a{i:04}").as_bytes(), &[1; 40], Shred::No).unwrap();
+        t.put_local_in(format!("a{i:04}").as_bytes(), &[1; 40], Shred::No, false).unwrap();
     }
-    t.put_local(b"m-victim", b"SMALL-SECRET", Shred::No).unwrap();
+    t.put_local_in(b"m-victim", b"SMALL-SECRET", Shred::No, false).unwrap();
     t.commit().unwrap();
     let before = dev.backend.history().len();
-    commit(&mut s, &mut rng, |t| assert!(t.remove_local(b"m-victim", Shred::Yes).unwrap()));
+    commit(&mut s, &mut rng, |t| assert!(t.remove_local(b"m-victim").unwrap()));
     // unit rows `u part slot ver`: the last version of each slot before the drop and the drop's
     let units = |rows: &[(Vec<u8>, Vec<u8>)]| -> std::collections::BTreeMap<Vec<u8>, usize> {
         let ct = |v: &Vec<u8>| v.len() - 24 - 16;
@@ -361,11 +376,11 @@ fn shredded_small_drop_keeps_unit_lengths_within_a_class_step() {
 #[test]
 fn what_a_staged_transaction_shreds_is_erased_by_the_landing() {
     let (dev, mut rng, mut s) = recorded();
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"LANDED-SECRET", Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", b"LANDED-SECRET", Shred::No, false).unwrap());
     s.stage();
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"STAGED-SECRET", Shred::Yes).unwrap());
-    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"public", Shred::Yes).unwrap());
-    commit(&mut s, &mut rng, |t| t.put_local(b"l", b"other", Shred::No).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", b"STAGED-SECRET", Shred::Yes, false).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"k", b"public", Shred::Yes, false).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local_in(b"l", b"other", Shred::No, false).unwrap());
     assert!(recoverable(&mut s, &dev, b"LANDED-SECRET"), "nothing is erased before the landing");
     Store::land(&mut [&mut s], &mut rng).unwrap();
     assert!(!recoverable(&mut s, &dev, b"LANDED-SECRET"));
@@ -398,7 +413,7 @@ fn near_merging() -> (MemDevice, SeededRng) {
     });
     commit(&mut s, &mut rng, |t| {
         let tb = near_table(t);
-        (0..N).filter(|i| i % 3 != 0).for_each(|i| assert!(t.table_remove(tb, near_key(i).as_bytes(), Shred::No).unwrap()));
+        (0..N).filter(|i| i % 3 != 0).for_each(|i| assert!(t.table_remove(tb, near_key(i).as_bytes()).unwrap()));
     });
     for v in ["old", "new"] {
         commit(&mut s, &mut rng, |t| {
@@ -429,7 +444,7 @@ fn a_shredded_removal_that_merges_pages_erases_the_earlier_versions_of_both() {
             let remove = |s: &mut Store, rng: &mut SeededRng| {
                 let mut t = s.transaction(rng)?;
                 let tb = table(&mut t);
-                assert!(t.table_remove(tb, key(gone).as_bytes(), Shred::Yes)?);
+                assert!(t.table_remove(tb, key(gone).as_bytes())?);
                 t.commit()
             };
             dev.faults.at(n, osis_store::Fault::Crash);
@@ -470,7 +485,7 @@ fn an_entry_moved_by_a_merge_is_erased_where_it_was() {
             let mut s = reopen(&dev);
             commit(&mut s, &mut rng, |t| {
                 let tb = near_table(t);
-                assert!(t.table_remove(tb, near_key(i).as_bytes(), Shred::No).unwrap());
+                assert!(t.table_remove(tb, near_key(i).as_bytes()).unwrap());
             });
             // (a removal would merge again, and erase more)
             commit(&mut s, &mut rng, |t| {

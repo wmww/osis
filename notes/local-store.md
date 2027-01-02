@@ -36,7 +36,13 @@ A 256-way tree of keys: leaves are unit keys, each node lists its children's key
 A freed page keeps an old row's length, and a length difference across a drop would confirm a guess. So each row is padded inside its encryption to a Padmé size, and unit rows to at least 512 B. Row names stay readable: they show the pattern of writes, never content.
 
 ## Shred semantics
-`Shred::Yes` makes the previous bytes unrecoverable at commit. `Shred::No` rewrites may stay recoverable until a later shred on the same path. Every `drop_*` shreds. A table page whose entries move elsewhere is always shredded. A row whose key moves with each write (a log's event at a new position) is removed shredded every time: the later shred of the last one lies elsewhere, and does not reach those before it.
+Which things a node had, and whom it knew, is told by the rows that index them as by what they held. So no caller is asked where a row goes:
+- **A removal always shreds**: of a record, a table's row, an aspect, a pending copy. Nothing that removes takes a `Shred`.
+- **`put_local` shreds what it replaces**, which costs nothing for a new row or the same again. osis-sync's rows are written by nothing else.
+- **`Shred` is said where the engine rewrites** content and its records: `Yes` makes the previous bytes unrecoverable at commit, `No` may leave them recoverable until a later shred on the same path. A stored fact says it once (`Fact::SHRED`): all do but those whose value is a place or a time that moves as commits come. It is no answer for a key that moves with each write (a log's event at a new position): the later shred lies elsewhere.
+- A table page whose entries move elsewhere is always shredded.
+
+A shred covers for the pages beside its own (up to 256, whose keys it replaces), so a small store hides one that is missing: a test takes a tree of few keys a node (`World::store_cfg` in osis-sync's harness).
 
 ## Failed writes
 **Principle**: a commit reported landed is durable; one not known to be durable is `Err`.

@@ -13,7 +13,7 @@ use crate::types::Unit;
 use super::rows::{self, Source};
 use osis_store::R;
 use osis_base::Time;
-use osis_store::{Error, KeyValue, Shred, Transaction};
+use osis_store::{Error, KeyValue, Transaction};
 use std::collections::BTreeSet;
 
 const ROW: &[u8] = b"C/";
@@ -75,11 +75,11 @@ pub(crate) fn put(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, key: 
     match record(t, src) {
         Some(rec) => t.record_put_row(&rec, tag, s, key, v),
         None if t.is_memory() => {
-            t.put_local(&row_key(src, s, tag, key), &v, Shred::No)?;
+            t.put_local(&row_key(src, s, tag, key), &v)?;
             for p in BTreeSet::from([about_prefix(s, tag), with_row_prefix(s, tag, key)]) {
                 let k = [&p[..], &rows::source_bytes(src)].concat();
                 if t.get_local(&k)?.is_none() {
-                    t.put_local(&k, &[], Shred::No)?;
+                    t.put_local(&k, &[])?;
                 }
             }
             Ok(())
@@ -96,14 +96,14 @@ pub(crate) fn remove(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, ke
     match record(t, src) {
         Some(rec) => t.record_remove_row(&rec, tag, s, key),
         None if t.is_memory() => {
-            if !t.remove_local(&row_key(src, s, tag, key), Shred::No)? {
+            if !t.remove_local(&row_key(src, s, tag, key))? {
                 return Ok(false);
             }
             if !key.is_empty() {
-                t.remove_local(&[&with_row_prefix(s, tag, key)[..], &rows::source_bytes(src)].concat(), Shred::No)?;
+                t.remove_local(&[&with_row_prefix(s, tag, key)[..], &rows::source_bytes(src)].concat())?;
             }
             if t.scan_local(&row_key(src, s, tag, b""), b"", 1)?.is_empty() {
-                t.remove_local(&[&about_prefix(s, tag)[..], &rows::source_bytes(src)].concat(), Shred::No)?;
+                t.remove_local(&[&about_prefix(s, tag)[..], &rows::source_bytes(src)].concat())?;
             }
             Ok(true)
         }
@@ -195,7 +195,7 @@ fn ages(tag: u8) -> bool {
 pub(crate) fn put_aging(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, key: &[u8], at: Time, v: Vec<u8>) -> Result<(), Error> {
     debug_assert!(ages(tag) && v.get(..8) == Some(&at.0.to_be_bytes()[..]));
     put(t, src, tag, s, key, v)?;
-    t.put_local(&rows::aging_key(at, s, tag, key, src), &[], Shred::No)
+    t.put_local(&rows::aging_key(at, s, tag, key, src), &[])
 }
 
 /// Removes `src`'s row and, under an aging tag, its aging row.
@@ -203,7 +203,7 @@ pub(crate) fn drop_row(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, 
     if ages(tag)
         && let Some(at) = get(t, src, tag, s, key)?.and_then(|v| Some(u64::from_be_bytes(v.get(..8)?.try_into().ok()?)))
     {
-        t.remove_local(&rows::aging_key(Time(at), s, tag, key, src), Shred::No)?;
+        t.remove_local(&rows::aging_key(Time(at), s, tag, key, src))?;
     }
     remove(t, src, tag, s, key).map(|_| ())
 }

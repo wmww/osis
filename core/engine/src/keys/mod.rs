@@ -241,7 +241,6 @@ pub struct Opened(());
 
 impl Fact for Opened {
     const PREFIX: &'static [u8] = b"k/";
-    const SHRED: bool = true;
     type Map = JMap<(Tid, KeyId), Secret>;
     type By = ();
     fn map() -> Self::Map {

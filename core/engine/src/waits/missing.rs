@@ -34,6 +34,7 @@ impl Fact for Asks {
     const PREFIX: &'static [u8] = b"mw/";
     type Map = JMap<CommitId, Ask>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// A held commit's ask for its missing parts (`Indexes::asks`).

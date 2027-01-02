@@ -32,9 +32,9 @@ pub trait Fact: Sized + 'static {
     type Map: Mirror;
     /// Its rows by something else (`by`); `()`: nothing.
     type By: Inverse;
-    /// Whether what a row held is unrecoverable once the row changes or goes (it holds a key, or
-    /// names what was forgotten).
-    const SHRED: bool = false;
+    /// Whether what a row held is unrecoverable once its value changes: not where the value says no more than a place or a
+    /// time and moves as commits come. A row that goes is shredded whatever it holds.
+    const SHRED: bool = true;
     /// Whether a rebuild finds it afresh, so the index check compares it with one.
     const REBUILT: bool = false;
     /// Where the row is found in `By`.
@@ -253,7 +253,7 @@ impl<F: Fact> Indexed for Facts<F> {
             let key = row::<F>(&k);
             let shred = if F::SHRED { Shred::Yes } else { Shred::No };
             let Some(v) = self.map.at(&k) else {
-                txn.remove_local(&key, shred)?;
+                txn.remove_local(&key)?;
                 continue;
             };
             let mut held = txn.get_local(&key)?.is_some();
@@ -261,7 +261,7 @@ impl<F: Fact> Indexed for Facts<F> {
             let memory = F::memory(ix, &k, v).unwrap_or(here);
             // removed and added again in the other class: it moves there
             if held && memory != here {
-                txn.remove_local(&key, shred)?;
+                txn.remove_local(&key)?;
                 held = false;
             }
             // a new row holds nothing to shred

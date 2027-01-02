@@ -358,7 +358,7 @@ impl Tx<'_> {
         match f {
             // moved into pages: a later shred of a write in one reaches no earlier version of the unit
             Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, if !paged && self.core.pages.contains_key(&(*tid, ak.clone())) { Shred::Yes } else { shred })?,
-            None => self.txn.remove_aspect(tid, ak, shred)?,
+            None => self.txn.remove_aspect(tid, ak)?,
         }
         self.core.keep_state((*tid, ak.clone()), f);
         Ok(())
@@ -430,7 +430,7 @@ impl Tx<'_> {
     /// Removes a commit record (shredded) with what the index keeps beside it.
     pub fn remove_commit(&mut self, id: &CommitId) -> Result<()> {
         crate::per_unit::bodies::unseal_record(self, id, None)?;
-        self.txn.remove_local(&records::commit_key(id), Shred::Yes)?;
+        self.txn.remove_local(&records::commit_key(id))?;
         crate::apply::remove_page_index(self, id, None)?;
         crate::per_unit::opened::forget(self, id);
         index::remove_perm(self, id)
@@ -503,7 +503,7 @@ impl Tx<'_> {
             Ok(())
         })?;
         for k in gone {
-            self.txn.remove_local(&k, Shred::Yes)?;
+            self.txn.remove_local(&k)?;
         }
         Ok(())
     }
@@ -570,14 +570,14 @@ pub(crate) fn scan_local_pages(txn: &mut Transaction<'_>, prefix: &[u8], f: &mut
 }
 
 /// Removes every row of table `t` from `start` up to `end` (exclusive).
-pub(crate) fn clear_table(txn: &mut Transaction<'_>, t: osis_store::Table, start: &[u8], end: &[u8], shred: Shred) -> Result<()> {
+pub(crate) fn clear_table(txn: &mut Transaction<'_>, t: osis_store::Table, start: &[u8], end: &[u8]) -> Result<()> {
     loop {
         let rows = txn.table_range(t, start, Some(end), SCAN_PAGE)?;
         if rows.is_empty() {
             return Ok(());
         }
         for (k, _) in rows {
-            txn.table_remove(t, &k, shred)?;
+            txn.table_remove(t, &k)?;
         }
     }
 }

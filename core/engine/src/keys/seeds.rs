@@ -94,7 +94,6 @@ pub struct HeldSeeds(());
 
 impl Fact for HeldSeeds {
     const PREFIX: &'static [u8] = b"kd/";
-    const SHRED: bool = true;
     type Map = JMap<(ActorId, ActingKeyId), Secret32>;
     type By = ();
     fn map() -> Self::Map {

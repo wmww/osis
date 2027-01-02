@@ -41,7 +41,6 @@ impl Fact for Resnapshots {
     const PREFIX: &'static [u8] = b"ro/";
     type Map = JMap<(Tid, Ak), Arc<Owed>>;
     type By = ();
-    const SHRED: bool = true;
 }
 
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with

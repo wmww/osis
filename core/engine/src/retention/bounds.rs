@@ -381,7 +381,7 @@ impl Rows for IndexRows<'_, '_> {
     }
     fn del(&mut self, key: &[u8]) -> Result<()> {
         if let Some(t) = self.table {
-            self.txn.table_remove(t, key, self.shred)?;
+            self.txn.table_remove(t, key)?;
         }
         Ok(())
     }

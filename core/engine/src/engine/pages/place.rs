@@ -147,7 +147,7 @@ pub(super) fn placed(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut Pa
 
 /// Writes the placement `cur` of `set`: what changed against `old` (the placement as stored,
 /// which `cur` descends from), else all of it (`cur` loaded whole). `false`: neither fits.
-pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, cur: &SeqPlace, old: Option<&SeqPlace>, shred: Shred) -> Result<bool> {
+pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, cur: &SeqPlace, old: Option<&SeqPlace>) -> Result<bool> {
     let _s = osis_base::costs::span("placement write");
     let top = cur.top();
     let pt = txn.create_table(tid, ak, PLACE_TABLE)?;
@@ -156,7 +156,7 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
         None if cur.is_partial() => return Ok(false),
         // all of it, over nothing
         None => {
-            clear_placement(txn, pt, set, shred)?;
+            clear_placement(txn, pt, set)?;
             set.stretches.clear();
             let chunks = std::iter::once(None).chain(top.chunks.iter().cloned().map(Some)).collect();
             PlaceDiff { blocks: top.blocks.iter().map(|b| b.id).collect(), gone: Vec::new(), chunks, dir: true }
@@ -167,7 +167,7 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
         put_place(txn, pt, place_key(set, 1, *b as u64), true, block_row(&rows))?;
     }
     for b in &d.gone {
-        txn.table_remove(pt, &place_key(set, 1, *b as u64), shred)?;
+        txn.table_remove(pt, &place_key(set, 1, *b as u64))?;
     }
     for c in &d.chunks {
         let Some(e) = cur.chunk(c.as_ref()) else { return Ok(false) };
@@ -184,7 +184,7 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
     }
     let kept: BTreeSet<u64> = stretches.iter().map(|g| g.0).collect();
     for k in set.stretches.keys().filter(|k| !kept.contains(k)) {
-        txn.table_remove(pt, &place_key(set, 4, *k), shred)?;
+        txn.table_remove(pt, &place_key(set, 4, *k))?;
     }
     put_place(txn, pt, place_key(set, 0, 0), false, top_row(&top, &stretches))?;
     set.stretches = stretches.into_iter().collect();
@@ -194,12 +194,12 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
 
 /// Lays out the placement of the paged sequence `set` (`c`, loaded whole) anew; the sequence
 /// keeps it cached, so the session's joins follow it.
-pub(super) fn write_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, c: &Fragment, shred: Shred) -> Result<()> {
+pub(super) fn write_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, c: &Fragment) -> Result<()> {
     if !c.held_whole(&[]) {
         return Err(Error::Corrupt("state sequence not loaded"));
     }
     let p = c.seq_place().ok_or(Error::Corrupt("state sequence"))?;
-    if !write_place(txn, tid, ak, set, &p, None, shred)? {
+    if !write_place(txn, tid, ak, set, &p, None)? {
         return Err(Error::Corrupt("state sequence placement"));
     }
     Ok(())
@@ -208,13 +208,13 @@ pub(super) fn write_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set
 /// Invalidates the stored placement of the paged sequence `set` (a write changed it in a way
 /// not followed): removes its top; the writing transaction lays it out anew at its end
 /// (`unplaced`, `rebuild_placement`). The other rows stay until then.
-pub(super) fn invalidate_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, shred: Shred) -> Result<()> {
+pub(super) fn invalidate_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet) -> Result<()> {
     set.relay = true;
     if matches!(set.place, Place::Missing) {
         return Ok(());
     }
     if let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? {
-        txn.table_remove(pt, &place_key(set, 0, 0), shred)?;
+        txn.table_remove(pt, &place_key(set, 0, 0))?;
     }
     set.place = Place::Missing;
     set.stretches.clear();
@@ -222,8 +222,8 @@ pub(super) fn invalidate_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak
 }
 
 /// Drops every placement row of `set`.
-fn clear_placement(txn: &mut Transaction<'_>, pt: Table, set: &PageSet, shred: Shred) -> Result<()> {
-    clear_table(txn, pt, &set.prefix(), &set.end(), shred)
+fn clear_placement(txn: &mut Transaction<'_>, pt: Table, set: &PageSet) -> Result<()> {
+    clear_table(txn, pt, &set.prefix(), &set.end())
 }
 
 /// Once every page of the paged sequence `set` is loaded: its placement as stored, loaded whole
@@ -309,7 +309,7 @@ pub fn rebuild_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
     ensure_set(txn, tid, ak, t, set, &mut idx.bound, f)?;
     set.relay = false;
     match f.at_steps(p) {
-        Some(c @ Fragment::Seq(_)) => write_placement(txn, tid, ak, set, c, Shred::No),
+        Some(c @ Fragment::Seq(_)) => write_placement(txn, tid, ak, set, c),
         _ => Ok(()),
     }
 }

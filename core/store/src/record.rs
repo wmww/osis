@@ -14,7 +14,7 @@
 //! `X unit tag id` which records hold rows about a unit, by tag: what leaves with it;
 //! `k tag len key unit id` which records hold a row with a key, about which units
 //! (`records_with_key`); `w id tag key` a module's row about the record as a whole (no unit,
-//! no index). A tag's rows all have a key, or none has one. Every row is removed shredded (`cat_erase`).
+//! no index). A tag's rows all have a key, or none has one. Every row is removed shredded (`cat_remove`).
 
 use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
@@ -204,7 +204,7 @@ impl Transaction<'_> {
     pub fn record_used(&mut self, id: &RecordId) -> Result<(), Error> {
         let Some(mut rec) = self.record(id)? else { return Err(Error::Corrupt("peer record")) };
         let before = rec.cost();
-        self.cat_erase(&used_key(rec.used, id))?;
+        self.cat_remove(&used_key(rec.used, id))?;
         rec.used = self.record_next_used()?;
         self.cat_put_to(&used_key(rec.used, id), Vec::new(), Shred::No, false)?;
         self.record_store(&rec, before)
@@ -242,7 +242,7 @@ impl Transaction<'_> {
     /// Removes row `k` of record `id`, its share of the budget by `bytes`; whether it was there.
     fn record_drop(&mut self, id: &RecordId, k: &[u8], bytes: fn(&[u8], &[u8]) -> u64) -> Result<bool, Error> {
         let Some(old) = self.cat_get(k)? else { return Ok(false) };
-        self.cat_erase(k)?;
+        self.cat_remove(k)?;
         if let Some(mut rec) = self.record(id)? {
             let before = rec.cost();
             rec.row_bytes = rec.row_bytes.saturating_sub(bytes(k, &old));
@@ -259,10 +259,10 @@ impl Transaction<'_> {
     pub fn record_remove_row(&mut self, id: &RecordId, tag: u8, l: &Unit, key: &[u8]) -> Result<bool, Error> {
         let gone = self.record_drop(id, &row_key(id, tag, l, key), row_bytes)?;
         if gone && !key.is_empty() {
-            self.cat_erase(&[&with_row_prefix(l, tag, key)[..], id].concat())?;
+            self.cat_remove(&[&with_row_prefix(l, tag, key)[..], id].concat())?;
         }
         if gone && !self.cat_any(&[ROW, id, &[tag], &l.to_bytes()].concat())? {
-            self.cat_erase(&[&about_prefix(l, tag)[..], id].concat())?;
+            self.cat_remove(&[&about_prefix(l, tag)[..], id].concat())?;
         }
         Ok(gone)
     }
@@ -360,14 +360,14 @@ impl Transaction<'_> {
         self.cat_each(&[ROW, &id].concat(), |t, k, _| {
             let (tag, l, key) = row_parts(k.get(ROW.len() + 16..).unwrap_or_default())?;
             for p in BTreeSet::from([about_prefix(&l, tag), with_row_prefix(&l, tag, key)]) {
-                t.cat_erase(&[&p[..], &id].concat())?;
+                t.cat_remove(&[&p[..], &id].concat())?;
             }
-            t.cat_erase(&k).map(drop)
+            t.cat_remove(&k).map(drop)
         })?;
-        self.cat_each(&[WIDE, &id].concat(), |t, k, _| t.cat_erase(&k).map(drop))?;
-        self.cat_erase(&pair_key(&rec.of, &id))?;
-        self.cat_erase(&used_key(rec.used, &id))?;
-        self.cat_erase(&core_key(&id))?;
+        self.cat_each(&[WIDE, &id].concat(), |t, k, _| t.cat_remove(&k).map(drop))?;
+        self.cat_remove(&pair_key(&rec.of, &id))?;
+        self.cat_remove(&used_key(rec.used, &id))?;
+        self.cat_remove(&core_key(&id))?;
         let (total, seq) = self.record_meta()?;
         self.record_put_meta(total.saturating_sub(before), seq)
     }

@@ -528,6 +528,9 @@ pub struct World {
     /// Nodes added from now on record every row and blob their disks are given (`forensic`,
     /// `recorded`), for what an attacker holding a device or watching a store learns.
     pub record: bool,
+    /// How the disks of nodes added from now on are laid out: in a tree of few keys each, a shred of one row covers for
+    /// few others that should have been.
+    pub store_cfg: osis_store::StoreConfig,
     /// Nodes closed by a failed durable write (`DiskFault`), each opened again after a power
     /// loss (`reopen_closed`), so far.
     pub closes: u64,
@@ -611,6 +614,7 @@ impl World {
             seen: Vec::new(),
             stepped: Vec::new(),
             record: false,
+            store_cfg: Default::default(),
             closes: 0,
             history: history::Made::default(),
             fixture: None,
@@ -846,7 +850,7 @@ impl World {
             disk.backend.record_history();
         }
         let clock = Arc::new(NodeClock::new(self.clock.clone()));
-        let [part, store] = osis_store::Store::create_parts(Box::new(disk.backend.clone()), Box::new(disk.root.clone()), Default::default(), &mut SeededRng::from_u64(seed ^ 3)).expect("store file");
+        let [part, store] = osis_store::Store::create_parts(Box::new(disk.backend.clone()), Box::new(disk.root.clone()), self.store_cfg, &mut SeededRng::from_u64(seed ^ 3)).expect("store file");
         let store = Store::open(store, Box::new(SeededRng::from_u64(seed ^ 1))).expect("store");
         let c: Arc<dyn Clock> = clock.clone();
         let engine = Engine::create(part, store.cipher(), c, Box::new(SeededRng::from_u64(seed))).expect("engine");
@@ -1600,6 +1604,7 @@ impl World {
             seen: Vec::new(),
             stepped: Vec::new(),
             record: self.record,
+            store_cfg: self.store_cfg,
             closes: 0,
             history: self.history.clone(),
             fixture: None,

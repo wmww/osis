@@ -12,7 +12,6 @@ use crate::engine::{Core, DropFor, Tx};
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid};
 use osis_commit::Header;
-use osis_store::Shred;
 use std::collections::BTreeSet;
 
 
@@ -48,7 +47,6 @@ impl Fact for Destroyed {
     const PREFIX: &'static [u8] = b"dt/";
     type Map = JSet<Tid>;
     type By = ();
-    const SHRED: bool = true;
     const REBUILT: bool = true;
 }
 
@@ -112,7 +110,7 @@ pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()
     super::resnapshots::unowe(tx, t, ak);
     super::gone::clear(tx, t, ak);
     for p in [records::GONE, records::PURGES] {
-        tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
+        tx.txn.remove_local(&records::aspect_key(p, t, ak))?;
     }
     crate::per_unit::ground::forget(tx, t, ak);
     for p in [records::LEFTOVER, records::PURGES_NAMED] {

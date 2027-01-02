@@ -56,6 +56,7 @@ impl Fact for LeaveFrom {
     const PREFIX: &'static [u8] = b"hf/";
     type Map = JMap<(Tid, Ak), Cursor>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// When a body of `k` replaced at `ts` leaves history (wall ms), no earlier than it is replaced:

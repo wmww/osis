@@ -3,7 +3,7 @@
 
 Spec: spec/sync-store.md §5-§6. Layouts and shape: the module docs of core/sync/src/store/ (mod.rs, rows.rs, entries.rs). Underneath: notes/local-store.md.
 
-**Principle**: one store of ciphertext per node, every operation one transaction, every change stamped. It shreds what it removes, since a node keeping one unit in a blind store may read others on the same machine.
+**Principle**: one store of ciphertext per node, every operation one transaction, every change stamped. It shreds what it removes or replaces, the rows naming a unit too (notes/local-store.md, Shred semantics), since a node keeping one unit in a blind store may read others on the same machine.
 
 ## Two parts
 A durable store, and one in memory for ephemeral entries. The blob's class says which. The node log and peer records are the durable part's alone. They are two stores because the engine's open transaction may hold no memory rows.

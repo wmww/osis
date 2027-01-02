@@ -15,9 +15,10 @@ use crate::stamps::{Owner, StampTxn, Stamping};
 use crate::{Error, KeyValue};
 use osis_base::{Ak, BlobId, CommitId, Tid};
 use osis_crypto::CryptoRng;
+use std::sync::Arc;
 
-/// Whether an overwrite or removal must make the previous bytes unrecoverable once committed
-/// (spec/history.md §8 Dropping a body). `Yes` rotates the key path to a fresh root at commit.
+/// Whether an overwrite must make the previous bytes unrecoverable once committed (spec/history.md §8 Dropping a body); a
+/// removal always does. `Yes` rotates the key path to a fresh root at commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shred {
     No,
@@ -152,7 +153,7 @@ pub struct Store {
     mem: Overlay,
     stamping: Stamping,
     /// What reads at views keep (`ViewCache`).
-    views: std::sync::Arc<ViewCache>,
+    views: Arc<ViewCache>,
 }
 
 /// The store as one commit left it, landed or not, read only (`Store::view`): later transactions leave it as it
@@ -245,7 +246,7 @@ impl Store {
     /// versions and its node's session, so two live copies reuse them.
     #[doc(hidden)]
     pub fn test_copy(&self) -> Result<Store, Error> {
-        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone(), views: std::sync::Arc::new(self.views.copy()) }))
+        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone(), views: Arc::new(self.views.copy()) }))
     }
 
     /// Bytes the memory overlay holds (its rows and blobs, at an estimate of their cost held:
@@ -430,7 +431,7 @@ impl Units for Transaction<'_> {
         self.writable()?;
         self.pager.txn_write(&mut self.d, slot, data, shred, &mut *self.rng)
     }
-    fn page(&mut self, slot: u64) -> Result<std::sync::Arc<crate::btree::Page>, Error> {
+    fn page(&mut self, slot: u64) -> Result<Arc<crate::btree::Page>, Error> {
         noted(self.pager.txn_page(&mut self.d, slot))
     }
     fn take_page(&mut self, slot: u64) -> Result<crate::btree::Page, Error> {
@@ -595,41 +596,45 @@ impl Transaction<'_> {
     pub(crate) fn cat_put_to(&mut self, key: &[u8], val: Vec<u8>, shred: Shred, mem: bool) -> Result<(), Error> {
         self.writable()?;
         // the same bytes again change nothing: no reader moves
-        let same = match self.mem.o.cat.get(key) {
-            Some(v) => **v == val,
-            None => self.durable_get(key)?.is_some_and(|v| v == val),
-        };
+        let in_memory = self.mem.o.cat.contains_key(key);
+        let old = self.held(key)?;
+        let same = old.as_ref().is_some_and(|v| **v == val);
         // nor does a shred, but it is written: an earlier version of the row may hold what it erases
-        if same && (!shred.on() || self.mem.o.cat.contains_key(key)) {
+        if same && (!shred.on() || in_memory) {
             return Ok(());
         }
         osis_base::costs::count_scoped("store rows written", 1);
         if !same {
             self.st.s.row(key, true);
         }
-        if mem || self.mem.o.cat.contains_key(key) {
+        if mem || in_memory {
             debug_assert!(self.durable_get(key)?.is_none(), "a memory row over a durable one");
             self.mem.cat_put(key, val);
             return Ok(());
         }
         let c = self.catalog();
         written(key.len() + val.len());
-        btree::put(self, c, key, val, shred.on()).map(|_| ())
+        // a new row has nothing to shred: an earlier one of its key was removed, so shredded
+        btree::put(self, c, key, val, shred.on() && old.is_some()).map(|_| ())
+    }
+    /// The catalog row at `key`, in memory or durable, read by no memo.
+    fn held(&mut self, key: &[u8]) -> Result<Option<Arc<Vec<u8>>>, Error> {
+        match self.mem.o.cat.get(key) {
+            Some(v) => Ok(Some(v.clone())),
+            None => Ok(self.durable_get(key)?.map(Arc::new)),
+        }
     }
     fn durable_get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let c = self.catalog();
         btree::get(self, c, key)
     }
-    /// Removes a catalog row of this crate's own (the log's, the peer records', the held-set log's), shredded whatever it
-    /// says: they name units and peers, and no caller is asked, so that none forgets. `cat_remove` is this module's alone.
-    pub(crate) fn cat_erase(&mut self, key: &[u8]) -> Result<bool, Error> {
-        self.cat_remove(key, Shred::Yes)
-    }
-    fn cat_remove(&mut self, key: &[u8], shred: Shred) -> Result<bool, Error> {
+    /// Removes a catalog row, shredded: most name a thing, an actor or a peer that this node may have left, and no caller
+    /// is asked, so that none forgets.
+    pub(crate) fn cat_remove(&mut self, key: &[u8]) -> Result<bool, Error> {
         self.writable()?;
         let removed = self.mem.cat_remove(key);
         let c = self.catalog();
-        let durable = btree::remove(self, c, key, shred.on())?;
+        let durable = btree::remove(self, c, key)?;
         if durable {
             written(key.len());
         }
@@ -701,9 +706,9 @@ impl Transaction<'_> {
         }
     }
     /// Removes and returns the first catalog entry under `prefix`.
-    fn cat_pop_prefix(&mut self, prefix: &[u8], shred: Shred) -> Result<Option<KeyValue>, Error> {
+    fn cat_pop_prefix(&mut self, prefix: &[u8]) -> Result<Option<KeyValue>, Error> {
         let Some((k, v)) = self.cat_scan(prefix, b"", 1)?.pop() else { return Ok(None) };
-        self.cat_remove(&k, shred)?;
+        self.cat_remove(&k)?;
         Ok(Some((k, v)))
     }
 
@@ -728,9 +733,9 @@ impl Transaction<'_> {
         self.cat_put_to(&aspect_key(kind::ASPECT, tid, ak), v, shred, m)
     }
 
-    /// Removes an aspect's unit (its state went); its tables and counters stay.
-    pub fn remove_aspect(&mut self, tid: &Tid, ak: &Ak, shred: Shred) -> Result<(), Error> {
-        self.cat_remove(&aspect_key(kind::ASPECT, tid, ak), shred).map(drop)
+    /// Removes an aspect's unit (its state went), shredded; its tables and counters stay.
+    pub fn remove_aspect(&mut self, tid: &Tid, ak: &Ak) -> Result<(), Error> {
+        self.cat_remove(&aspect_key(kind::ASPECT, tid, ak)).map(drop)
     }
 
     /// The AKs of `tid`'s aspect units, in key order: keys alone are read, no state.
@@ -747,9 +752,9 @@ impl Transaction<'_> {
     /// Drops an aspect's unit and tables, shredded (a whole-aspect purge). Its
     /// counters stay: a session never takes a counter twice.
     pub fn drop_aspect(&mut self, tid: &Tid, ak: &Ak) -> Result<(), Error> {
-        self.cat_remove(&aspect_key(kind::ASPECT, tid, ak), Shred::Yes)?;
+        self.cat_remove(&aspect_key(kind::ASPECT, tid, ak))?;
         let o = Owner::of(&aspect_key(kind::ASPECT, tid, ak));
-        while let Some((_, v)) = self.cat_pop_prefix(&aspect_key(kind::TABLE, tid, ak), Shred::Yes)? {
+        while let Some((_, v)) = self.cat_pop_prefix(&aspect_key(kind::TABLE, tid, ak))? {
             let root = u64_value(Some(v))?.ok_or(Error::Corrupt("table"))?;
             self.drop_rows(Table(root, o))?;
         }
@@ -767,7 +772,7 @@ impl Transaction<'_> {
         keys.iter().for_each(|k| self.st.s.table_row(t.1, k, false));
         self.mem.drop_rows(t.0);
         if durable {
-            btree::drop_all(self, t.0, true)?;
+            btree::drop_all(self, t.0)?;
         }
         Ok(())
     }
@@ -796,7 +801,7 @@ impl Transaction<'_> {
     /// Drops one table of an aspect, shredded.
     pub fn drop_table(&mut self, tid: &Tid, ak: &Ak, idx: u8) -> Result<(), Error> {
         let Some(t) = self.table(tid, ak, idx)? else { return Ok(()) };
-        self.cat_remove(&[aspect_key(kind::TABLE, tid, ak), vec![idx]].concat(), Shred::Yes)?;
+        self.cat_remove(&[aspect_key(kind::TABLE, tid, ak), vec![idx]].concat())?;
         self.drop_rows(t)
     }
 
@@ -837,15 +842,15 @@ impl Transaction<'_> {
         written(key.len() + val.len());
         btree::put(self, t.0, key, val, shred.on())
     }
-    /// Removes; true if the key was present.
-    pub fn table_remove(&mut self, t: Table, key: &[u8], shred: Shred) -> Result<bool, Error> {
+    /// Removes, shredded (`cat_remove`); true if the key was present.
+    pub fn table_remove(&mut self, t: Table, key: &[u8]) -> Result<bool, Error> {
         self.writable()?;
         self.st.s.table_row(t.1, key, false);
         let removed = self.mem.row_remove(t.0, key);
         if t.0 & MEM_TABLE != 0 {
             return Ok(removed);
         }
-        let gone = btree::remove(self, t.0, key, shred.on())?;
+        let gone = btree::remove(self, t.0, key)?;
         if gone {
             written(key.len());
         }
@@ -918,7 +923,7 @@ impl Transaction<'_> {
     /// Shreds every rebuildable index (a purge of anything they cover); returns their names.
     pub fn drop_indexes(&mut self) -> Result<Vec<Vec<u8>>, Error> {
         let mut names = Vec::new();
-        while let Some((k, v)) = self.cat_pop_prefix(&[kind::INDEX], Shred::Yes)? {
+        while let Some((k, v)) = self.cat_pop_prefix(&[kind::INDEX])? {
             let root = u64_value(Some(v))?.ok_or(Error::Corrupt("index"))?;
             self.drop_rows(Table(root, Owner::of(&k)))?;
             names.push(R::new(k.get(1..).unwrap_or_default()).bytes()?.to_vec());
@@ -970,9 +975,9 @@ impl Transaction<'_> {
             .map(|(k, v)| Ok((CommitId(tail(&k)?), decode_pending(&v)?)))
             .collect()
     }
-    /// Removes a pending commit; `Shred::Yes` when its content is being purged rather than applied.
-    pub fn remove_pending(&mut self, id: &CommitId, shred: Shred) -> Result<bool, Error> {
-        self.cat_remove(&W::new().u8(kind::PENDING).raw(&id.0).take(), shred)
+    /// Removes a pending commit, shredded.
+    pub fn remove_pending(&mut self, id: &CommitId) -> Result<bool, Error> {
+        self.cat_remove(&W::new().u8(kind::PENDING).raw(&id.0).take())
     }
 
     /// Every logical row, by family: `aspect <ak>` (units), `table <ak> <idx>` (an aspect's
@@ -1021,10 +1026,18 @@ impl Transaction<'_> {
 
     // Node-local records with no dedicated kind.
 
-    pub fn put_local(&mut self, key: &[u8], val: &[u8], shred: Shred) -> Result<(), Error> {
-        self.put_local_in(key, val, shred, self.memory)
+    /// Writes a record; what it replaces is shredded.
+    pub fn put_local(&mut self, key: &[u8], val: &[u8]) -> Result<(), Error> {
+        self.writable()?;
+        let k = [&[kind::LOCAL], key].concat();
+        // the same again, over a row whose earlier versions went shredded
+        if self.held(&k)?.is_some_and(|v| *v == val) {
+            return Ok(());
+        }
+        self.cat_put_to(&k, val.to_vec(), Shred::Yes, self.memory)
     }
-    /// `put_local` of a row whose class its caller knows (`memory`), whatever the mode.
+    /// `put_local` of a row whose class its caller knows (`memory`), whatever the mode, and whether what it replaces is to
+    /// be shredded: a row rewritten at each commit may say nothing worth a new root.
     pub fn put_local_in(&mut self, key: &[u8], val: &[u8], shred: Shred, memory: bool) -> Result<(), Error> {
         self.cat_put_to(&[&[kind::LOCAL], key].concat(), val.to_vec(), shred, memory)
     }
@@ -1036,8 +1049,9 @@ impl Transaction<'_> {
         self.cat_get(&[&[kind::LOCAL], key].concat())
     }
 
-    pub fn remove_local(&mut self, key: &[u8], shred: Shred) -> Result<bool, Error> {
-        self.cat_remove(&[&[kind::LOCAL], key].concat(), shred)
+    /// Removes a record, shredded.
+    pub fn remove_local(&mut self, key: &[u8]) -> Result<bool, Error> {
+        self.cat_remove(&[&[kind::LOCAL], key].concat())
     }
     /// Local records with keys starting with `prefix`, from `prefix || from` on.
     pub fn scan_local(&mut self, prefix: &[u8], from: &[u8], limit: usize) -> Result<Vec<KeyValue>, Error> {

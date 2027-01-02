@@ -42,7 +42,7 @@ use osis_base::{BlobId, Time};
 use osis_engine::sync::{Caps, Holding, StampKey};
 use osis_blob::{Class, DeleteItem, Prefix, Stamp};
 use osis_proto::Code;
-use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
+use osis_store::{Ciphertext, LogRead, NodeEvent, Suspended, Transaction};
 use osis_store::{R, W};
 use rows::tag::{SEEN, STAND};
 use rows::{Charge, EntryRow};
@@ -249,7 +249,7 @@ impl Inner {
         if was == Some(r) {
             return Ok(());
         }
-        self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need, r.shared, r.expires].map(u64::to_be_bytes).concat(), Shred::No)?))?;
+        self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need, r.shared, r.expires].map(u64::to_be_bytes).concat())?))?;
         self.room.insert((*s, memory), r);
         self.room_fx.want((*s, memory));
         Ok(())
@@ -455,8 +455,8 @@ impl Store {
             g.write(|t, _| {
                 // S's first sync starts anew, a listing of what it holds now
                 for s in &anew {
-                    t.put_local(&rows::anew_key(s), &[], Shred::No)?;
-                    t.remove_local(&rows::first_key(s), Shred::No)?;
+                    t.put_local(&rows::anew_key(s), &[])?;
+                    t.remove_local(&rows::first_key(s))?;
                 }
                 for (s, now) in &rows {
                     match now {
@@ -465,9 +465,9 @@ impl Store {
                             // is held again before its shred): a source's incarnation
                             // (spec/sync-streams.md §3)
                             t.log_began(*s)?;
-                            t.put_local(&rows::syncs_key(s), &[rows::holding_byte(*h)], Shred::No)?
+                            t.put_local(&rows::syncs_key(s), &[rows::holding_byte(*h)])?
                         }
-                        None => t.remove_local(&rows::syncs_key(s), Shred::No).map(drop)?,
+                        None => t.remove_local(&rows::syncs_key(s)).map(drop)?,
                     }
                 }
                 Ok(())
@@ -965,8 +965,8 @@ impl Store {
             // it is what shows the record owes its peer S's leaving, and goes in opens' write that makes
             // the record owe it, which a crash after this transaction would otherwise never make
             t.records_forget_unit(s, &[rows::tag::MEMBER])?;
-            t.remove_local(&rows::anew_key(s), Shred::No)?;
-            t.remove_local(&rows::first_key(s), Shred::No)?;
+            t.remove_local(&rows::anew_key(s))?;
+            t.remove_local(&rows::first_key(s))?;
             remove_room_rows(t, s)
         })?;
         g.forget_room(s);
@@ -990,7 +990,7 @@ impl Store {
             return Ok(());
         }
         g.write(|t, _| {
-            t.put_local(&k, &[], Shred::No)?;
+            t.put_local(&k, &[])?;
             Ok(())
         })
     }
@@ -1000,7 +1000,7 @@ impl Store {
     pub(crate) fn reset_anew(&mut self, s: &Unit, f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
         self.with_tx(|t| {
             f(t)?;
-            t.remove_local(&rows::anew_key(s), Shred::No).map(drop)
+            t.remove_local(&rows::anew_key(s)).map(drop)
         })
     }
 
@@ -1133,13 +1133,13 @@ impl Store {
             let mut acted = false;
             for (k, _) in due(t, rows::EXPIRY, Some(now.0))? {
                 let (s, b) = rows::tail_ids(&k)?;
-                t.remove_local(&k, Shred::No)?;
+                t.remove_local(&k)?;
                 entries::remove(t, env, &s, &b, Removal::Expired)?;
                 acted = true;
             }
             for (k, _) in due(t, rows::TOMB_AT, Some(now.0))? {
                 let (s, b) = rows::tail_ids(&k)?;
-                t.remove_local(&k, Shred::No)?;
+                t.remove_local(&k)?;
                 entries::lift(t, env, &s, &b)?;
                 acted = true;
             }
@@ -1149,7 +1149,7 @@ impl Store {
                 let s = Unit::from_bytes(&r.array::<{ osis_blob::UNIT_LEN }>()?).ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("sync store aging row")))?;
                 let (tag, key) = (r.u8()?, r.bytes()?.to_vec());
                 let src = rows::read_source(&mut r)?;
-                t.remove_local(&k, Shred::No)?;
+                t.remove_local(&k)?;
                 // a row written again since ages from its new time
                 if source::get(t, src, tag, &s, &key)?.is_some_and(|v| v.get(..8) == Some(&at.to_be_bytes()[..])) {
                     source::drop_row(t, src, tag, &s, &key)?;
@@ -1320,7 +1320,7 @@ fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
         remove_room_rows(t, s)?;
         let held = env.holding(s).is_some();
         if held {
-            t.put_local(&rows::anew_key(s), &[], Shred::No)?;
+            t.put_local(&rows::anew_key(s), &[])?;
         }
         Ok(held)
     })?;
@@ -1382,7 +1382,7 @@ fn room_key(s: &Unit, memory: bool) -> Vec<u8> {
 /// S's `R/` rows go.
 fn remove_room_rows(t: &mut Transaction<'_>, s: &Unit) -> Result<()> {
     for (k, _) in t.scan_local(&[rows::ROOM, &s.to_bytes()].concat(), b"", usize::MAX)? {
-        t.remove_local(&k, Shred::No)?;
+        t.remove_local(&k)?;
     }
     Ok(())
 }

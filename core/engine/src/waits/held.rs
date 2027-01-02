@@ -30,6 +30,7 @@ impl Fact for Passes {
     const PREFIX: &'static [u8] = b"cp/";
     type Map = JMap<Unit, u64>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// Per unit, the place the newest role commit on its thing, or succession of its actor, arrived at from elsewhere.
@@ -39,6 +40,7 @@ impl Fact for Arrivals {
     const PREFIX: &'static [u8] = b"ra/";
     type Map = JMap<Unit, u64>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// Per target and actor of a link that is to be ended (spec/links.md §4), the place this node first judged it so at:
@@ -49,6 +51,7 @@ impl Fact for EndFrom {
     const PREFIX: &'static [u8] = b"jc/";
     type Map = JMap<(Tid, ActorId), u64>;
     type By = ();
+    const SHRED: bool = false;
 }
 
 /// The role aspects whose commits from elsewhere a complete pass must follow.

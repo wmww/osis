@@ -29,7 +29,7 @@ fn a_view_reads_its_commit_whatever_commits_after() {
         let unit = |b: &[u8]| AspectUnit { state: b.to_vec() };
         commit(&mut s, &mut rng, |t| {
             t.put_aspect(&tid(1), &ak("name.0"), &unit(b"one"), Shred::No).unwrap();
-            t.put_local(b"rec", b"r1", Shred::No).unwrap();
+            t.put_local_in(b"rec", b"r1", Shred::No, false).unwrap();
             t.put_aspect(&tid(1), &ak("x:e+.0"), &unit(b"mem"), Shred::No).unwrap();
             let tb = t.create_table(&tid(1), &ak("big.0"), 0).unwrap();
             // enough rows for several pages and tree levels (`cfg`)
@@ -44,8 +44,8 @@ fn a_view_reads_its_commit_whatever_commits_after() {
         assert_eq!(before.3.len(), 200);
         commit(&mut s, &mut rng, |t| {
             t.put_aspect(&tid(1), &ak("name.0"), &unit(b"two"), Shred::Yes).unwrap();
-            t.remove_local(b"rec", Shred::Yes).unwrap();
-            t.remove_aspect(&tid(1), &ak("x:e+.0"), Shred::No).unwrap();
+            t.remove_local(b"rec").unwrap();
+            t.remove_aspect(&tid(1), &ak("x:e+.0")).unwrap();
             t.drop_table(&tid(1), &ak("big.0"), 0).unwrap();
             t.delete_blob(&BlobId([7; 32]));
         });
@@ -53,7 +53,7 @@ fn a_view_reads_its_commit_whatever_commits_after() {
         let now = read_all(&s.view().unwrap());
         assert_eq!(now, (Some(unit(b"two")), None, None, Vec::new(), None), "{}: a new view", dev.name());
         // a write on the view fails and the store reads as before
-        let w = v.read(|t| t.put_local(b"rec", b"x", Shred::No));
+        let w = v.read(|t| t.put_local_in(b"rec", b"x", Shred::No, false));
         assert!(matches!(w, Err(Error::Misuse(_))), "{}: {w:?}", dev.name());
         assert_eq!(read_all(&v), before);
         let mut t = s.transaction(&mut rng).unwrap();
@@ -70,7 +70,7 @@ fn a_view_of_what_is_staged_outlives_the_landing() {
             let what = format!("{} spilling at {spill_bytes}", dev.name());
             let mut rng = SeededRng::from_u64(0);
             let mut s = osis_store::Store::create(dev.backend(), dev.root(), osis_store::StoreConfig { spill_bytes, ..cfg() }, &mut rng).unwrap();
-            let write = |s: &mut osis_store::Store, rng: &mut SeededRng, v: u8, shred| commit(s, rng, |t| (0..60u8).for_each(|i| t.put_local(&[i], &[v; 40], shred).unwrap()));
+            let write = |s: &mut osis_store::Store, rng: &mut SeededRng, v: u8, shred| commit(s, rng, |t| (0..60u8).for_each(|i| t.put_local_in(&[i], &[v; 40], shred, false).unwrap()));
             let read = |v: &osis_store::StoreView| v.read(|t| t.scan_local(b"", b"", usize::MAX).unwrap().into_iter().map(|(_, v)| v[0]).collect::<Vec<_>>());
             write(&mut s, &mut rng, 1, Shred::No);
             s.stage();

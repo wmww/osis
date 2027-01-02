@@ -8,7 +8,6 @@ use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, FromEngine, RecordId, Result, Unit};
 use osis_base::{BlobId, ActorId, CommitId, Time};
-use osis_store::Shred;
 use osis_base::Role;
 use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,8 +78,8 @@ impl Ground for Live<'_, '_> {
     fn set_pass_begun(&mut self, s: &Unit, at: Option<Time>) -> Result<()> {
         let key = [BEGUN, &s.to_bytes()].concat();
         self.cx.store.with_tx(|t| match at {
-            Some(at) => t.put_local(&key, &at.0.to_be_bytes(), Shred::No),
-            None => t.remove_local(&key, Shred::No).map(drop),
+            Some(at) => t.put_local(&key, &at.0.to_be_bytes()),
+            None => t.remove_local(&key).map(drop),
         })
     }
     fn synced_moved(&mut self, f: &mut Option<Feed<Unit>>) -> Vec<Unit> {
