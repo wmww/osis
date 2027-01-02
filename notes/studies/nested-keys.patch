@@ -1,0 +1,124 @@
+diff --git a/core/test/actor-model/src/node.rs b/core/test/actor-model/src/node.rs
+index df5cfbeca2..e67f6f6676 100644
+--- a/core/test/actor-model/src/node.rs
++++ b/core/test/actor-model/src/node.rs
+@@ -30,7 +30,8 @@ pub struct View {
+ pub struct Now { pub things: Vec<Reading>, pub sides: Vec<Side>, /// Its actors, and up to which role it acts by each.
+     pub mine: BTreeMap<Actor, Role>, pub pending: BTreeSet<Thing>,
+     /// Each thing read with no side, where that is asked.
+-    free: Vec<std::cell::OnceCell<Reading>> }
++    free: Vec<std::cell::OnceCell<Reading>>,
++    pub(crate) due: std::cell::RefCell<Option<BTreeMap<Actor, Vec<(Id, Role)>>>> }
+ impl std::fmt::Debug for Now { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "mine {:?} pending {:?}", self.mine, self.pending) } }
+ impl View {
+     pub fn now(&self) -> &Now { self.now.as_ref().expect("heard something") }
+@@ -185,7 +186,7 @@ impl World {
+         let (held, nothing, n) = (v.ids(), Set::new(), self.mint.len());
+         let sides: Vec<Side> = (0..n).map(|t| self.side(v, t, at)).collect();
+         let things: Vec<Reading> = (0..n).map(|t| self.read(t, if only(t) { &held } else { &nothing }, &sides[t], &|x| t == on && picks.contains(&x))).collect();
+-        let mut now = Now { things, sides, mine: BTreeMap::new(), pending: BTreeSet::new(), free: (0..n).map(|_| Default::default()).collect() };
++        let mut now = Now { things, sides, mine: BTreeMap::new(), pending: BTreeSet::new(), free: (0..n).map(|_| Default::default()).collect(), due: Default::default() };
+         self.find_mine(v.me, &mut now);
+         now
+     }
+diff --git a/core/test/actor-model/src/writer.rs b/core/test/actor-model/src/writer.rs
+index 4395b33fa2..3fded82ad7 100644
+--- a/core/test/actor-model/src/writer.rs
++++ b/core/test/actor-model/src/writer.rs
+@@ -36,7 +36,7 @@ impl World {
+         loop {
+             let n = ring.len();
+             for x in held.clone().flat_map(|c| &self.commits[c].seals) {
+-                for l in LEVELS.into_iter().filter(|&l| l <= x.role) { if x.ends.iter().any(|&e| self.opens(&ring, x.to, e, l)) { ring.insert((x.of, l, self.key_of(x.set, l))); } }
++                for l in LEVELS.into_iter().filter(|&l| l <= x.role) { if if variant("joint") { x.ends.iter().all(|&e| self.opens(&ring, x.to, e, l)) } else { x.ends.iter().any(|&e| self.opens(&ring, x.to, e, l)) } { ring.insert((x.of, l, self.key_of(x.set, l))); } }
+             }
+             if ring.len() == n { return ring; }
+         }
+@@ -45,6 +45,9 @@ impl World {
+     pub fn opens(&self, ring: &Ring, a: Actor, set: Id, level: Role) -> bool { ring.contains(&(a, level, self.key_of(set, level))) }
+ }
+ 
++/// Another rule to try, named in `V`.
++pub fn variant(k: &str) -> bool { static V: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new(); V.get_or_init(|| std::env::var("V").unwrap_or_default().split(',').map(String::from).collect()).iter().any(|x| x == k) }
++
+ impl Game {
+     pub fn new(people: usize) -> Game {
+         let mut g = Game { at: 1, ..Game::default() };
+@@ -296,6 +299,28 @@ impl Game {
+     /// Of the ends of `f`'s keys that a node goes by, the keys that are sealed to one that is no end's or to an actor without the role; and those
+     /// given by who is out.
+     pub fn due(&self, p: Person, f: Actor) -> Vec<(Id, Role)> {
++        if !variant("taint") { return self.find_due(p, f); }
++        if let Some(x) = self.views[p].now().due.borrow().as_ref() { return x.get(&f).cloned().unwrap_or_default(); }
++        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
++        let mut all: std::collections::BTreeMap<Actor, Vec<(Id, Role)>> = now.mine.keys().map(|&f| (f, self.find_due(p, f))).collect();
++        let ring = w.ring(p, v.held.keys().copied());
++        // (a key that leads to one that this node will replace is replaced with it)
++        let can = |g: Actor, e: Id, l: Role| { let l = l.max(Role::Write); now.mine.get(&g).is_some_and(|&r| r >= l) && w.opens(&ring, g, e, l) && !now.pending.contains(&w.behind[g].unwrap()) && self.signs(p, w.behind[g].unwrap(), l, None).is_some() };
++        loop {
++            let mut more = vec![];
++            for (&f, _) in &all { let Some(t) = w.behind[f] else { continue };
++                for e in w.goes_by(v, t, f, true).0 { for l in LEVELS { if all[&f].contains(&(e, l)) || !can(f, e, l) { continue; }
++                    let leads = v.held.keys().flat_map(|&c| &w.commits[c].seals).filter(|s| s.of == f && l <= s.role && w.key_of(s.set, l) == w.key_of(e, l)).any(|s| all.get(&s.to).is_some_and(|d| d.iter().any(|&(x, m)| m == l && can(s.to, x, l) && s.ends.iter().any(|&y| w.key_of(y, l) == w.key_of(x, l)))));
++                    if leads { more.push((f, e, l)); }
++                } }
++            }
++            if more.is_empty() { break; }
++            for (f, e, l) in more { all.get_mut(&f).unwrap().push((e, l)); }
++        }
++        *now.due.borrow_mut() = Some(all.clone());
++        all.remove(&f).unwrap_or_default()
++    }
++    fn find_due(&self, p: Person, f: Actor) -> Vec<(Id, Role)> {
+         let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
+         let Some(t) = w.behind[f].filter(|_| now.mine.contains_key(&f)) else { return vec![] };
+         let r = &now.things[t];
+@@ -316,7 +341,7 @@ impl Game {
+         let (w, now) = (&self.w, self.views[p].now());
+         let t = w.behind[f].unwrap();
+         let v = &self.views[p];
+-        now.sides[t].ends.keys().filter(|&&g| g != f).filter_map(|&g| {
++        now.sides[t].ends.keys().filter(|&&g| g != f && !self.split(p, f, set, g)).filter_map(|&g| {
+             let ends = &w.goes_by(v, t, g, true).0;
+             // (each level's goes to that level's key: so up to the first that is due)
+             let due: BTreeSet<Role> = if w.on(Rule::Sound) { self.leads_to_due(p, g, ends) } else { BTreeSet::new() };
+@@ -324,6 +349,18 @@ impl Game {
+             Some(Seal { of: f, set, role, to: g, ends: ends.clone() })
+         }).collect()
+     }
++    /// Whether keys on the line of `f`'s were sealed to an end of `g`'s by somebody on another side of a fork behind `g`: then it gets none until that ends.
++    fn split(&self, p: Person, f: Actor, set: Id, g: Actor) -> bool {
++        if !variant("split") || self.w.behind[g].is_none() { return false; }
++        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
++        let Some(t) = w.behind[g].filter(|_| now.mine.contains_key(&g)) else { return false };
++        let r = &now.things[t];
++        let forked: BTreeSet<Actor> = r.loops().into_iter().chain(r.decided()).flatten().filter(|&n| r.up(n)).filter_map(|n| match n { Node::Takes(c) => match w.commits[c].kind { Kind::Lower(a, _) => Some(a), _ => None }, _ => None }).collect();
++        if forked.is_empty() { return false; }
++        let line = if set < w.commits.len() { w.line([set]) } else { w.line(w.ends(f, &v.ids(), &|l| l).0) };
++        let theirs = |x: Id| x != FIRST && (v.out.contains(&x) || v.aside.contains(&x)) && (w.commits[x].path.first().is_some_and(|y| forked.contains(&y.0)) || w.commits[x].seals.iter().any(|s| forked.contains(&s.to)));
++        v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|s| s.of == f && s.to == g && line.contains(&s.set) && s.ends.iter().any(|&x| theirs(x)))
++    }
+     /// The levels of which these keys of `g`, or any that their seeds are sealed to and so on, are due.
+     fn leads_to_due(&self, p: Person, g: Actor, ends: &Set) -> BTreeSet<Role> {
+         let (mut seen, mut todo, mut out): (BTreeSet<(Actor, Id)>, Vec<(Actor, Id)>, BTreeSet<Role>) = (BTreeSet::new(), ends.iter().map(|&e| (g, e)).collect(), BTreeSet::new());
+@@ -381,11 +418,18 @@ impl Game {
+             let has = LEVELS.into_iter().find(|&l| w.opens(&ring, f, e, l));
+             let Some(has) = has.filter(|_| !v.out.contains(&e)) else { continue };
+             // (who is not behind an actor cannot tell why whoever gave these keys left it out: they add it only where it was let in since)
+-            let since = |g: Actor| e == FIRST || v.behind.contains(&g) || w.behind[g].is_none() || v.held.keys().any(|&c| w.commits[c].on == t && w.key(c) > w.key(e) && matches!(w.commits[c].kind, Kind::Give(a, _) if a == g) && now.things[t].counts(c));
+-            l.extend(self.seals(p, f, e, has).into_iter().filter(|s| since(s.to)).filter(|s| !v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|x| (x.of, x.set, x.to) == (f, e, s.to) && x.role >= s.role && LEVELS.into_iter().filter(|&l| l <= s.role).all(|l| w.share(&if v.behind.contains(&s.to) { s.ends.clone() } else { w.ends(s.to, &v.ids(), &|l| l).0 }, &x.ends, l)))));
++            let since = |g: Actor| e == FIRST || v.behind.contains(&g) || w.behind[g].is_none() || v.held.keys().any(|&c| w.commits[c].on == t && w.key(c) > w.key(e) && matches!(w.commits[c].kind, Kind::Give(a, _) if a == g) && now.things[t].counts(c))
++                || variant("since") && w.goes_by(v, t, g, true).0.iter().any(|&n| n != FIRST && w.key(n) > w.key(e));
++            l.extend(self.seals(p, f, e, has).into_iter().filter(|s| since(s.to) && !(variant("noadd") && self.left_out_aside(p, t, e, s.to))).filter(|s| !v.held.keys().flat_map(|&c| &w.commits[c].seals).any(|x| (x.of, x.set, x.to) == (f, e, s.to) && x.role >= s.role && LEVELS.into_iter().filter(|&l| l <= s.role).all(|l| w.share(&if v.behind.contains(&s.to) { s.ends.clone() } else { w.ends(s.to, &v.ids(), &|l| l).0 }, &x.ends, l)))));
+         }
+         (!l.is_empty()).then(|| Commit { seals: l, ..self.draft(p, t, by, Kind::Seal) })
+     }
++    /// Whether who made these keys of the actor of `t` left `g` out by a lowering that is in a fork, and that does not count here.
++    fn left_out_aside(&self, p: Person, t: Thing, e: Id, g: Actor) -> bool {
++        let (w, v, now) = (&self.w, &self.views[p], self.views[p].now());
++        let free = now.free(w, v, t);
++        e != FIRST && w.commits[e].against.iter().any(|&c| matches!(w.commits[c].kind, Kind::Lower(a, _) if a == g) && !now.things[t].up(Node::Takes(c)) && free.open(Node::Takes(c)))
++    }
+     /// Who made the keys of an end and is out seals them to those who are in, who then replace them with their own. It takes no role: whoever opens a seed
+     /// checks it against the key.
+     fn hand_on(&self, p: Person, f: Actor) -> Option<Commit> {

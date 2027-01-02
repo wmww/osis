@@ -4,7 +4,7 @@
 In it: rules 1 to 6; levels of keys; several things, and actors behind each other; data keys as far as forks touch them; deputize and links; whom a blind store serves; people long apart and some gone for good; two who lie. The random plays have no data keys, deputized grants, links or stores: stories alone show these.
 
 - `src/world.rs`: commits, successions, names, lines of keys. `src/read.rs`: a reading, from the commits held and the node's sides alone. `src/node.rs`: the sides a node comes to, and what it shows. `src/writer.rs`: what an honest node writes. `src/data.rs`: data keys beside a fork, and blind stores. `src/check.rs`: what is asserted after every step, and at rest.
-- `tests/stories.rs`: each rule beside its absence. `tests/search.rs`: random plays, of two sorts: any acts in any order, and scenes that put together what the rules are about.
+- `tests/stories.rs`: each rule beside its absence. `tests/search.rs`: random plays, of two sorts: any acts in any order, and scenes that put together what the rules are about. `tests/attack_keys.rs`: an attack on the keys of nested actors, its stories stating what is still wrong, and plays that a reckoning of their own judges (`plays`: `RUNS`, `FROM`, `LIES`; `play`: `SEED`).
 - By hand: `cargo test -p actor-model --test search -- --ignored --exact large --nocapture` (`RUNS`, `FROM`, `KINDS`), `controls` (`ONLY`: one rule), `one` and `nodes` (`SEED`).
 - What strikes and upholds what is settled by roles-model's `Case`, with sides asked last.
 
@@ -51,7 +51,7 @@ Why the search does not find some:
 2. It adds forks that are shown, and takes nothing unshown.
 3. Not drawn in the plays run: it takes several things to meet.
 
-Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `Aside` are shown by stories alone: 300 plays of scenes with nested actors (`KINDS=t`) find nothing with any one left out. So the search says little of these together, and an attack should look there.
+Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `Aside` are shown by stories alone: 300 plays of scenes with nested actors (`KINDS=t`) find nothing with any one left out. So the search says little of these together. Plays that take minutes are slow for their many commits, and mostly rest (`KINDS=t`, `SEED` 26, 111, 195, 468, 475 and 798 all do); but one such of `tests/attack_keys.rs` never does, so a play that does not finish is not to be passed over.
 
 `Chain` is no rule: that an answer names the one before it, in place of all that this named, saves bytes. Nothing fails without it.
 
@@ -74,9 +74,9 @@ Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `As
 
 ## Faults found
 - **What an honest list or vouch let in before its writer had heard**, and **a made-up leave that asks every newcomer**: issues/let-in-by-who-had-not-heard.md. The stories state today's outcome, and the search passes over the first (`Game::known`). The second needs nobody hostile: F leaves, its keys change later, and who hears of both at once is asked too.
-- **Keys where another actor has a role behind one**: who is out on one side reads on until the fork ends, and a revoker lost between two things leaves somebody in without keys: issues/keys-between-nested-actors.md.
+- **Keys where another actor has a role behind one**: eight cases, among them one that never rests with honest people, and a leak by the provisional rule `Theirs`: issues/keys-between-nested-actors.md. Mends tried in a copy: notes/studies/nested-keys.md.
 - **An actor lowered by whom it had let in**, and whose keys have changed since, can speak for nobody, and those it let in cannot speak for their own ground. So who comes new is asked, with everybody honest (`who_is_let_in_by_one_who_lowered_who_let_them_in_is_asked_where_all_rests_on_that`; the search passes over it as `lowered`).
-- **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the second case of issues/keys-between-nested-actors.md with a fork in place of a loss.
+- **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the last case of issues/keys-between-nested-actors.md with a fork in place of a loss.
 - **What an independent attack found**: issues/attack-on-the-rules.md. `tests/attack.rs` states what should hold, each story ignored until it does.
 
 ## Not modelled
