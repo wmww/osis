@@ -481,12 +481,16 @@ impl Pager {
     }
     /// The records loaded, with the placement attached.
     pub fn part(&self) -> Fragment {
-        let elems = self.st.elems().iter().filter(|(k, _)| self.loaded.contains(&self.page_of(k))).map(|(k, v)| (k.clone(), v.clone())).collect();
-        let mut f = Fragment::Seq(Seq::new(self.st.text, self.st.meta.clone(), elems));
+        let of = |i: Option<usize>| {
+            let elems = self.st.elems().iter().filter(|(k, _)| i.map_or_else(|| self.loaded.contains(&self.page_of(k)), |i| self.page_of(k) == i)).map(|(k, v)| (k.clone(), v.clone())).collect();
+            Fragment::Seq(Seq::new(self.st.text, self.st.meta.clone(), elems))
+        };
+        let mut f = of(None);
         if self.p.is_partial() || self.loaded.len() < self.bounds.len() {
+            f = Fragment::Seq(Seq::new(self.st.text, self.st.meta.clone(), Default::default()));
             f.hold_part(&[], f.encoding(), 0);
             for i in &self.loaded {
-                f.cover(&[], Some((self.bounds[*i].clone(), self.bounds.get(i + 1).cloned().flatten())), Default::default());
+                assert!(f.put_page(&[], (self.bounds[*i].clone(), self.bounds.get(i + 1).cloned().flatten()), of(Some(*i))));
             }
         }
         let mut p = self.p.clone();

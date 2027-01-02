@@ -149,7 +149,7 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// `o` with every page loaded (`pages::load_all`), within `bound`.
     pub(crate) fn whole(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, bound: &mut super::pages::Bound) -> Result<()> {
-        if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) {
+        if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole(&o.f)) {
             drop(osis_base::costs::span("paged state loaded whole"));
             idx.bound = bound.take();
             let r = super::pages::load_all(self.rows, tid, ak, idx, &mut o.f);
@@ -161,7 +161,7 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// What `asks` gives of `o`, what it asks for loaded (`pages::ask`) within `bound`.
     pub(crate) fn ask<R>(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, bound: &mut super::pages::Bound, asks: impl Fn(&osis_crdt::Fragment) -> R) -> Result<R> {
-        let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) else { return Ok(asks(&o.f)) };
+        let Some(idx) = o.pages.as_mut().filter(|i| !i.whole(&o.f)) else { return Ok(asks(&o.f)) };
         idx.bound = bound.take();
         let r = super::pages::ask(self.rows, tid, ak, idx, &mut o.f, asks);
         *bound = idx.bound.take();
@@ -172,7 +172,7 @@ impl<'j, 'a> Judge<'j, 'a> {
     /// present one (`osis_crdt::each_piece`; a state is present iff a write in it survives, and
     /// each piece holds what prunes its writes).
     pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened) -> Result<bool> {
-        if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
+        if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole(&o.f)) {
             let skeleton = o.f.reduced(idx.paths());
             let mut present = false;
             let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx)?;

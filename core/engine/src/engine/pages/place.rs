@@ -197,7 +197,7 @@ pub(super) fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
 /// Lays out the placement of the paged sequence `set` (`c`, loaded whole) anew; the sequence
 /// keeps it cached, so the session's joins follow it.
 pub(super) fn write_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, c: &Fragment, shred: Shred) -> Result<()> {
-    if !set.loaded.whole() {
+    if !c.held_whole(&[]) {
         return Err(Error::Corrupt("state sequence not loaded"));
     }
     let p = c.seq_place().ok_or(Error::Corrupt("state sequence"))?;
@@ -302,6 +302,10 @@ pub fn unplaced(idx: &StatePages) -> Vec<Vec<Step>> {
 /// sequence no longer in the state: a removed entry's).
 pub fn rebuild_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, p: &[Step]) -> Result<()> {
     let t = table(txn, tid, ak)?;
+    if f.at_steps(p).is_none() {
+        // (the page of what holds it may not be loaded)
+        load_all(txn, tid, ak, idx, f)?;
+    }
     let Some(set) = idx.sets.get_mut(p) else { return Ok(()) };
     ensure_set(txn, tid, ak, t, set, &mut idx.bound, f)?;
     set.relay = false;

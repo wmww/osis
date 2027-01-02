@@ -31,7 +31,7 @@ pub(crate) fn ask<R>(core: &mut Core, txn: &mut Transaction<'_>, tid: &Tid, ak: 
     let mut f = core.states.get_mut(&k).and_then(Option::take);
     let mut idx = core.pages.remove(&k);
     let out = match (&mut f, &mut idx) {
-        (Some(f), Some(idx)) if !idx.whole() => pages::ask(txn, tid, ak, idx, f, |f| asks(core, f)),
+        (Some(f), Some(idx)) if !idx.whole(f) => pages::ask(txn, tid, ak, idx, f, |f| asks(core, f)),
         (f, _) => Ok(asks(core, f.as_ref().unwrap_or(&Fragment::default()))),
     };
     if f.is_some() {
@@ -210,7 +210,8 @@ impl Tx<'_> {
 
     /// Whether the state of `(tid, ak)` is paged with some page not loaded.
     fn held_in_part(&self, tid: &Tid, ak: &Ak) -> bool {
-        self.core.pages.get(&(*tid, ak.clone())).is_some_and(|i| !i.whole())
+        let k = (*tid, ak.clone());
+        self.core.pages.get(&k).zip(self.cached(tid, ak)).is_some_and(|(i, f)| !i.whole(f))
     }
 
     /// Runs `g` on the cached state of `(tid, ak)` (taken out of the cache meanwhile) and its page

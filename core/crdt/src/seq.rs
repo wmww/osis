@@ -234,10 +234,11 @@ impl Seq {
     pub(crate) fn hold_whole(&mut self) -> bool {
         crate::recs::hold_whole(&mut self.part)
     }
-    /// Whose misses are noted of it, if it is held in part, and what is loaded.
-    pub(crate) fn part_mut(&mut self) -> Option<&mut Part> {
-        self.part.as_deref_mut()
+    /// `recs::put_page`. Its placement stays: the records are its own.
+    pub(crate) fn put_page(&mut self, range: crate::recs::DotRange, page: Seq) -> bool {
+        crate::recs::put_page(&mut self.elems, &mut self.part, range, page.elems)
     }
+    /// Whose misses are noted of it, if it is held in part.
     pub(crate) fn held_in_part(&self) -> Option<Of> {
         self.part.as_ref().map(|p| p.of)
     }

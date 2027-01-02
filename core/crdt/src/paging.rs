@@ -109,17 +109,44 @@ impl Fragment {
         }
     }
 
-    /// Of the collection at `path`, held in part, the records of `range` and every one of `keys` are loaded now.
-    pub fn cover(&mut self, path: &[Step], range: Option<DotRange>, keys: std::collections::BTreeSet<Value>) {
-        match self.at_steps_mut(path) {
-            Some(Fragment::Map(m)) => m.entries.cover(range, keys),
-            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.cover(range, keys),
-            Some(Fragment::Seq(s)) => s.part_mut().into_iter().for_each(|p| p.cover(range.clone(), keys.clone())),
-            _ => {}
+    /// Puts `page`, as stored, into the collection at `path`, held in part: every record there is of `range`. `false`: it has no place
+    /// there. Nothing is joined: a join settles what the records of one dot hold, so one of a page would move others.
+    pub fn put_page(&mut self, path: &[Step], range: DotRange, page: Fragment) -> bool {
+        match (self.at_steps_mut(path), page) {
+            (Some(Fragment::Map(m)), Fragment::Map(p)) => {
+                p.entries.loaded().keys().for_each(|id| m.index_id(id));
+                m.entries.put_page(range, p.entries)
+            }
+            (Some(Fragment::Set(s)), Fragment::Set(p)) => s.elems.put_page(range, p.elems),
+            (Some(Fragment::Bag(s)), Fragment::Bag(p)) if s.kind == p.kind => s.elems.put_page(range, p.elems),
+            (Some(Fragment::Seq(s)), Fragment::Seq(p)) if s.text == p.text => s.put_page(range, p),
+            _ => false,
         }
     }
 
-    /// The collection at `path` is held whole from now on, where every record of it was loaded (`cover`), else nothing changes:
+    /// Of the collection at `path`, held in part, every record of `keys` is loaded now.
+    pub fn cover_keys(&mut self, path: &[Step], keys: std::collections::BTreeSet<Value>) {
+        let part = match self.at_steps_mut(path) {
+            Some(Fragment::Map(m)) => m.entries.part_mut(),
+            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.part_mut(),
+            _ => None,
+        };
+        part.into_iter().for_each(|p| p.cover(None, keys.clone()));
+    }
+
+    /// Whether the collection at `path` is held whole, and what leads to it. The one place that tells.
+    pub fn held_whole(&self, path: &[Step]) -> bool {
+        match (path.split_first(), self) {
+            (None, Fragment::Map(m)) => m.entries.part().is_none(),
+            (None, Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.part().is_none(),
+            (None, Fragment::Seq(s)) => s.held_in_part().is_none(),
+            (None, _) => true,
+            (Some((Step::Entry(id), _)), Fragment::Map(m)) if m.entries.part().is_some_and(|p| !p.has(&id.dot)) => false,
+            (Some((s, rest)), _) => self.step(s).is_none_or(|f| f.held_whole(rest)),
+        }
+    }
+
+    /// The collection at `path` is held whole from now on, where every record of it was loaded (`put_page`), else nothing changes:
     /// whether it is. Where it holds nothing it goes, with what led to it alone.
     pub fn hold_whole(&mut self, path: &[Step]) -> bool {
         let Some((s, rest)) = path.split_first() else {
@@ -606,4 +633,52 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AnyView, Source, Writer, create};
+
+    fn dot(n: u8, ctr: u64) -> Dot {
+        Dot::new(Source::commit(osis_base::CommitId([n; 32])), ctr)
+    }
+
+    // notes/engine-paged-design.md: a collection is held whole only once no page is left out, at the start, between or at the end,
+    // and a page put in moves nothing that another record of an entry's dot holds.
+    #[test]
+    fn a_page_put_in_is_what_was_stored() {
+        let list = |n: u8| create(&mut Writer::new(osis_base::Ts::from_u64(1 << 16).unwrap(), dot(n, 0).src, 1), &AnyView, &Value::List((0..6).map(Value::Int).collect())).unwrap();
+        // one entry under two keys, as a false copy leaves it
+        let of = |k: &str| vec![Step::Entry(Eid::new(dot(1, 1), Some(Value::Str(k.into()))))];
+        let (j, k) = (of("j"), of("k"));
+        let mut all = Fragment::wrap(&j, list(2));
+        let Fragment::Map(m) = Fragment::wrap(&k, list(3)) else { unreachable!() };
+        let Fragment::Map(a) = &mut all else { unreachable!() };
+        a.entries.extend(m.entries);
+        a.reindex();
+        let stored = all.at_steps(&j).unwrap();
+        let dots = stored.elem_dots(None, None);
+        let ends = [None, Some(dots[2].clone()), Some(dots[4].clone()), None];
+        for out in 0..=3 {
+            let mut f = all.reduced(&{
+                let mut p = Paths::default();
+                p.insert(&j);
+                p
+            });
+            f.hold_part(&j, Encoding::List, 0);
+            for i in (0..3).filter(|i| *i != out) {
+                let (lo, hi) = (ends[i].clone(), ends[i + 1].clone());
+                let page = stored.elem_range(lo.as_ref(), hi.as_ref(), false).unwrap();
+                assert!(f.put_page(&j, (lo.clone(), hi.clone()), page.clone()));
+                assert!(!f.put_page(&j, (lo, hi), page), "it is there");
+            }
+            assert_eq!(f.hold_whole(&j), out == 3, "without page {out}");
+            assert_eq!(f.held_whole(&j), out == 3);
+            assert!(f.held_whole(&k));
+            if out == 3 {
+                assert_eq!(f, all);
+            }
+        }
+    }
 }

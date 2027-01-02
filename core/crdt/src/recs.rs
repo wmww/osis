@@ -159,8 +159,12 @@ impl Part {
         }
         false
     }
+    /// Whether the record of `d` is loaded, if there is one.
+    pub(crate) fn has(&self, d: &Dot) -> bool {
+        self.covers(d, d)
+    }
     fn dot(&self, d: &Dot) {
-        if !self.covers(d, d) {
+        if !self.has(d) {
             self.of.miss(|m| _ = m.dots.insert(d.clone()));
         }
     }
@@ -180,6 +184,15 @@ impl Part {
             self.ranges.insert(i, r);
         }
     }
+}
+
+/// Puts `page`, every record there is of `range`, into `held`, held in `part`: as it was stored, so nothing is joined. `false`, and
+/// nothing is put: it is held whole, or holds one of them.
+pub(crate) fn put_page<K: Ord, V>(held: &mut BTreeMap<K, V>, part: &mut Option<Box<Part>>, range: DotRange, page: BTreeMap<K, V>) -> bool {
+    let Some(p) = part.as_mut().filter(|_| !page.keys().any(|k| held.contains_key(k))) else { return false };
+    p.cover(Some(range), BTreeSet::new());
+    held.extend(page);
+    true
 }
 
 /// What is held in `part` is held whole from now on, if every record of it is loaded: whether it is.
@@ -379,10 +392,15 @@ impl<K: Rec, V> Recs<K, V> {
     pub(crate) fn hold_whole(&mut self) -> bool {
         hold_whole(&mut self.part)
     }
-    /// The records of `range`, and every record of `keys`, are loaded now.
-    pub(crate) fn cover(&mut self, range: Option<DotRange>, keys: BTreeSet<Value>) {
-        if let Some(p) = &mut self.part {
-            p.cover(range, keys);
-        }
+    /// `put_page`.
+    pub(crate) fn put_page(&mut self, range: DotRange, page: Recs<K, V>) -> bool {
+        put_page(&mut self.held, &mut self.part, range, page.held)
+    }
+    /// What is loaded, if it is held in part.
+    pub(crate) fn part(&self) -> Option<&Part> {
+        self.part.as_deref()
+    }
+    pub(crate) fn part_mut(&mut self) -> Option<&mut Part> {
+        self.part.as_deref_mut()
     }
 }
