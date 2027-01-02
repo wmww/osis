@@ -532,7 +532,7 @@ pub fn ensure_touch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut Sta
 
 /// Loads what else tells how a join of `d` moves the values read, or taking it out where `removing`, once `d`'s touch is loaded
 /// (`ensure_touch`): of collections paged below map keys, what their elements do not tell alone (`Fragment::read_needs`). So the
-/// references at the join's reach move as the whole state's do (`refs::Delta::reach`).
+/// references at the join's reach move as the whole state's do (`refs::Effect::of`).
 pub fn ensure_read_with(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, d: &Fragment, removing: bool) -> Result<()> {
     let needs: Vec<(Vec<Step>, ReadNeeds)> = idx.sets.iter().filter(|(_, s)| !s.whole).map(|(p, _)| (p.clone(), idx.needs(f, d, p, false, removing))).filter(|x| x.1 != ReadNeeds::Nothing).collect();
     if needs.is_empty() {
