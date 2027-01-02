@@ -27,4 +27,5 @@ imbl.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+crdt-model.workspace = true
 mimalloc.workspace = true

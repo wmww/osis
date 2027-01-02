@@ -358,7 +358,7 @@ impl SnapState {
     }
 
     /// Debug builds: the snapshot of this state encoded a page at a time is what the whole state
-    /// encodes: the same bytes and pages, or both fail (the oracle of the page walk, judged before
+    /// encodes: the same bytes and pages (but for a char the node may hold or not), or both fail (the oracle of the page walk, judged before
     /// the walk's own result is). The whole state: as stored, loaded and stripped at once; read
     /// once some writes end, every held body joined without them (`apply::joined_without`, the
     /// oracle of `superseded`).
@@ -375,8 +375,14 @@ impl SnapState {
         let w = osis_crdt::encode_snapshot(&osis_crdt::Snapshot { nonce, fragment: whole, frontiers: s.frontiers.clone(), absorbed: s.absorbed.clone(), facts: s.facts.clone() }, cx, Some(&mut a));
         let mut b = osis_crdt::MemoryPages::new();
         let p = self.walk(&mut tx.txn, tid, ak, |st| osis_crdt::encode_paged_snapshot(&nonce, st, &s.frontiers, &s.absorbed, &s.facts, cx, Some(&mut b)));
+        // (a char under a flag write may be held or not, spec/crdt.md §5.7: one deleted, stored so and shown again is not)
+        let read = |x: &[u8], pages: &mut osis_crdt::MemoryPages| {
+            let (_, mut f) = osis_crdt::decode_checked(crate::apply::checked(x), cx, &mut osis_crdt::Interner::new(), Some(pages)).map_err(|_| Error::Corrupt("a snapshot just encoded"))?;
+            f.drop_local_chars();
+            Ok::<_, Error>(f)
+        };
         let alike = match (&w, &p) {
-            (Ok(w), Ok(p)) => w == p && a.len() == b.len(),
+            (Ok(w), Ok(p)) => w == p && a.len() == b.len() || read(w, &mut a)? == read(p, &mut b)?,
             (_, Err(e)) if e.is_store() => true,
             (w, p) => w.is_err() && p.is_err(),
         };

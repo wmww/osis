@@ -155,3 +155,34 @@ fn a_destroyed_thing_is_gone() {
     let h = play(&[A.mints("note"), B.sets("text").on("note"), A.destroys("note")]);
     check(&h, |n| assert_eq!(n.read_on("note"), None));
 }
+
+// spec/history.md §14, spec/crdt.md §6.2: a move among crossed moves is undone: what it moved stands where it read, by the
+// write it was placed by then, which other elements' moves decide.
+#[test]
+fn an_undo_of_a_move_among_crossed_moves() {
+    let moves = |who: Who, at, to| who.write(WORDS, None, vec![], Op::Move { at, len: 1, to });
+    // `x` after `y`, and later `z` after `x` and `y` after `z`: the first yields. The undone move writes nothing of `y`.
+    let crossed = vec![A.keeps(u64::MAX), A.types(0, "pxyz"), apart(B), apart(C), moves(B, 1, 2), moves(C, 3, 2), moves(C, 3, 0), moves(C, 0, 3), meet()];
+    check(&play(&crossed), |n| assert_eq!(n.text(), "pxzy"));
+    let undone = [crossed, vec![moves(A, 1, 0).named("first"), A.undoes("first")]].concat();
+    check(&play(&undone), |n| assert_eq!(n.text(), "pxzy"));
+}
+
+// spec/crdt.md §5.7, §6.2: of an element moved three times the second move ends. Where the last yields to a later
+// crossed move, the element stands by the first.
+#[test]
+fn a_move_ends_and_the_one_before_it_stands_in() {
+    let moves = |who: Who, at, to| who.write(WORDS, None, vec![], Op::Move { at, len: 1, to });
+    // `x` typed after `p`, moved after `r`, for an hour to the start, and after `y`; beside it, later, `y` after `x`
+    let typed = vec![A.keeps(u64::MAX), A.types(0, "pqr"), A.types(1, "x"), A.types(4, "y"), moves(A, 1, 3)];
+    let moved = vec![apart(B), moves(A, 3, 0).expiring(HOUR), moves(A, 0, 4), moves(B, 4, 0), moves(B, 0, 4), meet(), wait(2 * HOUR)];
+    check(&play(&[typed, moved].concat()), |n| assert_eq!(n.text(), "pqrxy"));
+}
+
+// spec/crdt.md §5.7: a char deleted is not stored, so one shown again by an undo is the undo's alone at who stored it
+// meanwhile. A snapshot there is as good as any.
+#[test]
+fn a_snapshot_of_a_text_shown_again() {
+    let steps = [A.keeps(u64::MAX), B.types(0, "ab"), C.deletes(0, 2).named("cut"), C.restarts(), C.undoes("cut"), B.types(0, "brief").expiring(HOUR), C.snapshots(), wait(2 * HOUR)];
+    check(&play(&steps), |n| assert_eq!(n.text(), "ab"));
+}

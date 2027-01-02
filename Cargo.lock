@@ -2915,6 +2915,7 @@ dependencies = [
 name = "osis-engine"
 version = "0.1.0"
 dependencies = [
+ "crdt-model",
  "imbl",
  "mimalloc",
  "osis-base",

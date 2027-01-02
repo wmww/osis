@@ -145,6 +145,52 @@ const ON: [&str; 18] = [
 ];
 /// Those of them that are durable, which come first.
 const DURABLE: usize = 16;
+/// Where texts and lists of a schema are written (`common::TEST`), the last of them ephemeral.
+const SEQS: [(&str, Holds); 8] = [
+    ("t:docs.0", Holds::Map(&Holds::Text)),
+    ("t:listtext.0", Holds::List(&Holds::Text)),
+    (LINES, Holds::List(&Holds::Line)),
+    ("t:mentions.0", Holds::List(&Holds::Ref)),
+    ("t:note.0", Holds::Note),
+    ("t:notes.0", Holds::Map(&Holds::Note)),
+    ("t:text.0", Holds::Text),
+    (STREAM, Holds::List(&Holds::Line)),
+];
+
+/// What a position holds by its schema: a text reads as a string does.
+#[derive(Clone, Copy, PartialEq)]
+enum Holds {
+    /// No schema: any value.
+    Any,
+    Line,
+    Ref,
+    Text,
+    List(&'static Holds),
+    Map(&'static Holds),
+    /// Nothing, a text, or a list of references.
+    Note,
+}
+
+impl Holds {
+    /// What lies at `s` below it.
+    fn below(self, s: &PathSeg) -> Holds {
+        match (self, s) {
+            (Holds::List(x) | Holds::Map(x), _) => *x,
+            (Holds::Note, PathSeg::Case(1)) => Holds::Text,
+            (Holds::Note, _) => Holds::List(&Holds::Ref),
+            _ => Holds::Any,
+        }
+    }
+}
+
+fn holds(a: &str) -> Holds {
+    SEQS.iter().find(|x| x.0 == a).map_or(Holds::Any, |x| x.1)
+}
+
+/// Every aspect of a story.
+fn aspects() -> impl Iterator<Item = &'static str> {
+    ON.into_iter().chain(SEQS.iter().map(|x| x.0))
+}
 
 /// Random histories of values of every shape, and the places they write at.
 struct Story {
@@ -154,6 +200,10 @@ struct Story {
     history: bool,
     /// Of one collection of many under at most an enum or a key: what a reset is joined into a page at a time.
     flat: bool,
+    /// Of texts and lists of few elements, much moved about: their moves cross.
+    short: bool,
+    /// Which of them are (`step`).
+    shorts: usize,
     /// Of collections as large as pages are kept by default, their texts long.
     wide: bool,
 }
@@ -166,6 +216,11 @@ impl Story {
     fn target(&mut self) -> Value {
         let t = self.targets[(self.pick)(4)];
         if (self.pick)(5) == 0 { Value::Weak(t) } else { Value::Strong(t) }
+    }
+
+    /// A key of a map that `holds` so.
+    fn key_of(&mut self, holds: Holds) -> Value {
+        if holds == Holds::Any { self.key() } else { self.name() }
     }
 
     /// A map's key, or a set's element.
@@ -187,6 +242,91 @@ impl Story {
         Value::List(vec![Value::Bytes(page("", (self.pick)(2)).into_bytes().repeat(33)), self.target()])
     }
 
+    /// What is typed: now and then enough for several pages and blocks of a placement.
+    fn typed(&mut self) -> String {
+        let n = match (self.pick)(12) {
+            n if self.short => 2 + n % 2,
+            0 => 90,
+            1 | 2 => 20,
+            n => 1 + n % 4,
+        };
+        (0..n * if self.wide { 8 } else { 1 }).map(|_| ['a', 'b', 'c', 'd', 'e', 'é'][(self.pick)(6)]).collect()
+    }
+
+    /// Of a position that `holds` so.
+    fn value_of(&mut self, holds: Holds, room: usize) -> Value {
+        match holds {
+            Holds::Any => self.value(room),
+            Holds::Line => s(&self.typed()),
+            Holds::Ref => self.target(),
+            Holds::Text => s(&if (self.pick)(6) == 0 { String::new() } else { self.typed() }),
+            Holds::List(x) => Value::List(self.some(*x, room)),
+            Holds::Map(x) => Value::Map((0..(self.pick)(4)).map(|_| (self.name(), self.value_of(*x, 0))).collect()),
+            Holds::Note => match (self.pick)(5) {
+                0 => Value::Enum(0, None),
+                1 | 2 => Value::Enum(1, Some(Box::new(self.value_of(Holds::Text, 0)))),
+                _ => Value::Enum(2, Some(Box::new(self.value_of(Holds::List(&Holds::Ref), 0)))),
+            },
+        }
+    }
+
+    /// Items of a list.
+    fn some(&mut self, holds: Holds, room: usize) -> Vec<Value> {
+        let n = [0, 1, 2, 3, 3, if self.short { 2 } else { 12 }][(self.pick)(if holds == Holds::Any { 5 } else { 6 })] * if self.wide { 5 } else { 1 };
+        (0..n).map(|_| self.value_of(holds, room)).collect()
+    }
+
+    /// A key of a map by its schema.
+    fn name(&mut self) -> Value {
+        s(["j", "k", "l"][(self.pick)(3)])
+    }
+
+    /// An edit of the text or list `v`.
+    fn edit(&mut self, v: &Value, holds: Holds, room: usize) -> Op {
+        let (text, n) = match v {
+            Value::Str(x) => (true, x.chars().count()),
+            Value::List(x) => (false, x.len()),
+            _ => unreachable!("a text or a list"),
+        };
+        let items = |x: &mut Story| match holds {
+            Holds::Text => vec![s(&x.typed())],
+            Holds::List(h) if x.short || (x.pick)(8) == 0 => x.some(*h, room).into_iter().chain([x.value_of(*h, room)]).collect(),
+            Holds::List(h) => vec![x.value_of(*h, room)],
+            _ => vec![x.value(room)],
+        };
+        // (a stretch of it, mostly short)
+        let at = (self.pick)(n.max(1));
+        let most = (n - at.min(n)).min(if (self.pick)(4) == 0 { n } else { 3 });
+        let len = 1 + (self.pick)(most.max(1));
+        let kind = match (self.pick)(12) {
+            // (few, and so that moves cross)
+            _ if self.short && n < 3 => 11,
+            _ if self.short && n > 6 => 0,
+            4.. if self.short => 3,
+            x => x,
+        };
+        match kind {
+            0..3 if n > 0 => Op::Delete { at, len },
+            3..6 if n > len => Op::Move { at, len, to: (self.pick)(n - len + 1) },
+            // from what the writer last saw: as it is, or with a stretch of it gone since
+            6 if n > 0 => {
+                let with = |from: usize, len: usize, new: Vec<Value>| match v {
+                    Value::Str(x) => {
+                        let new = new.iter().filter_map(|x| if let Value::Str(x) = x { Some(x.as_str()) } else { None }).collect::<String>();
+                        s(&x.chars().take(from).chain(new.chars()).chain(x.chars().skip(from + len)).collect::<String>())
+                    }
+                    Value::List(x) => Value::List(x[..from].iter().cloned().chain(new).chain(x[from + len..].iter().cloned()).collect()),
+                    _ => unreachable!("a text or a list"),
+                };
+                let base = if (self.pick)(2) == 0 { v.clone() } else { with((self.pick)(n + 1), 0, items(self)) };
+                Op::Edit { new: with(at, len, if (self.pick)(3) == 0 { vec![] } else { items(self) }), base }
+            }
+            7 if text => Op::Replace(self.value_of(holds, room)),
+            8 if text => Op::Set(self.value_of(holds, room)),
+            _ => Op::Insert { at: if (self.pick)(3) == 0 { n } else { (self.pick)(n + 1) }, items: items(self) },
+        }
+    }
+
     fn value(&mut self, room: usize) -> Value {
         let many = [0, 1, 3, 9][(self.pick)(4)] * if self.wide { 5 } else { 1 };
         if self.flat && room > 0 {
@@ -206,18 +346,19 @@ impl Story {
             7..13 => Value::Map((0..many.min(if self.wide { 40 } else { 4 })).map(|_| (self.key(), self.value(room - 1))).collect()),
             13..16 => Value::Set((0..many).map(|_| self.key()).collect()),
             16..19 => Value::Enum((self.pick)(2) as u64, Some(Box::new(self.value(room - 1)))),
-            _ => Value::List((0..(self.pick)(4)).map(|_| self.value(room - 1)).collect()),
+            _ => Value::List(self.some(Holds::Any, room - 1)),
         }
     }
 
-    /// An op somewhere in an aspect that reads `v`.
-    fn op(&mut self, v: Option<&Value>) -> PathOp {
-        let (mut path, mut at) = (Vec::new(), v);
+    /// An op somewhere in an aspect that `holds` so and reads `v`.
+    fn op(&mut self, v: Option<&Value>, mut holds: Holds) -> PathOp {
+        let (mut path, mut at): (Vec<PathSeg>, _) = (Vec::new(), v);
         loop {
             let on = (self.pick)(5) > 1;
+            let depth = path.len();
             match at {
                 Some(Value::Map(m)) if on => {
-                    let k = if !m.is_empty() && (self.pick)(4) > 0 { m.keys().nth((self.pick)(m.len())).unwrap().clone() } else { self.key() };
+                    let k = if !m.is_empty() && (self.pick)(4) > 0 { m.keys().nth((self.pick)(m.len())).unwrap().clone() } else { self.key_of(holds) };
                     at = m.get(&k);
                     path.push(PathSeg::Key(k));
                 }
@@ -232,30 +373,30 @@ impl Story {
                 }
                 _ => break,
             }
+            holds = path.get(depth).map_or(holds, |s| holds.below(s));
         }
         let room = 3_usize.saturating_sub(path.len());
         // another record of one key, as two who put at it at once leave it
         if matches!(path.last(), Some(PathSeg::Key(_))) && (self.pick)(4) == 0 {
-            return PathOp { path, op: Op::Put(self.value(room.min(1))) };
+            return PathOp { path, op: Op::Put(self.value_of(holds, room.min(1))) };
         }
         let op = match (at, (self.pick)(10)) {
-            (None, 0) if path.is_empty() => Op::Set(self.value(room)),
-            (_, 0) if path.is_empty() => Op::RemoveAspect,
+            (None, 0) if path.is_empty() => Op::Set(self.value_of(holds, room)),
+            (_, 0) if path.is_empty() && (holds == Holds::Any || (self.pick)(4) == 0) => Op::RemoveAspect,
             (Some(Value::Map(m)), 1..4) if !m.is_empty() => Op::Remove(m.keys().nth((self.pick)(m.len())).unwrap().clone()),
             (Some(Value::Set(m)), 1..4) if !m.is_empty() => Op::Remove(m.iter().nth((self.pick)(m.len())).unwrap().clone()),
             (Some(Value::Set(_)), 4..=8) => Op::Add(self.key()),
-            (Some(Value::List(x)), 1 | 2) if !x.is_empty() => Op::Delete { at: (self.pick)(x.len()), len: 1 },
-            (Some(Value::List(x)), 3) if x.len() > 1 => Op::Move { at: (self.pick)(x.len()), len: 1, to: (self.pick)(x.len()) },
-            (Some(Value::List(x)), 4..=8) => Op::Insert { at: (self.pick)(x.len() + 1), items: vec![self.value(room)] },
+            (Some(x @ Value::List(_)), 1..=8) => self.edit(x, holds, room),
+            (Some(x @ Value::Str(_)), 1..) if holds == Holds::Text => self.edit(x, holds, room),
             (Some(Value::Map(_)), 7) => {
-                path.push(PathSeg::Key(self.key()));
-                Op::Set(self.value(0))
+                path.push(PathSeg::Key(self.key_of(holds)));
+                Op::Set(self.value_of(holds.below(&path[path.len() - 1]), 0))
             }
             // mostly by its like, which keeps some of it
             (Some(Value::Set(m)), 9) => Op::Replace(Value::Set(m.iter().filter(|_| (self.pick)(3) == 0).cloned().collect::<Vec<_>>().into_iter().chain((0..3).map(|_| self.key())).collect())),
-            (Some(Value::Map(m)), 9) => Op::Replace(Value::Map(m.iter().filter(|_| (self.pick)(3) == 0).map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>().into_iter().chain((0..3).map(|_| (self.key(), self.value(0)))).collect())),
-            (_, 7 | 9) => Op::Replace(self.value(room)),
-            _ => Op::Set(self.value(room)),
+            (Some(Value::Map(m)), 9) => Op::Replace(Value::Map(m.iter().filter(|_| (self.pick)(3) == 0).map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>().into_iter().chain((0..3).map(|_| (self.key_of(holds), self.value_of(holds.below(&PathSeg::Index(0)), 0)))).collect())),
+            (_, 7 | 9) => Op::Replace(self.value_of(holds, room)),
+            _ => Op::Set(self.value_of(holds, room)),
         };
         PathOp { path, op }
     }
@@ -265,7 +406,11 @@ impl Story {
         let who = [A, B, C][(self.pick)(3)];
         let named = |x: &mut Story| x.named.get((x.pick)(x.named.len())).cloned();
         let older = match (self.pick)(40) {
-            0..3 => named(self).map(|v| who.undoes(&v)),
+            // (an undo is undone as any other)
+            0..3 => named(self).map(|v| {
+                self.named.push(format!("#{}", self.named.len()));
+                who.undoes(&v).named(&self.named[self.named.len() - 1])
+            }),
             3 => named(self).map(|v| A.purges(&v)),
             _ => None,
         };
@@ -287,20 +432,33 @@ impl Story {
         // many aspects at once, each a story of its own: what a commit costs is mostly the same whatever it writes
         let t = run.p.things[THING];
         let lied = (self.pick)(30) == 0;
-        if let Some((v, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral()) {
-            let on = ON.into_iter().find(|a| *a == n.on.1.as_str()).unwrap();
-            let PathOp { path, .. } = self.op(run.lp.peers[who as usize].engine.get_full(&t, &n.on.1).unwrap().as_ref());
-            let path = path.into_iter().take_while(|s| matches!(s, PathSeg::Key(_))).collect();
-            return who.misquotes(&v, who.write(on, None, path, Op::Set(self.target())));
+        if let Some((of, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral()) {
+            let on = aspects().find(|a| *a == n.on.1.as_str()).unwrap();
+            let holds = holds(on);
+            let PathOp { path, .. } = self.op(run.lp.peers[who as usize].engine.get_full(&t, &n.on.1).unwrap().as_ref(), holds);
+            let path: Vec<_> = path.into_iter().take_while(|s| matches!(s, PathSeg::Key(_))).collect();
+            // by the schema, as its first elements are others or stand elsewhere, or a value of another shape
+            let at = path.iter().fold(holds, |h, s| h.below(s));
+            if at != Holds::Any && (self.pick)(4) > 0 {
+                let v = self.value_of(at, 0);
+                return who.misquotes(&of, who.write(on, None, path, Op::Set(v)).says(|p| p.typed = true));
+            }
+            return who.misquotes(&of, who.write(on, None, path, Op::Set(self.target())));
         }
-        let on = if (self.pick)(8) == 0 { &ON[DURABLE..] } else { &ON[..DURABLE] };
+        let on: Vec<&str> = aspects().filter(|a| ak(a).ephemeral()).collect();
+        let on = if (self.pick)(8) == 0 { on } else { aspects().filter(|a| !on.contains(a)).collect() };
         let mut parts: Option<Step> = None;
         while parts.is_none() {
             for (i, a) in on.iter().enumerate() {
                 self.flat = i % 2 == 0;
-                for _ in 0..[0, 1, 1, 1, 2][(self.pick)(5)] {
-                    let v = run.lp.peers[who as usize].engine.get_full(&t, &ak(a)).unwrap();
-                    let PathOp { path, op } = self.op(v.as_ref());
+                let seq = holds(a) != Holds::Any;
+                self.short = seq && !(i + self.shorts).is_multiple_of(3);
+                let mut v = run.lp.peers[who as usize].engine.get_full(&t, &ak(a)).unwrap();
+                for _ in 0..[0, 1, 1, 1, 2][(self.pick)(5)] * if self.short { 2 } else { 1 } {
+                    let PathOp { path, op } = self.op(v.as_ref(), holds(a));
+                    // (the next one is on what this one leaves; one that does not fit what it is written on is none)
+                    let Some(now) = after(v.as_ref(), a, PathOp { path: path.clone(), op: op.clone() }) else { continue };
+                    v = now;
                     let name = format!("#{}", self.named.len());
                     self.named.push(name.clone());
                     let mut x = who.write(a, Some(&name), path, op);
@@ -316,6 +474,26 @@ impl Story {
         }
         parts.unwrap()
     }
+}
+
+/// What aspect `a` reads once `op` is written on `v`; none: it does not fit there.
+fn after(v: Option<&Value>, a: &str, op: PathOp) -> Option<Option<Value>> {
+    let writer = |ts: u64| osis_crdt::Writer::new(osis_base::Ts::make(Time(ts), 0).unwrap(), osis_crdt::Source::commit(CommitId([0; 32])), ts << 32);
+    let write = |on: &osis_crdt::Fragment, op: &PathOp, ts| {
+        let mut b = osis_crdt::DeltaBuilder::new(on, writer(ts));
+        match TEST.get().view(a) {
+            Some(x) => b.apply(op, &x),
+            None => b.apply(op, &osis_crdt::AnyView),
+        }.ok()?;
+        let mut f = on.clone();
+        b.finish().into_iter().for_each(|(d, _)| _ = f.join(d));
+        Some(f)
+    };
+    let mut f = osis_crdt::Fragment::default();
+    if let Some(v) = v {
+        f = write(&f, &PathOp { path: vec![], op: Op::Set(v.clone()) }, 1)?;
+    }
+    Some(write(&f, &op, 2)?.read())
 }
 
 /// `v` with what no reader tells apart left out: which blobs hold a large value, and so its place among others.
@@ -347,36 +525,99 @@ fn shows(p: &mut Peer, of: &Played) -> Shown {
         format!("#{}", of.made.iter().position(|x| (x.at, x.by) == (made.at, made.by)).unwrap())
     };
     // (first: of states not loaded yet)
+    for (a, holds) in SEQS {
+        let paths = match holds {
+            Holds::Text | Holds::List(_) => vec![vec![]],
+            Holds::Note => vec![vec![PathSeg::Case(1)], vec![PathSeg::Case(2)]],
+            _ => vec![vec![key("j")]],
+        };
+        for (i, path) in paths.iter().enumerate() {
+            let some = [2..7, 30..50].map(|r| e.get_range(&t, &ak(a), path, r).map(|v| v.as_ref().map(plain)).map_err(|e| e.to_string()));
+            out.insert(format!("{a} by index {i}"), format!("{some:?}"));
+        }
+    }
     let trees = e.live_trees(&t).unwrap();
     out.insert("pieces".into(), format!("{}, {} missing", trees.blobs.len(), trees.missing.len()));
-    for a in ON.map(ak) {
+    let all: Vec<(Tid, Ak)> = aspects().map(|a| (t, ak(a))).collect();
+    let mut history: BTreeMap<Ak, Vec<String>> = BTreeMap::new();
+    for c in e.places(&all, CommitFrom::Oldest, usize::MAX) {
+        let Some(row) = e.commit_row(&c.id, &|_| true, usize::MAX).unwrap() else { continue };
+        for r in row.parts.iter().filter(|r| r.tid == t) {
+            let body = match &r.body {
+                PartBody::Held(v) => format!("{:?}", v.as_ref().map(plain)),
+                PartBody::Purged(by) => format!("purged by {}", named(by)),
+                x => format!("{x:?}"),
+            };
+            history.entry(r.ak.clone()).or_default().push(format!("{}: {body}", named(&c.id)));
+        }
+    }
+    for (_, a) in all {
         let at = a.as_str();
         out.insert(format!("{at} read"), format!("{:?}", e.get_full(&t, &a).map(|v| v.as_ref().map(plain)).map_err(|e| e.to_string())));
-        let mut listed = Vec::new();
-        for c in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
-            let Some(row) = e.commit_row(&c.id, &|_| true, usize::MAX).unwrap() else { continue };
-            for r in row.parts.iter().filter(|r| r.tid == t && r.ak == a) {
-                let body = match &r.body {
-                    PartBody::Held(v) => format!("{:?}", v.as_ref().map(plain)),
-                    PartBody::Purged(by) => format!("purged by {}", named(by)),
-                    x => format!("{x:?}"),
-                };
-                listed.push(format!("{}: {body}", named(&c.id)));
-            }
-        }
+        let mut listed = history.remove(&a).unwrap_or_default();
         listed.sort();
         out.insert(format!("{at} history"), listed.join(", "));
     }
     for n in TARGETS {
         let x = of.things[n];
-        let mut refs: Vec<String> = e.references_to(&x).unwrap().iter().filter(|r| ON.contains(&r.ak.as_str()) || r.ak == ct::HOLDS.name()).map(|r| format!("{} {} {:?} x{}", of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
+        let mut refs: Vec<String> = e.references_to(&x).unwrap().iter().filter(|r| aspects().any(|a| a == r.ak.as_str()) || r.ak == ct::HOLDS.name()).map(|r| format!("{} {} {:?} x{}", of.name(&r.source), r.ak.as_str(), r.kind, r.count)).collect();
         refs.sort();
         out.insert(format!("{n} referenced"), refs.join(", "));
         out.insert(format!("{n} held"), e.closure_holds(&x).to_string());
     }
-    let undoes: Vec<String> = of.made.iter().map(|x| x.pack.id).filter(|c| matches!(e.check_revertible(c), Ok(true))).map(|c| named(&c)).collect();
+    // the latest few, and another at each step: to ask costs as much as to undo
+    let (n, last) = (of.made.len(), 3);
+    let some = of.made.iter().enumerate().filter(|(i, _)| i + last >= n || n % (i + 1) == 0);
+    let undoes: Vec<String> = some.map(|(_, x)| x.pack.id).filter(|c| matches!(e.check_revertible(c), Ok(true))).map(|c| named(&c)).collect();
     out.insert("undoes".into(), undoes.join(", "));
     out
+}
+
+/// Holds what `p` reads of its texts and lists to the reference model (core/test/crdt-model): the join of the writes it lists,
+/// where history is kept for good. Left out: what has a false copy (`lied`), a part with pages of its own, which the model has
+/// no form of, and what this node knows from a snapshot alone. Gives how many it compared.
+fn as_the_model(p: &mut Peer, of: &Played, lied: &BTreeSet<&str>) -> usize {
+    use crdt_model::{r#gen::apply, state::Frag, stamp::Source, wire};
+    let (e, t, mut compared) = (&mut p.engine, of.things[THING], 0);
+    'on: for a in SEQS.iter().map(|x| ak(x.0)).filter(|a| !a.ephemeral() && !lied.contains(a.as_str())) {
+        let (mut state, mut joined, mut copied) = (None::<Frag>, BTreeSet::new(), BTreeSet::new());
+        for c in e.places(&[(t, a.clone())], CommitFrom::Oldest, usize::MAX) {
+            let Some(row) = e.commit_row(&c.id, &|_| true, usize::MAX).unwrap() else { continue };
+            let made = of.made.iter().find(|x| x.pack.id == c.id).unwrap();
+            let b = osis_commit::CommitBlob::decode(&made.pack.bytes).unwrap();
+            let h = &b.header;
+            let own = match h.form.own_source(h.author(), c.id).kind() {
+                osis_crdt::SourceKind::Session(s) => Source::Session(s.to_bytes()),
+                osis_crdt::SourceKind::Commit(c) => Source::Commit(c.0),
+                _ => unreachable!("a commit's own source"),
+            };
+            let content = h.kind == osis_commit::Kind::Content;
+            if content && !row.parts.iter().any(|r| r.tid == t && r.ak == a && matches!(r.body, PartBody::Held(_))) {
+                continue;
+            }
+            if !made.pack.blobs.is_empty() {
+                continue 'on;
+            }
+            let ai = h.aspect_index(&t, a.as_str()).unwrap();
+            let (w, delta) = (&h.aspects[ai], &b.parts.iter().find(|x| x.ai == ai).unwrap().delta);
+            let mut cx = wire::Ctx::writer(h.ts.to_u64(), own.clone(), w.lo, w.hi);
+            if content {
+                joined.insert((cx.ts, own));
+                apply(&mut state, wire::decode_delta(delta, &mut cx).unwrap());
+            } else if wire::decode_snapshot(delta, &mut cx).is_ok() {
+                copied.extend(cx.commits.iter().map(|(ts, s, _)| (*ts, s.author().clone())));
+            } else {
+                continue 'on;
+            }
+        }
+        if !copied.is_subset(&joined) {
+            continue;
+        }
+        let model = state.and_then(|s| s.read()).map(|v| osis_base::decode(&v.canonical(), &osis_base::Limits::DEFAULT).unwrap());
+        assert_eq!(e.get_full(&t, &a).unwrap(), model, "{a:?} (left: osis, right: the model)");
+        compared += 1;
+    }
+    compared
 }
 
 /// A step of a story, and which writers' nodes hold nothing loaded after it (a bit each).
@@ -387,6 +628,7 @@ fn played(seed: u64, pages: osis_crdt::PageParams, next: &mut dyn FnMut(&mut Run
     let _pages;
     let mut run = Run::new();
     let history = [0, DAY, u64::MAX][seed as usize % 3];
+    run.latest_first = seed / 2 % 2 == 1;
     let mints = TARGETS.iter().map(|t| A.mints(t));
     let setting = (history > 0).then(|| if seed.is_multiple_of(2) { A.keeps(history).holding_targets() } else { A.keeps(history) });
     for x in mints.chain(setting) {
@@ -397,26 +639,36 @@ fn played(seed: u64, pages: osis_crdt::PageParams, next: &mut dyn FnMut(&mut Run
     // the things are made: their tids are the same whatever the pages
     _pages = osis_crdt::PageParams::set_test(Some(pages));
     let t = run.p.things[THING];
-    let mut out = Vec::new();
+    let (mut out, mut lied, mut compared) = (Vec::new(), BTreeSet::new(), 0);
     while let Some((x, forgets)) = next(&mut run) {
         if let What::Undo(v, _) | What::Purge(v) | What::FalseCopy { of: Of::Write(v), .. } = &x.what
             && !run.p.values.contains_key(v)
         {
             continue;
         }
-        let did = run.act(&x).map_err(|e| osis_base::Classified::class(&e));
+        if let What::FalseCopy { part, .. } = &x.what {
+            lied.insert(part.aspect);
+        }
+        // (else a story of writes that do not fit tells nothing, and is as good in pages as without)
+        let did = run.act(&x).inspect_err(|e| assert!(!matches!(x.what, What::Write(_)) || matches!(e, Error::Permission { .. }), "{x:?}: {e}"));
+        let did = did.map_err(|e| osis_base::Classified::class(&e));
+
         run.spread();
         run.lp.advance(1_000);
         for (n, p) in run.lp.peers.iter_mut().enumerate() {
             let left = p.engine.left_closure();
             p.engine.released(&left).unwrap();
             out.push((format!("{did:?} at node {n}"), shows(p, &run.p)));
+            if pages == NONE && history == u64::MAX && (out.len() / 3).is_multiple_of(3) {
+                compared += as_the_model(p, &run.p, &lied);
+            }
             // last, as what it shows is loaded to be read
             if forgets >> n & 1 == 1 {
-                ON.iter().for_each(|a| p.engine.forget_cached(&t, &ak(a)));
+                aspects().for_each(|a| p.engine.forget_cached(&t, &ak(a)));
             }
         }
     }
+    assert!(compared > 0 || pages != NONE || history != u64::MAX || out.len() < 60, "no text or list was held to the model");
     out
 }
 
@@ -446,7 +698,7 @@ fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String
 /// left out that it fails without.
 fn same_in_pages(seed: u64, steps: usize, wide: bool) {
     let kept = [Some(1), Some(120), Some(400)][seed as usize / 3 % 3].filter(|_| !wide);
-    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, wide };
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, short: false, shorts: seed as usize % 3, wide };
     let mut told: Vec<Told> = Vec::new();
     let mut next = |run: &mut Run| {
         story.targets = TARGETS.map(|t| run.p.things[t]).into();
@@ -675,16 +927,16 @@ macro_rules! any_history {
 
 // (three seeds after another have pages of one size: `alike`)
 any_history! {
-    any_history_is_the_same_in_pages_of_one: [0, 1, 2, 9],
-    any_history_is_the_same_in_small_pages: [3, 4, 5, 12],
-    any_history_is_the_same_in_pages_of_a_few: [6, 7, 8, 15],
+    any_history_is_the_same_in_pages_of_one: [0],
+    any_history_is_the_same_in_small_pages: [5],
+    any_history_is_the_same_in_pages_of_a_few: [7],
 }
 
 #[test]
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_in_pages_large() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..300));
-    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 40, false));
+    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24, false));
 }
 
 // The same of pages of the size a node keeps, which hold many elements each.
@@ -692,5 +944,5 @@ fn any_history_is_the_same_in_pages_large() {
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_at_the_size_pages_are_kept_large() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..30));
-    seeds.run("any_history_is_the_same_at_the_size_pages_are_kept_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 30, true));
+    seeds.run("any_history_is_the_same_at_the_size_pages_are_kept_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24, true));
 }

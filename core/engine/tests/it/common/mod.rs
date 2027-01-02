@@ -25,6 +25,7 @@ revision 1;
 type item = struct { name 0: string, n 1: int };
 type shape = enum { dot 0, circle 1 (int) };
 type book = struct { entries 0: map<string, string>, note 1: string };
+type note = enum { none 0, text 1 (text), refs 2 (list<ref>) };
 aspect t:reg.0: string;
 aspect t:count.0: counter<int>;
 aspect t:hi.0: max<int>;
@@ -50,6 +51,9 @@ aspect t:text.0: text;
 aspect t:blob.0: blob;
 aspect t:book.0: book;
 aspect t:docs.0: map<string, text>;
+aspect t:note.0: note;
+aspect t:notes.0: map<string, note>;
+aspect t:mentions.0: list<ref>;
 "#,
 );
 

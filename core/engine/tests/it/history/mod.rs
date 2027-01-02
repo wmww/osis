@@ -71,7 +71,7 @@ const NOTICE: &str = "t:notice^.0";
 const LINKS: &str = "t:links.0";
 
 /// The aspects written by their schema, as an app does.
-const TYPED: [&Aspect<Value>; 7] = [&REG, &TAGS, &MAP, &TEXT, &BIG, &LOG, &LIST];
+const TYPED: [&Aspect<Value>; 12] = [&REG, &TAGS, &MAP, &TEXT, &BIG, &LOG, &LIST, &Aspect::new("t:docs.0", &TEST), &Aspect::new("t:listtext.0", &TEST), &Aspect::new("t:note.0", &TEST), &Aspect::new("t:notes.0", &TEST), &Aspect::new("t:mentions.0", &TEST)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Who {
@@ -185,6 +185,8 @@ struct Part {
     /// The fire it is a version of.
     replaces: Option<String>,
     bytes: Bytes,
+    /// A copy of it is made as its aspect's schema has it (`copy_of`), else as the value alone says.
+    typed: bool,
 }
 
 /// How a part's bytes read here.
@@ -233,7 +235,10 @@ pub fn meet() -> Step {
 fn copy_of(part: &Part, src: osis_crdt::Source, ts: osis_base::Ts, lo: u64) -> (osis_crdt::Fragment, u64) {
     let empty = osis_crdt::Fragment::default();
     let mut b = osis_crdt::DeltaBuilder::new(&empty, osis_crdt::Writer::new(ts, src, lo));
-    b.apply(&part.op, &osis_crdt::AnyView).unwrap();
+    match TEST.get().view(part.aspect).filter(|_| part.typed) {
+        Some(v) => b.apply(&part.op, &v).unwrap(),
+        None => b.apply(&part.op, &osis_crdt::AnyView).unwrap(),
+    }
     let (f, range) = b.finish().unwrap();
     (f, range.hi)
 }
@@ -268,7 +273,7 @@ impl Who {
     }
 
     fn write(self, aspect: &'static str, name: Option<&str>, path: Vec<PathSeg>, op: Op) -> Step {
-        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, to: None, expires: None, on_replace: None, purge_by: None, replaces: None, bytes: Bytes::Good }]))
+        self.step(What::Write(vec![Part { on: None, aspect, name: name.map(Into::into), op: PathOp { path, op }, to: None, expires: None, on_replace: None, purge_by: None, replaces: None, bytes: Bytes::Good, typed: false }]))
     }
 
     /// Sets the register: each value replaces the one before.
@@ -865,6 +870,8 @@ struct Run {
     /// What each writer follows of what fell (`node::missing`).
     fell: Vec<node::Fell>,
     apart: BTreeSet<Who>,
+    /// Whoever lacks several commits is given the latest first.
+    latest_first: bool,
     /// The commits signed past the writer's rules and not spread yet, as sent, with who signed each: its own node may hold none
     /// of it.
     forged: BTreeMap<CommitId, (usize, Package)>,
@@ -885,6 +892,7 @@ impl Run {
             given: vec![BTreeSet::new(); lp.peers.len()],
             fell: lp.peers.iter().map(|p| p.engine.fell_feed()).collect(),
             apart: BTreeSet::new(),
+            latest_first: false,
             forged: BTreeMap::new(),
             lp,
             p: Played { made: Vec::new(), things: [(THING.to_string(), thing.0)].into(), actors: [(THING.to_string(), thing.1)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
@@ -1211,7 +1219,11 @@ impl Run {
             }
             let mut moved = false;
             for (i, _) in [A, B, C].into_iter().enumerate().filter(|(_, w)| !self.apart.contains(w)) {
-                for (n, x) in self.p.made.iter().enumerate().filter(|(_, x)| !self.apart.contains(&x.by)) {
+                let mut all: Vec<(usize, &Made)> = self.p.made.iter().enumerate().filter(|(_, x)| !self.apart.contains(&x.by)).collect();
+                if self.latest_first {
+                    all.reverse();
+                }
+                for (n, x) in all {
                     if self.given[i].insert(n) {
                         node::take(&mut self.lp.peers[i], &x.pack).unwrap();
                         x.records.iter().for_each(|r| _ = take(&mut self.lp.peers[i], r));
