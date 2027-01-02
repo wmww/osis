@@ -309,7 +309,7 @@ TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "
         "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
         "keys", "memo", "naming", "notes", "osis", "perm", "proto", "purge", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
-# A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
+# A note states the design; who decided it is in git (notes/agents/coordinator.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")
 # A brief, plan or state record lives in the scratchpad or an issue, never as a note.
 NOTE_NAME = re.compile(r"-(brief|plan|state)\.md$")
