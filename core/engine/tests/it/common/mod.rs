@@ -86,6 +86,12 @@ pub fn plaintexts(p: &mut Peer) -> Vec<Vec<u8>> {
     p.engine.forensic(&p.backend).unwrap().into_iter().map(|r| r.plain).collect()
 }
 
+/// The role by which `p` may write a value of `t` again whose piece was lost.
+pub fn repairs(p: &Peer, t: Tid) -> Option<Role> {
+    let link = osis_base::Link { hash: [0; 32], blob: osis_base::BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16] };
+    p.engine.repairs(&osis_engine::sync::PieceLink::new(link, Some(t), true))
+}
+
 pub fn grant(role: Role) -> ct::Grant {
     ct::Grant { role, may_grant: false, floor: None }
 }

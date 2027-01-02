@@ -653,7 +653,7 @@ fn a_chunk_lost_at_a_peer_is_written_again() {
         };
         hand(&mut nodes, 0, 1);
         let writer = usize::from(role == osis_base::Role::Write);
-        let may = [0, 1].map(|i| nodes[i].engine.repairs(&osis_engine::sync::PieceLink::new(osis_base::Link { hash: [0; 32], blob: osis_base::BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16] }, Some(t), true)));
+        let may = [0, 1].map(|i| repairs(&nodes[i], t));
         assert_eq!(may, [Some(osis_base::Role::Admin), (writer == 1).then_some(role)]);
         // the writer changes a byte, so its commit links the rest of the first value's chunks
         let mut now = bytes(1);
@@ -779,7 +779,7 @@ fn decoded_states_are_let_go() {
     let was = *p.engine.states_kept().1;
     text(&mut p, 6_000, "!");
     let read = *p.engine.states_kept().1 - was;
-    // two pages of about 3 KB read, and one written
+    // two pages read and one written, as they are in memory
     assert!((8_000..written).contains(&read), "{read} counted of the pages an edit reads and writes");
     let (kept, moved) = p.engine.states_kept();
     assert!(kept > 1);

@@ -132,8 +132,7 @@ impl Tx<'_> {
                 Some(crate::apply::stored_fragment(self, &c, ai)?.ok_or(Error::Corrupt("state body"))?)
             }
         };
-        self.core.states_moved += f.as_ref().map_or(0, Fragment::approx_bytes);
-        self.core.states.insert(k, f);
+        self.core.keep_state(k, f);
         Ok(())
     }
 
@@ -361,8 +360,7 @@ impl Tx<'_> {
             Some(_) => self.txn.put_aspect(tid, ak, &AspectUnit { state }, if !paged && self.core.pages.contains_key(&(*tid, ak.clone())) { Shred::Yes } else { shred })?,
             None => self.txn.remove_aspect(tid, ak, shred)?,
         }
-        self.core.states_moved += f.as_ref().map_or(0, Fragment::approx_bytes);
-        self.core.states.insert((*tid, ak.clone()), f);
+        self.core.keep_state((*tid, ak.clone()), f);
         Ok(())
     }
 

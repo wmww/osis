@@ -70,7 +70,7 @@ struct PageSet {
     /// Its placement is missing or damaged, to be laid out anew by the next transaction that
     /// writes the state, at its end (`unplaced`, `rebuild_placement`): a read never writes.
     relay: bool,
-    /// Bytes of pages read and written since last asked (`StatePages::moved`).
+    /// About the bytes in memory of the pages read and written since last asked (`StatePages::moved`).
     moved: usize,
 }
 
@@ -171,7 +171,7 @@ impl StatePages {
         self.sets.keys().for_each(|p| f.note_as_changed(p, delta));
         !delta.reduced(&self.paths).nothing_loaded()
     }
-    /// The bytes of pages read and written since the last call.
+    /// About the bytes in memory of the pages read and written since the last call.
     pub(crate) fn moved(&mut self) -> usize {
         self.sets.values_mut().map(|s| std::mem::take(&mut s.moved)).sum()
     }
@@ -386,7 +386,7 @@ fn put_row(f: &mut Fragment, set: &mut PageSet, bound: &mut Bound, key: Vec<u8>,
     // counted: scale tests read the number of pages loaded
     let _s = osis_base::costs::span("state page load");
     let (range, p) = charge_row(bound, row)?;
-    set.moved += row.len();
+    set.moved += p.approx_bytes();
     if set.row_key(range.0.as_ref()) != key {
         return Err(Error::Corrupt("state page key"));
     }
@@ -762,8 +762,9 @@ fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet
             relink_prev(txn, t, set, &key, r.1.clone(), shred)?;
             continue;
         }
-        let bytes = page_row(&r, &page(c, nested, &r)?)?;
-        set.moved += bytes.len();
+        let p = page(c, nested, &r)?;
+        set.moved += p.approx_bytes();
+        let bytes = page_row(&r, &p)?;
         if bytes.len() <= page_bytes().saturating_mul(2) {
             txn.table_put(t, &key, bytes, shred)?;
             continue;

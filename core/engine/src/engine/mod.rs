@@ -315,8 +315,9 @@ pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitI
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
 
-/// About the bytes of decoded states kept from one transaction to the next (`Core::trim_states`), counted as they are read
-/// and written, as weighing a state at each write would cost the whole of it. Performance switch: at 0 each transaction reads
+/// About the bytes of decoded states kept from one transaction to the next (`Core::trim_states`), counted as they are in
+/// memory (a set of numbers takes about 20 times what its rows do) when read and written, as weighing a state at each write
+/// would cost the whole of it. Performance switch: at 0 each transaction reads
 /// its states from the store; at infinity every state touched since the open stays in memory.
 const STATES_MAX: usize = 16 << 20;
 
@@ -606,6 +607,13 @@ impl Core {
     /// Notes that the running transaction changes the indexes or a state (drops derived caches).
     pub fn touch(&mut self) {
         self.work.dirty = true;
+    }
+
+    /// Keeps `f` as the state of `k`, just read or written whole, its bytes counted with those of its row here (an aspect with
+    /// no state has one too).
+    fn keep_state(&mut self, k: (Tid, Ak), f: Option<Fragment>) {
+        self.states_moved += size_of::<((Tid, Ak), Option<Fragment>)>() + k.1.as_str().len() + f.as_ref().map_or(0, Fragment::approx_bytes);
+        self.states.insert(k, f);
     }
 
     /// As a transaction or read begins: every decoded state is forgotten once `STATES_MAX` bytes of them were read and

@@ -105,8 +105,9 @@ impl State {
         role.map(|r| if r >= Role::Write && self.awaits_setting(t) { Role::Read } else { r })
     }
 
-    /// The role this node may write `t` with now, unasked: it holds a key to write under, or is to make one first
-    /// (`keys::act::ready`).
+    /// The role this node may write `t` with now, unasked: it holds a key to write under, or a rotation of `t` is due, which
+    /// the write makes first (`keys::act::ready`). None while the keys of the actor `t` derives its key from are due: whoever
+    /// may replace them does so unasked.
     pub(crate) fn writes_as(&self, t: &Tid) -> Option<Role> {
         let may = self.exists(t) && self.writes_keys(t) && (self.may_encrypt(t) || self.rotation_why(t).is_some());
         may.then(|| self.node_role(t)).flatten()

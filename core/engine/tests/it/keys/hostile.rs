@@ -366,6 +366,7 @@ fn a_key_that_counts_again_once_its_seals_went() {
     let three = w.who("#3");
     assert_eq!(w.nodes[4].engine.core.role_now(&three, &t), None, "the revoke that made it stands again");
     assert!(!w.keys_at(4, "t").contains(&k) && !w.nodes[4].engine.may_encrypt(&t));
+    assert_eq!(crate::common::repairs(&w.nodes[4], t), Some(Write), "a repair makes the key first, as a write does");
     w.away = [1, 2].into();
     let c = w.writes(4, "t", "on").unwrap();
     w.tell();

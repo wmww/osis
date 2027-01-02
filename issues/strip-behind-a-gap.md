@@ -9,4 +9,6 @@
 
 **An expiring write, replaced and covered before anyone else held it** (by reading; no test). No snapshot reaches an expiring delta, so whoever gets its header counts the body as missing and asks for it. The ask ends after a pass; until then that node's snapshots reach nothing later of the same session. It needs a cover that can vouch for an expiring delta it does not carry.
 
-**It needs a decision on the spec**: stripping sooner, with nothing else changed, leaves each node without the part asking for what nobody has. Direction: a cover knows which bodies it drops, so it could vouch for a marked part by name rather than by a counter reaching it; or a node lacking a marked part never counts it missing once a snapshot stamped later is held. Settle it with the purge design (issues/purge-history-expiry.md), whose requests need the same strip.
+Nobody has to misbehave for any of these: a late or purged write, or a writer that lacks a commit, is enough.
+
+**To decide, in the spec**: by what a node that lacks a part knows that a cover dropped it, where the snapshot's tables do not reach it. Stripping sooner, with nothing else changed, leaves each such node asking for what nobody has. Two ways: a cover knows which bodies it drops, so it could vouch for a marked part by name rather than by a counter reaching it; or a node lacking a marked part never counts it missing once a snapshot stamped later is held. Settle it with the purge design (issues/purge-history-expiry.md), whose requests need the same strip.

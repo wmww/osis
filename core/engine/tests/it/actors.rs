@@ -562,16 +562,22 @@ fn another_replaces_keys_only_after_a_pass() {
     ["#1", "#3"].into_iter().for_each(|n| w.grants(0, "A", n, Admin));
     w.actor(0, "F", "A");
     w.make(2, "T", "#2", &[0, 1, 3]);
+    w.make(0, "D", "F", &[1]);
     w.tell();
     w.grants(2, "T", "F", Write);
     w.tell();
+    assert_eq!(repairs(&w.nodes[1], w.is("D")), Some(Admin));
     let (a, made) = (w.is("A"), w.made_by(0, |w| w.revokes(0, "A", "#3").unwrap()));
     let revoke: Vec<_> = made.into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().list.is_some() && w.nodes[0].engine.header(&p.id).unwrap().things().contains(&a)).collect();
     assert_eq!(revoke.len(), 1);
     w.hears(1, &revoke);
     assert_eq!((successions(&mut w, 0, "F"), successions(&mut w, 1, "F")), (1, 0));
+    // (nor does it write on what goes under their key, a lost piece neither)
+    let d = w.is("D");
+    assert_eq!(repairs(&w.nodes[1], d), None);
     w.away.insert(3);
     w.tell();
+    assert_eq!(repairs(&w.nodes[1], d), Some(Admin));
     assert_eq!([0, 1, 2].map(|i| successions(&mut w, i, "F")), [1; 3]);
     // the revoker gone before it told of it: then it is for who is left
     let mut w = w.copy();
