@@ -133,13 +133,13 @@ impl World {
         self.path_in(com.author, &com.path, level, things, sides, mine, false)
     }
     /// Whether who made a succession is out here by a fork further in alone: they came by an actor that has the role, and it is in question who is behind that one.
-    fn is_out_by_a_fork(&self, v: &View, now: &Now, s: Id) -> bool {
+    fn is_out_by_a_fork(&self, now: &Now, s: Id) -> bool {
         let com = &self.commits[s];
         let Kind::Next(_, l) = com.kind else { return false };
         let Some((g, _)) = com.path.first() else { return false };
         now.things[com.on].role(*g) >= l.max(Role::Write) && com.path.iter().zip(com.path.iter().skip(1)).any(|((g, _), (x, _))| self.behind[*g].filter(|_| now.mine.contains_key(g)).is_some_and(|t| {
-            let (r, n) = (&now.things[t], now.neutral(self, v, t));
-            self.undecided(n) && n.may_have(*x) > r.role(*x)
+            let r = &now.things[t];
+            r.loops().into_iter().chain(r.decided()).flatten().any(|n| matches!(n, Node::Takes(c) if r.up(n) && matches!(self.commits[c].kind, Kind::Lower(y, m) if y == *x && m < l.max(Role::Write))))
         }))
     }
     /// Whether nothing speaks against that but keys since replaced, of an actor that this node is not behind: those behind it can tell, and say so.
@@ -260,7 +260,7 @@ impl World {
             // (who made it knew of the lowering by which this one is out here)
             let knew = |x: Actor, l: Role| com.against.iter().any(|&t| (forked.contains(&Node::Takes(t)) || !self.on(Rule::Lasts)) && matches!(self.commits[t].kind, Kind::Lower(y, m) if y == x && m < l) && r.up(Node::Takes(t)));
             let theirs = if is_in { com.seals.iter().any(|x| r.role(x.to) < x.role && knew(x.to, x.role)) } else { com.path.first().is_some_and(|x| knew(x.0, com.level)) };
-            if (theirs || !is_in && self.is_out_by_a_fork(v, now, s)) && self.on(Rule::Aside) { aside.insert(s); } else if !is_in || self.on(Rule::Kept) && self.kept_back(v, now, &ring, s) { out.insert(s); }
+            if (theirs || !is_in && self.is_out_by_a_fork(now, s)) && self.on(Rule::Aside) { aside.insert(s); } else if !is_in || self.on(Rule::Kept) && self.kept_back(v, now, &ring, s) { out.insert(s); }
         }
         (out, aside)
     }
