@@ -470,12 +470,9 @@ impl Ground for Live<'_, '_> {
         let mut out = Vec::new();
         let rows = match self.first(KNOWN) {
             false => self.on().known.added(),
-            // a start: every row each source showed, present or deleted
-            true => {
-                let mut rows = self.streams.known().rows_all()?;
-                rows.extend(self.cx.store.deletes_seen_all()?);
-                rows
-            }
+            // a start: every entry each source showed present (what one deleted matters of a must-hold body alone, judged at each store
+            // as its verdict comes)
+            true => self.streams.known().rows_all()?,
         };
         // a blob this node never opened or sealed names no commit here: it is pulled, and its
         // commit known, once opened

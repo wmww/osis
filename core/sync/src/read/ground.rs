@@ -203,7 +203,7 @@ pub trait Ground {
     fn sources_added(&mut self) -> Vec<(Unit, Source)>;
     fn seen(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Seen>;
     /// `known` rows written since the last call (a source holds an entry of the commit,
-    /// or its removal); at the first call (a start) every row, presence and deletes seen alike.
+    /// or its removal); at the first call (a start) every one present.
     fn seen_added(&mut self) -> Result<Vec<(Source, Unit, BodyId)>>;
     /// Some source's stream shows an entry of `c` under S present.
     fn present_anywhere(&mut self, s: &Unit, c: &BodyId) -> Result<bool>;

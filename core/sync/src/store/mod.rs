@@ -1112,13 +1112,6 @@ impl Store {
         Ok(())
     }
 
-    /// Every delete this node saw at a source within `TOMBSTONE_LIFETIME`, of every source: a
-    /// start judges what each showed deleted as what each shows present. O(rows).
-    pub fn deletes_seen_all(&self) -> Result<Vec<(Source, Unit, BlobId)>> {
-        let rows = self.lock().each(|t, _| Ok(source::tag_rows(t, SEEN)?))?;
-        Ok(rows.into_iter().flatten().filter_map(|(src, s, k)| Some((src, s, BlobId(k.try_into().ok()?)))).collect())
-    }
-
     /// Whether this node saw entry `b` of S deleted at `src` within `TOMBSTONE_LIFETIME`.
     pub fn seen_deleted(&self, src: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.source_get(src, s, SEEN, &b.0)?.is_some())
