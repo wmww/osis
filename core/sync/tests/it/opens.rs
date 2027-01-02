@@ -1877,6 +1877,22 @@ fn a_reader_holds_the_kept_unit_as_long_as_a_store_names_it() {
     }
 }
 
+// spec/sync-set.md §2 Kept units at readers: naming a key unit by a thing's address asks for nothing of the thing
+#[test]
+fn a_key_unit_named_by_a_things_address_founds_nothing() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0], t(1), 1, (a(0), Some(Writes)));
+    w.writes(&[0], t(1), 2, (a(1), Some(Sync)));
+    let (c0, _) = w.connect(0, 1);
+    for (kind, class, founds) in [(2, SourceClass::Open, false), (1, SourceClass::Store, true)] {
+        let mut unit = Unit::Thing(t(1)).name();
+        unit.0[0] = kind;
+        let units = vec![osis_proto::Named::new(unit, Some(class))];
+        w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, units, more: false, at: None }));
+        assert_eq!(w.nodes[0].facts.kept.contains(&t(1)), founds, "kind {kind}");
+    }
+}
+
 // spec/sync-set.md §3 To be waited for: a connected peer named a unit and not heard on it yet may share it
 #[test]
 fn a_peer_named_a_unit_is_waited_for_until_it_answers() {

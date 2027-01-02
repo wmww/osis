@@ -358,6 +358,23 @@ fn a_held_locators_peers_stay_dial_hints() {
     assert!(hinted(&w), "kept across a restart");
 }
 
+// spec/links.md §5 Redeeming a locator: one of a target held already adds its peers to those kept, as it may name a node no other address reaches
+#[test]
+fn a_locator_of_a_thing_held_adds_whom_it_names() {
+    use osis_sync::driver::dials::Why;
+    let mut w = contacts();
+    let j = w.pair(0);
+    w.run();
+    let (a, named) = (w.node(0).account.unwrap().thing, w.node(1).key.0);
+    let hinted = |w: &World| w.dials(j).why(&named).contains(&Why::Hint);
+    assert!(w.engine(j).closure_holds(&a) && !hinted(&w));
+    let Some(osis_blob::Link::Locator(mut l)) = w.locator(0, a) else { panic!("a locator") };
+    l.peers = w.own_hints(1, w.node(1).account.unwrap().profile).unwrap();
+    assert_eq!(w.redeem_any(j, &osis_blob::Link::Locator(l)), Waiting::Done);
+    w.flush();
+    assert!(hinted(&w));
+}
+
 // spec/links.md §2 (A redeemer not joined within a time of its node's choosing: a locator to
 // the thing its node root's settings name is followed until held),
 // notes/accounts.md (Pairing): node 1, paired to node 0's account, is off for longer than a

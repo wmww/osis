@@ -1925,6 +1925,44 @@ fn a_false_wrap_of_one_source_shuts_no_reader_out() {
     }
 }
 
+// spec/sync-store.md §6 Wraps of one blob: an entry given before its key is here is kept as given to open once that comes, though another
+// source showed it with a key in the clear, as a role entry it is not
+#[test]
+fn a_false_key_in_the_clear_loses_no_entry_whose_key_is_still_to_come() {
+    let (mut p, k) = Pair::kept();
+    p.b.hold(k, Holding::Read);
+    p.b.table.held = true;
+    // (the wrap it is given under opens by none)
+    p.b.table.opens_by = Some(9);
+    let x = p.a.stamped(&k, 500, true);
+    p.join_twice(k);
+    let mut from = Vec::new();
+    p.run_on(&[C, D], |ab, conn, m| {
+        let shows = ab && m.kind() == 42;
+        if shows {
+            from.push(conn);
+        }
+        shows
+    });
+    let mut replies: Vec<_> = from.into_iter().zip(std::mem::take(&mut p.held)).collect();
+    replies.sort_by_key(|(c, _)| *c != D);
+    assert_eq!(replies.len(), 2);
+    for (c, (_, f)) in replies {
+        let (Frame::Ans(id, _), Msg::PullReply(mut r)) = (f.clone(), f.msg()) else { panic!() };
+        for (_, e) in &mut r.events {
+            if let Event::Added { blob, wrap, stamp, .. } = e {
+                if c == D {
+                    (*blob, *wrap, *stamp) = (None, Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]), None);
+                } else {
+                    *blob = Some(self::blob(500, Class::Durable).1);
+                }
+            }
+        }
+        p.b.with(p.now, |st, cx| st.message(cx, c, Incoming::Reply(To::Streams, id, Msg::PullReply(r))));
+    }
+    assert_eq!(p.b.store.entry(&k, &x).unwrap().map(|e| e.wrap), Some(sealed(3)));
+}
+
 // spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing counts as not held at that
 // source until it announces the entry again), spec/wire.md §11.2 (Fetch: blob IDs by sync
 // ID): one Fetch asks z under s3 and x under s1 (two messages in hand); the source answers none of

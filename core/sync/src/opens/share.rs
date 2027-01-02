@@ -999,11 +999,11 @@ impl Opens {
     /// that keeps it in a blind store, or wants T with no role to read it.
     fn founds(&self, t: &Tid) -> bool {
         let (s, u) = (Unit::Kept(*t), Unit::Thing(*t));
-        let kept = s.name();
+        let (kept, thing) = (s.name(), u.name());
         self.set.reads(t) && self.askers.get(&split(&kept).1).into_iter().flatten().any(|rid| {
             let Some((r, role)) = self.records.get(rid).zip(self.sides_of(*rid).and_then(|x| self.set.naming.get(&u).filter(|n| n.of_side(x))?.role(&x.peer))) else { return false };
-            // (else it asks for the thing unit)
-            r.asks.contains(&kept) || role < Role::Read
+            // (what it states of a key unit by the thing's address asks for nothing)
+            r.asks.contains(&kept) || r.asks.contains(&thing) && role < Role::Read
         })
     }
 
