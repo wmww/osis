@@ -15,7 +15,7 @@ pub(crate) mod receipt;
 pub(crate) mod validity;
 
 
-pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
+pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived};
 pub use pend::Await;
 pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, LooseTable};
 #[cfg(debug_assertions)]
@@ -24,7 +24,7 @@ pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_
 #[cfg(debug_assertions)]
 pub(crate) use atomic::joined_without;
 
-pub(crate) use filing::{forget_snapshot, note_carried};
+pub(crate) use filing::note_carried;
 use crate::engine::filing;
 use crate::engine::reads::Reads;
 use crate::engine::blobs::TxBlobs;

@@ -3,7 +3,6 @@
 //! re-judges held deltas when the held set changed; events go out after it is durable.
 
 use crate::engine::filing;
-use crate::engine::facts::Fact;
 use crate::engine::refs::Effect;
 use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
@@ -20,20 +19,6 @@ use std::sync::Arc;
 
 use crate::engine::Gives;
 use crate::retention::snapshot::Carried;
-
-/// The commits voided by overlapping session ranges.
-pub struct Void(());
-
-impl Fact for Void {
-    const PREFIX: &'static [u8] = b"o/";
-    type Map = crate::engine::maps::JSet<CommitId>;
-    type By = ();
-}
-
-/// Commit `c` is forgotten: void no more.
-pub(super) fn unvoid(core: &mut Core, c: &CommitId) {
-    core.ix.void.take(Void(()), c);
-}
 
 /// Commits of the same session whose counter ranges on one aspect overlap this one's
 /// (spec/commits.md §4: all are invalid).
@@ -481,8 +466,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         held_changed = true;
         // the walk reads nothing of a void commit (`validity::reading`)
         for c in ov.iter().chain(std::iter::once(&id)) {
-            tx.core.ix.void.put(Void(()), *c, ());
-            tx.core.ix.held.touch_commit(*c);
+            tx.core.void(c);
         }
         tx.core.update_perm();
         tx.core.events.notify(crate::Note::refused(crate::Refusal::DoubleSigned, Some(h.author()), Vec::new(), Some(id), ""), tx.core.mono);

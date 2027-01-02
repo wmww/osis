@@ -676,8 +676,6 @@ pub(crate) fn open_inner_author(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
         if let Some(m) = inner_author(&tx.core.st, &h, &b.sigs) {
             any |= tx.core.ix.inner_authors.put(InnerAuthors(()), c, m);
             crate::engine::filing::made(tx.core, &c);
-            tx.core.ix.held.touch_commit(c);
-            tx.core.update_perm();
         }
     }
     Ok(any)

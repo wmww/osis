@@ -200,7 +200,7 @@ pub struct Indexes {
     pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<osis_commit::RecordId, CommitId>> = apart,
     /// The pending commits by each thing they write on (`pend::Found::on`).
     pub pend_on: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
-    pub void: Facts<crate::apply::atomic::Void>,
+    pub void: Facts<filing::Void>,
     /// The links dropped bodies freed.
     pub freed: crate::retention::freed::FreedLinks,
     /// What waits on a pass's end.

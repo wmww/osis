@@ -140,14 +140,9 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
         if m.stripped(ai) {
             super::leftover::remove(tx, &a.tid, &a.ak, id, ai)?;
         }
-        if a.ak.as_str() == osis_commit::retention::RETENTION {
-            crate::apply::validity::forget_setting(tx.core, &a.tid, id);
-        }
         // its validity stands: it reads the author's roles, not the body
         tx.core.touch();
         m.set_hold(ai, crate::engine::Hold::Missing(crate::engine::Missing::Plain));
-        crate::apply::unjudge_part(tx.core, id, ai);
-        crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, id);
     }
     if !moved {
         return Ok(());

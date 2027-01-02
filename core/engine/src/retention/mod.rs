@@ -192,13 +192,10 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { None };
     // a setting dropped as covered stays in its thing's timeline, its entries kept with the drop
     // (spec/history.md §3 In force); dropped otherwise, it is none
-    let mut setting = None;
-    if a.ak.as_str() == osis_commit::retention::RETENTION {
-        match why {
-            DropFor::Cover => setting = tx.core.ix.retention.get(&a.tid).and_then(|l| l.iter().find(|(p, _)| p.commit == *c).map(|(p, s)| (p.ts, s.clone()))),
-            _ => crate::apply::validity::forget_setting(tx.core, &a.tid, c),
-        }
-    }
+    let setting = match why {
+        DropFor::Cover if a.ak.as_str() == osis_commit::retention::RETENTION => tx.core.ix.retention.get(&a.tid).and_then(|l| l.iter().find(|(p, _)| p.commit == *c).map(|(p, s)| (p.ts, s.clone()))),
+        _ => None,
+    };
     let k = (a.tid, a.ak.clone());
     // a stripped part's body is its leftover: read below as the held body, forgotten after
     let stripped = m.stripped(ai);
@@ -244,11 +241,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
         tx.put_commit(c, &rest, &m, Shred::Yes, None)?;
     }
     tx.core.put_meta(*c, m);
-    crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
-    if osis_schema::core_types::is_role_aspect(a.ak.as_str()) {
-        crate::apply::unjudge_part(tx.core, c, ai);
-        tx.core.update_perm();
-    }
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
@@ -360,24 +352,16 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
     t < osis_commit::FOREVER && core.time.reached(t)
 }
 
-/// Makes dropped part `ai` of `c` missing, as at a node that never received it: what its body
-/// judged or gave goes too. Its meta after.
+/// Makes dropped part `ai` of `c` missing, as at a node that never received it. Its meta after.
 pub(super) fn reopen(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<crate::engine::Meta>> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
-    reopen_in(tx, c, &mut m, ai);
+    tx.core.touch();
+    m.set_hold(ai, Hold::Missing(Missing::Plain));
     tx.put_meta_record(c, m.clone())?;
     Ok(Some(m))
 }
 
-/// `reopen` on `m`, the caller writing it.
-pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Meta, ai: usize) {
-    tx.core.touch();
-    m.set_hold(ai, Hold::Missing(Missing::Plain));
-    crate::apply::unjudge_part(tx.core, c, ai);
-}
-
-/// Missing part `ai` of `c` judged invalid is dropped as invalid (`drops`): no body, so
-/// nothing its body judged is kept.
+/// Missing part `ai` of `c` judged invalid is dropped as invalid (`drops`).
 pub(super) fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     tx.core.touch();
@@ -712,8 +696,6 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     if let Some(blob) = tx.get_commit(c)? {
         tx.put_commit(c, &blob, &m, Shred::No, None)?;
     }
-    // a snapshot missing indexes nothing, as an open reads it
-    crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
     tx.core.put_meta(*c, m);
     crate::apply::rebuild(tx, &a.tid, &a.ak)
 }

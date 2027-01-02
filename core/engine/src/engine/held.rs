@@ -212,9 +212,9 @@ impl Held {
         }
     }
 
-    /// Notes that perm's reading of commit `id` may have changed (it was indexed or unindexed, or an input of
-    /// `validity::reading` moved).
-    pub fn touch_commit(&mut self, id: CommitId) {
+    /// Notes that perm's reading of commit `id` may have changed: an input of `validity::reading` moved, its grant
+    /// writes aside (`add_grants`, `remove`).
+    pub(super) fn touch_commit(&mut self, _: super::filing::Filing, id: CommitId) {
         self.touches += 1;
         self.moved.commits.insert(id);
     }

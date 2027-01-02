@@ -227,11 +227,10 @@ pub(crate) fn note_said(core: &mut Core, h: &Header, id: &CommitId, parts: &[(us
     Some(t)
 }
 
-/// `note_said` of a commit held: its reading moves with it, the caller giving it to the walk.
+/// `note_said` of a commit held.
 pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
     if let Some(t) = note_said(core, h, id, parts) {
         core.duties.open(t);
-        core.ix.held.touch_commit(*id);
     }
 }
 
@@ -257,8 +256,8 @@ pub(crate) fn hold_setting(core: &mut Core, t: Tid, p: Point, s: Arc<ct::Retenti
     core.ix.retention.own(Setting(())).insert(t, p, s);
 }
 
-/// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
-/// a setting not held is in force nowhere (spec/history.md §3 In force).
+/// A `retention^.0` part of commit `id` on `t` no longer held (`engine::filing`): a setting not held is in
+/// force nowhere (spec/history.md §3 In force).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(gone) = core.ix.retention.get(t).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect::<Vec<_>>()) else { return };
     for p in &gone {

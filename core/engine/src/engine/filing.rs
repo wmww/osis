@@ -1,7 +1,12 @@
 //! What is found by a held commit's record (`Meta`): every change to what a part holds or how it
 //! is judged goes through here, so the indexes derived from the record stay exact. They find
 //! commits and decide nothing: any author's header can list any aspect.
+//!
+//! So a caller says what it holds of a part now, and what the body gave goes with it here. And what
+//! perm reads of a commit (`apply::validity::reading`) moves here alone (`Held::touch_commit`), but for its
+//! grant writes.
 
+use super::facts::Fact;
 use super::{Core, DropFor, Dropped, Gives, HeldSnapshot, Hold, Meta, edits};
 use crate::retention::snapshot::Carried;
 use osis_base::{Ak, CommitId, Tid, Ts};
@@ -9,6 +14,15 @@ use std::collections::BTreeSet;
 
 /// Asked for by every change of what is filed here (`maps::Sole`).
 pub struct Filing(());
+
+/// The commits voided by overlapping session ranges.
+pub struct Void(());
+
+impl Fact for Void {
+    const PREFIX: &'static [u8] = b"o/";
+    type Map = super::maps::JSet<CommitId>;
+    type By = ();
+}
 
 /// The aspects of `m`'s parts not held (`Indexes::missing`).
 fn missing_of(m: &Meta) -> BTreeSet<(Tid, Ak)> {
@@ -22,13 +36,19 @@ fn covers_of(m: &Meta) -> BTreeSet<CommitId> {
 
 impl Core {
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
-    /// the indexes derived from it stay exact.
+    /// the indexes derived from it stay exact. What the body of a part held until now gave goes, but for
+    /// a setting its drop keeps (`index_kept_settings`).
     pub(crate) fn put_meta(&mut self, id: CommitId, m: Meta) {
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
+        let gone: Vec<usize> = self.ix.commits.get(&id).map(|was| (0..was.parts()).filter(|ai| was.holds(*ai) && !m.holds(*ai)).collect()).unwrap_or_default();
+        for a in gone.into_iter().filter_map(|ai| m.view.aspects.get(ai)) {
+            self.forget_snapshot(&a.tid, &a.ak, &id);
+            crate::keys::forget_part(&mut self.st.ix, &id, a.ak.as_str());
+        }
         self.ix.supersedable.follow(&id, &m, true);
         for a in m.header.aspects.iter().filter(|a| a.purge_on_replace) {
             self.ix.on_replace.own(Filing(())).insert((a.tid, a.ak.clone()), (m.view.ts, id));
@@ -39,7 +59,7 @@ impl Core {
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
-        self.ix.held.touch_commit(id);
+        self.ix.held.touch_commit(Filing(()), id);
         let parts = m.parts();
         self.ix.commits.insert(id, m);
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
@@ -47,10 +67,12 @@ impl Core {
         self.update_perm();
     }
 
+    /// Takes commit `id` out of all that is found by its record or was given by its parts: the mirror of
+    /// `put_meta`, `index_commit` and what applying it noted. The caller gives perm the change (`update_perm`).
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
         crate::retention::drops::follow(&mut self.st.ix, id, m.parts());
-        self.ix.held.touch_commit(*id);
+        self.ix.held.touch_commit(Filing(()), *id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
@@ -61,7 +83,54 @@ impl Core {
         self.ix.requests.own(Filing(())).remove(id);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
+        let v = &m.view;
+        if v.made {
+            self.ix.unmade.own(Filing(())).remove(&v.by.actor, id);
+        }
+        for a in &v.aspects {
+            let k = (a.tid, a.ak.clone());
+            self.ix.by_aspect.own(Filing(())).remove(&k, &(v.ts, *id));
+            self.ix.by_thing.own(Filing(())).remove(&a.tid, &(v.ts, *id));
+            if !self.ix.by_aspect.contains_key(&k) {
+                self.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid);
+            }
+            if v.form.counted() && v.kind.has_own_writes() && a.lo < a.hi {
+                self.ix.ranges.own(Filing(())).remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
+            }
+            self.forget_snapshot(&a.tid, &a.ak, id);
+            if a.ak.as_str() == osis_commit::retention::RETENTION {
+                crate::apply::validity::forget_setting(self, &a.tid, id);
+            }
+        }
+        edits::unindex_commit(self, id, v);
+        crate::keys::forget_commit(&mut self.st.ix, id);
+        self.ix.void.take(Void(()), id);
+        self.ix.held.remove(id);
         Some(m)
+    }
+
+    /// Commit `id` is void. The caller gives perm the change (`update_perm`).
+    pub(crate) fn void(&mut self, id: &CommitId) {
+        self.ix.void.put(Void(()), *id, ());
+        self.ix.held.touch_commit(Filing(()), *id);
+    }
+
+    /// Every held commit is given to perm at its next update (an open).
+    pub(crate) fn touch_all(&mut self) {
+        let ids: Vec<CommitId> = self.ix.commits.keys().copied().collect();
+        ids.into_iter().for_each(|id| self.ix.held.touch_commit(Filing(()), id));
+    }
+
+    /// Forgets snapshot `id` of `(tid, ak)` as its body goes: its index entry is derived from
+    /// the body (spec/history.md §8), which a rebuild cannot read, and it carries nothing from here on
+    /// (`retention::snapshot::carried`).
+    fn forget_snapshot(&mut self, tid: &Tid, ak: &Ak, id: &CommitId) {
+        let k = (*tid, ak.clone());
+        let at = self.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
+        if let Some(at) = at {
+            self.ix.snapshots.own(Filing(())).remove(&k, &at);
+            self.ix.on_replace.own(Filing(())).remove(&k, &at);
+        }
     }
 
     /// Moves commit `id` in `Indexes::missing` and `lacking` from aspects `was` to `now` (`missing_of`).
@@ -156,22 +225,8 @@ pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c
     if let Some(x) = core.ix.snapshots.own(Filing(())).get_mut(&k, &at) {
         x.4 = c;
     }
-    core.ix.held.touch_commit(*id);
+    core.ix.held.touch_commit(Filing(()), *id);
     core.update_perm();
-}
-
-/// Forgets snapshot `id` of `(tid, ak)` when its body drops: its index entry is derived from
-/// the body (spec/history.md §8), which a rebuild cannot read.
-pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId) {
-    let k = (*tid, ak.clone());
-    let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
-    if let Some(at) = at {
-        core.ix.snapshots.own(Filing(())).remove(&k, &at);
-        core.ix.on_replace.own(Filing(())).remove(&k, &at);
-        // it carries nothing from here on (`retention::snapshot::carried`)
-        core.ix.held.touch_commit(*id);
-        core.update_perm();
-    }
 }
 
 /// Adds a commit to the per-aspect and session range indexes.
@@ -194,27 +249,6 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
 pub(crate) fn made(core: &mut Core, id: &CommitId) {
     let Some(f) = core.ix.commits.get(id).map(|m| m.view.by.actor) else { return };
     core.ix.unmade.own(Filing(())).remove(&f, id);
-}
-
-/// Takes commit `id`, as it was held, out of what `index_commit` and its snapshots put.
-pub(crate) fn unindex_commit(core: &mut Core, id: &CommitId, m: &Meta) {
-    crate::keys::forget_commit(&mut core.st.ix, id);
-    let v = &m.view;
-    if v.made {
-        core.ix.unmade.own(Filing(())).remove(&v.by.actor, id);
-    }
-    for a in &v.aspects {
-        let k = (a.tid, a.ak.clone());
-        core.ix.by_aspect.own(Filing(())).remove(&k, &(v.ts, *id));
-        core.ix.by_thing.own(Filing(())).remove(&a.tid, &(v.ts, *id));
-        if !core.ix.by_aspect.contains_key(&k) {
-            core.ix.aspect_things.own(Filing(())).remove(&a.ak, &a.tid);
-        }
-        if v.form.counted() && v.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.own(Filing(())).remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
-        }
-        forget_snapshot(core, &a.tid, &a.ak, id);
-    }
 }
 
 /// Reads back the snapshots held on `k` (an open from the persisted index).

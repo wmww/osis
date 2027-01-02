@@ -2,7 +2,6 @@
 //! `Engine::forgettable`): `unindex_commit`, the mirror of
 //! what applying a commit indexes.
 
-use crate::engine::filing;
 use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
 use crate::engine::Tx;
@@ -78,16 +77,9 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     let core = &mut *tx.core;
     let Some(m) = core.take_meta(id) else { return Ok(()) };
-    filing::unindex_commit(core, id, &m);
     let v = &m.view;
-    for ai in 0..v.aspects.len() {
-        unjudge_part(core, id, ai);
-    }
     for (ai, a) in v.aspects.iter().enumerate() {
         let k = (a.tid, a.ak.clone());
-        if a.ak.as_str() == osis_commit::retention::RETENTION {
-            super::validity::forget_setting(core, &a.tid, id);
-        }
         // a memory commit's aspect holds no durable one (ephemeral aspects): one row per aspect;
         // an invalid part replaced nothing (`undo::parts_before` skips it), so it stands for none;
         // nor does a fire: a signal reads absent before and after any write (spec/history.md §14);
@@ -97,12 +89,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             core.ix.forgotten.put(Forgotten(()), k, v.ts);
         }
     }
-    crate::engine::edits::unindex_commit(core, id, v);
-    super::atomic::unvoid(core, id);
     super::set_pending(tx, id, None);
-    let core = &mut *tx.core;
-    // perm reads nothing of a commit not held: its grant writes
-    core.ix.held.remove(id);
     // its writes off the gone list: a copy arriving again applies as new (after a batched
     // rebuild, which strips their values first: `apply::run_batched`)
     for (ai, a) in m.header.aspects.iter().enumerate() {
@@ -123,17 +110,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     tx.remove_commit(id)?;
     Ok(())
-}
-
-/// What part `ai` of `c` says of keys goes, the part having gone missing (`retention::reopen_in`): the
-/// commit's reading moves with it, the caller giving it to the walk.
-pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usize) {
-    let Some(ak) = core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai)).map(|a| a.ak.clone()) else { return };
-    if !osis_schema::core_types::is_role_aspect(ak.as_str()) {
-        return;
-    }
-    crate::keys::forget_part(&mut core.st.ix, c, ak.as_str());
-    core.ix.held.touch_commit(*c);
 }
 
 /// The forgotten table's place in the fixed order (`memo::Verdicts`).

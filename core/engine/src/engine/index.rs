@@ -311,10 +311,7 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
 /// `Core::update_perm` at open: the walk over every held commit, read from the loaded
 /// index (the timeline is derived state, built again at each open).
 pub(crate) fn update_timelines_loaded(tx: &mut Tx<'_>) -> Result<()> {
-    let ids: Vec<CommitId> = tx.core.ix.commits.keys().copied().collect();
-    for id in ids {
-        tx.core.ix.held.touch_commit(id);
-    }
+    tx.core.touch_all();
     tx.core.update_perm();
     Ok(())
 }
