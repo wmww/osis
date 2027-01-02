@@ -44,55 +44,57 @@ fn valid(core: &Core, tid: &Tid, ak: &Ak, (ts, c): &(Ts, CommitId)) -> Option<(T
     m.aspect(tid, ak).filter(|ci| m.valid_at(*ci)).map(|ci| (*ts, *c, ci))
 }
 
-/// Whether part `ci` of `c` is held and in accessible history at wall ms `now`.
-fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, now: u64) -> Result<bool> {
-    Ok(tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) && crate::retention::bounds::in_history(tx, c, ci, &|_, t| t <= now)?)
+/// Whether part `ci` of `c` is held, not ended and in accessible history at wall ms `wall`, an undo's own: its clock may be behind that.
+fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, wall: u64) -> Result<bool> {
+    let holds = tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci) && m.header.ends(ci).is_none_or(|t| t > wall));
+    Ok(holds && crate::retention::bounds::in_history(tx, c, ci, &|_, t| t <= wall)?)
 }
-
-/// Strips what an undo must not write back from a state before (`undo_writes`).
-type Strip<'a> = &'a dyn Fn(&Core, &mut Fragment);
 
 /// What an undo misses of a state before held in part, by collection (`osis_crdt::asking_of`).
 type Asks<'a> = &'a dyn Fn(&mut Tx<'_>, &Fragment) -> Result<BTreeMap<u32, Missed>>;
 
-/// The join of those of `parts` (newest first) that are kept, stripped by `strip`: newest first, down to the newest kept whole
-/// reset, which supersedes every write stamped before it (`snapshot::replaces`). Read at `at`'s positions, a part in pages is
-/// read there alone (`apply::held_part_at`). Gives whether one was.
-fn joined(tx: &mut Tx<'_>, parts: &[(Ts, CommitId, usize)], at: Option<&Fragment>, strip: Strip<'_>) -> Result<(Fragment, bool)> {
-    let now = tx.now().0;
+/// The join of those of `parts` of `(tid, ak)` (newest first) that are `kept` at `wall`, each without what is gone: newest first,
+/// down to the newest whole reset, which supersedes every write stamped before it (`snapshot::replaces`). Read at `at`'s positions,
+/// a part in pages is read there alone (`apply::held_part_at`). Gives whether one was.
+fn joined(tx: &mut Tx<'_>, (tid, ak): (&Tid, &Ak), parts: &[(Ts, CommitId, usize)], at: Option<&Fragment>, wall: u64) -> Result<(Fragment, bool)> {
     let (mut out, mut floor, mut in_part) = (Fragment::default(), None, false);
     for (ts, c, ci) in parts {
         if floor.is_some_and(|x| *ts < x) {
             break;
         }
-        if !kept(tx, c, *ci, now)? {
+        if !kept(tx, c, *ci, wall)? {
             continue;
         }
         let f = match at {
             Some(x) if crate::apply::stored_page_index(tx, c, *ci)?.is_some() => {
                 in_part = true;
-                Some(crate::apply::held_part_at(tx, c, *ci, x)?.0)
+                let (f, held) = crate::apply::held_part_at(tx, c, *ci, x)?;
+                held.map(|_| f)
             }
             _ => crate::apply::held_part(tx, c, *ci)?.map(Decoded::into_fragment),
         };
-        let Some(f) = f else { continue };
+        let Some(mut f) = f else { return Err(Error::Corrupt("a part held without its body")) };
+        // (before it joins, as what a gone write took the place of reads again)
+        crate::apply::remove_gone_writes(tx.core, tid, ak, &mut f);
+        if f.is_empty() {
+            continue;
+        }
         // counted: scale tests read how many parts an undo is told by
         osis_base::costs::count("undo: part joined", 1);
         // (a part read at positions has its root's own writes)
-        if floor.is_none() && tx.core.ix.commits.get(c).is_some_and(|m| !m.view.kind.is_compaction()) && crate::retention::snapshot::replaces(&f) {
+        if floor.is_none() && crate::retention::snapshot::replaces(&f) {
             floor = Some(*ts);
         }
         out.join(f);
     }
-    strip(tx.core, &mut out);
     Ok((out, in_part))
 }
 
 /// The state of `(tid, ak)` just before the commit at `at`, as accessible history gives it: the join of the kept parts ordered
-/// before it, without what `strip` takes. Held in part (`osis_crdt::Before`): known at `delta`'s positions, and at what `asks`
+/// before it and not ended or gone at `wall`. Held in part (`osis_crdt::Before`): known at `delta`'s positions, and at what `asks`
 /// misses there, from the parts that write at those (`touch::candidates`), until it misses nothing. Whole where that does not
 /// tell. A part replaced and not kept is left out, held or not.
-fn before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragment, strip: Strip<'_>, asks: Asks<'_>) -> Result<Fragment> {
+fn before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragment, wall: u64, asks: Asks<'_>) -> Result<Fragment> {
     touch::ensure(tx, tid, ak)?;
     let mut known = Before::of(delta);
     // whether every part is read whole, as its pages are not found by key; how many of the newest were read for one that is there
@@ -100,7 +102,7 @@ fn before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragm
     'asked: loop {
         let of = touch::candidates(tx.core, tid, ak, &known);
         let parts: Vec<_> = of.range(..at).rev().filter_map(|x| valid(tx.core, tid, ak, x)).collect();
-        let (mut f, in_part) = joined(tx, &parts, (!whole).then(|| known.at()), strip)?;
+        let (mut f, in_part) = joined(tx, (tid, ak), &parts, (!whole).then(|| known.at()), wall)?;
         let Some(paths) = known.hold(&mut f, !in_part) else { break };
         let missed = asks(tx, &f)?;
         if !missed.values().any(Missed::any) {
@@ -118,7 +120,7 @@ fn before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragm
             while m.more && !more {
                 newest = (2 * newest).max(1);
                 let parts: Vec<_> = parts_before(tx.core, tid, ak, at).take(newest).collect();
-                let (f, _) = joined(tx, &parts, None, strip)?;
+                let (f, _) = joined(tx, (tid, ak), &parts, None, wall)?;
                 more = known.ask_presence(path, &f);
                 if parts.len() < newest {
                     break;
@@ -130,7 +132,7 @@ fn before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragm
         }
     }
     let parts: Vec<_> = parts_before(tx.core, tid, ak, at).collect();
-    Ok(joined(tx, &parts, None, strip)?.0)
+    Ok(joined(tx, (tid, ak), &parts, None, wall)?.0)
 }
 
 /// Debug builds: whether this undo is compared with the one from the whole join (`kept_all`):
@@ -149,17 +151,17 @@ fn compared() -> bool {
 
 /// Debug builds: every kept part joined, past resets too: what `before` stands for.
 #[cfg(debug_assertions)]
-fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Strip<'_>) -> Result<Fragment> {
-    let now = tx.now().0;
+fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), wall: u64) -> Result<Fragment> {
     let mut f = Fragment::default();
     for (_, c, ci) in parts_before(tx.core, tid, ak, at).collect::<Vec<_>>() {
-        if kept(tx, &c, ci, now)?
+        if kept(tx, &c, ci, wall)?
             && let Some(d) = crate::apply::held_part(tx, &c, ci)?
         {
-            f.join(d.into_fragment());
+            let mut d = d.into_fragment();
+            crate::apply::remove_gone_writes(tx.core, tid, ak, &mut d);
+            f.join(d);
         }
     }
-    strip(tx.core, &mut f);
     Ok(f)
 }
 
@@ -226,7 +228,7 @@ pub(crate) type Copies = BTreeSet<Option<u64>>;
 /// for none, or for a dot whose commit is not known; a header outlives its body, so the commit
 /// of a write still held is known). Invariant (spec/crdt.md §4.7, spec/history.md §14): an undo never extends a value's
 /// lifetime, and never writes back content gone by expiry or purge: `pre` is without what has expired by `wall`
-/// (the undo's `ts`) and what the node holds gone (`undo_writes`).
+/// (the undo's `ts`) and what the node holds gone (`before`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn undo_expiring(mut w: Writer, undone: &Undone, state: &Fragment, pre: &Fragment, wall: u64, expiry: &dyn Fn(&Dot) -> Option<u64>) -> Result<Option<(Fragment, CounterRange, Copies)>> {
     let out = osis_crdt::undo(&mut w, undone, state, pre)?;
@@ -289,16 +291,10 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, by: ActorId, ts: Ts) -> Result
     let mut parts = Vec::new();
     let undone = undone_parts(tx, &target, ts)?;
     for (a, delta, source) in undone {
-        let (tid, ak) = (a.tid, a.ak.clone());
-        let carried: Vec<(u64, Owned)> = crate::retention::snapshot::carried_ends(tx, &tid, &ak)?;
-        let held = carried.clone();
-        let strip = move |core: &Core, f: &mut Fragment| {
-            crate::apply::remove_gone_writes(core, &tid, &ak, f);
-            f.remove_gone(&|d| copied_expiry(core, &tid, &ak, &held, d).is_some_and(|t| t <= wall));
-        };
+        let carried: Vec<(u64, Owned)> = crate::retention::snapshot::carried_ends(tx, &a.tid, &a.ak)?;
         let undone = Undone { delta: &delta, source: &source, range: CounterRange { lo: a.lo, hi: a.hi } };
         // what is asked of it: all that is, below and in `inverse`
-        let pre = before(tx, &a.tid, &a.ak, (h.ts, target), &delta, &strip, &|tx, pre| {
+        let pre = before(tx, &a.tid, &a.ak, (h.ts, target), &delta, wall, &|tx, pre| {
             tx.load_lazy(&a.tid, &a.ak)?;
             crate::engine::ask(tx.core, &mut tx.txn, &a.tid, &a.ak, |core, f| {
                 osis_crdt::asking_of(BEFORE, || {
@@ -308,11 +304,16 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, by: ActorId, ts: Ts) -> Result
                 }).1
             })
         })?;
-        if !history_tells(tx, &h, &target, &a, &undone, &pre, wall)? {
+        let tells = history_tells(tx, &h, &target, &a, &undone, &pre, wall)?;
+        #[cfg(debug_assertions)]
+        let whole = if compared() { Some(osis_base::costs::paused(|| kept_all(tx, &a.tid, &a.ak, (h.ts, target), wall))?) } else { None };
+        #[cfg(debug_assertions)]
+        if let Some(whole) = &whole {
+            assert_eq!(tells, osis_base::costs::paused(|| history_tells(tx, &h, &target, &a, &undone, whole, wall))?, "the whole join tells otherwise whether history tells what {delta:#?} replaced: {pre:#?} and {whole:#?}");
+        }
+        if !tells {
             return Err(Error::NotKept(target));
         }
-        #[cfg(debug_assertions)]
-        let whole = if compared() { Some(osis_base::costs::paused(|| kept_all(tx, &a.tid, &a.ak, (h.ts, target), &strip))?) } else { None };
         parts.push(Undoing { a, delta, source, pre, carried, #[cfg(debug_assertions)] whole });
     }
     let session = by == tx.core.me();

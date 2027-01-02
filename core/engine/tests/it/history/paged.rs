@@ -1006,7 +1006,7 @@ fn undone(seed: u64) {
         {
             continue;
         }
-        // (what a false copy alone told of is in no history)
+        // (what a false copy alone told of is in no history, so an undo brings back what history tells instead)
         if let What::FalseCopy { part, .. } = &x.what {
             lied.insert(part.aspect);
         }
@@ -1016,9 +1016,9 @@ fn undone(seed: u64) {
         let wrote = matches!(&x.what, What::Write(p) if p.iter().all(|p| p.name.as_ref().is_some_and(|n| run.p.values.contains_key(n)))) && matches!(did, Ok(true));
         if wrote && pick(3) == 0 {
             let What::Write(parts) = &x.what else { unreachable!() };
-            let (undo, ends) = (x.by.undoes(parts[0].name.as_ref().unwrap()), parts.iter().any(|p| p.expires.is_some()));
             let after = reads(&mut run, i);
-            if matches!(run.act(&undo), Ok(true)) && !ends {
+            // (one refused is refused by the whole history too: `undo::undo_writes`)
+            if matches!(run.act(&x.by.undoes(parts[0].name.as_ref().unwrap())), Ok(true)) {
                 let now = reads(&mut run, i);
                 if let Some((k, a)) = on.iter().enumerate().find(|(k, a)| !lied.contains(*a) && now[*k] != was[*k]) {
                     let p = |v: &Option<Value>| v.as_ref().map(plain);

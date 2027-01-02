@@ -110,6 +110,14 @@ fn an_undo_of_two_expiries_in_one_delta_is_refused() {
     assert_eq!(play_allowing(&[&before[..], &[C.undoes("both")]].concat()).refused.len(), 1);
 }
 
+// spec/crdt.md §4.7, spec/history.md §14: an undo stamped ahead of its node's clock, past the end of a write not ended there yet,
+// brings back what that write replaced: an ended write takes nothing with it.
+#[test]
+fn an_undo_stamped_past_an_end_still_ahead() {
+    let steps = [A.keeps(u64::MAX), B.sets("old"), B.sets("brief").expiring(HOUR / 2), C.ahead(HOUR * 3 / 4), C.puts("k", "ahead"), B.sets("last"), B.undoes("last"), wait(HOUR)];
+    check(&play(&steps), |n| assert_eq!(n.read().as_deref(), Some("old")));
+}
+
 // spec/history.md §8 Dropping a body: every earlier version of a state goes with the body.
 #[test]
 fn no_earlier_version_of_a_state_keeps_what_is_gone() {

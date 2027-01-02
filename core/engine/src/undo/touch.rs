@@ -48,10 +48,9 @@ struct Aspect {
     due: BTreeSet<Place>,
     /// Parts not fetched yet (`Hold::Missing`).
     missing: BTreeSet<Place>,
-    /// Snapshot parts, and paged parts (their stored page index finds a position's pages,
-    /// `apply::held_part_at`): what they hold is read where an undo reads, never filed by
-    /// position, so indexing a paged part reads none of it.
-    snaps: BTreeSet<Place>,
+    /// Paged parts: what they hold is read where an undo reads (`apply::held_part_at`), never filed by position, so indexing one
+    /// reads none of it.
+    paged: BTreeSet<Place>,
 }
 
 /// What one position entry costs, roughly.
@@ -92,7 +91,7 @@ impl Touches {
             }
         }
         a.missing.retain(|x| x.1 != *c);
-        a.snaps.retain(|x| x.1 != *c);
+        a.paged.retain(|x| x.1 != *c);
     }
 
     fn file(&mut self, k: &(Tid, Ak), place: Place, f: &osis_crdt::Fragment) {
@@ -146,21 +145,18 @@ fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<bool> {
     }
     let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(true) };
     let Some(ai) = m.aspect(&k.0, &k.1) else { return Ok(true) };
-    let (snap, missing, holds) = (m.view.kind.is_compaction(), m.missing(ai), m.holds(ai));
+    // (a snapshot is in no history, so no undo reads it)
+    let (missing, holds) = (m.missing(ai), m.holds(ai) && !m.view.kind.is_compaction());
     let Some(a) = tx.core.touches.aspects.get_mut(k) else { return Ok(true) };
     if missing {
         a.missing.insert(place);
-    }
-    if snap {
-        a.snaps.insert(place);
-        return Ok(true);
     }
     if !holds {
         return Ok(true);
     }
     if crate::apply::stored_page_index(tx, &c, ai)?.is_some() {
         if let Some(a) = tx.core.touches.aspects.get_mut(k) {
-            a.snaps.insert(place);
+            a.paged.insert(place);
         }
         return Ok(true);
     }
@@ -171,11 +167,11 @@ fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<bool> {
 
 /// The indexed parts of `(tid, ak)` that write at the positions `known` names (`ensure` first):
 /// those writing each position, the composites' own writes above it or there in another encoding, which may hide it, and every
-/// snapshot. A map record keyed `k` names every record of `k`, each with its dot's.
+/// part whose positions are not known. A map record keyed `k` names every record of `k`, each with its dot's.
 pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, known: &osis_crdt::Before) -> BTreeSet<Place> {
     let mut out = BTreeSet::new();
     let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return out };
-    out.extend(a.snaps.iter().copied());
+    out.extend(a.paged.iter().chain(&a.due).copied());
     for (p, e) in osis_crdt::shapes(known.at()) {
         out.extend(a.shapes.get(&p).into_iter().flatten().filter(|x| *x.0 != e).flat_map(|x| x.1).copied());
     }

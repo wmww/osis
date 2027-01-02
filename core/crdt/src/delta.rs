@@ -13,7 +13,7 @@ use osis_base::Value;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-/// Would the op's writes read deeper than `MAX_VALUE_DEPTH` from the aspect root, or hold an enum
+/// Would the op's writes read deeper than `MAX_VALUE_DEPTH` from the aspect root, or hold a field or enum
 /// case above `i64::MAX` (spec/data-model.md §5; the reader's rule, spec/crdt.md §3.3)?
 /// A field, key or index step adds one level, a case step two (tag and array); a map key sits
 /// one below its map, a set element two, a list item one. Checked before resolving, which
@@ -26,9 +26,12 @@ pub fn out_of_profile<V: View>(op: &PathOp, view: &V) -> bool {
     let bad = |v: &Value, at: usize| MAX_VALUE_DEPTH.checked_sub(at).is_none_or(|room| v.deeper_than(room)) || big_case(v);
     let mut at = 0;
     for s in &op.path {
-        if let PathSeg::Key(k) = s
-            && bad(k, at + 1)
-        {
+        let out = match s {
+            PathSeg::Key(k) => bad(k, at + 1),
+            PathSeg::Field(id) | PathSeg::Case(id) => i64::try_from(*id).is_err(),
+            PathSeg::Index(_) => false,
+        };
+        if out {
             return true;
         }
         at += if matches!(s, PathSeg::Case(_)) { 2 } else { 1 };
@@ -149,7 +152,7 @@ impl<'s> DeltaBuilder<'s> {
     /// Applies `op` under the writer's `view` (of the aspect root).
     pub fn apply<V: View>(&mut self, op: &PathOp, view: &V) -> Result<(), Error> {
         if out_of_profile(op, view) {
-            return Err(Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH or enum case above i64::MAX"));
+            return Err(Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH, or a field or enum case above i64::MAX"));
         }
         let point = seq_point(&op.path, &op.op).map(|(n, index)| (op.path.get(..n).unwrap_or_default().to_vec(), index));
         let seen = self.seen.take().filter(|x| point.as_ref().is_some_and(|(at, index)| *at == x.at && *index == x.index));

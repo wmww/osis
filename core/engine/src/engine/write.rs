@@ -987,7 +987,7 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
         None => osis_crdt::out_of_profile(op, &AnyView),
     };
     if am.ops.iter().any(deep) {
-        return Err(osis_crdt::Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH or enum case above i64::MAX").into());
+        return Err(osis_crdt::Error::Mismatch("value nested deeper than MAX_VALUE_DEPTH, or a field or enum case above i64::MAX").into());
     }
     // large atomic values become chunk trees before the ops resolve, a memory commit's held
     // in memory (spec/data-model.md §6)

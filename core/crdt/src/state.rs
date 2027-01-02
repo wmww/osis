@@ -652,7 +652,7 @@ impl Fragment {
                 }
             }
             Fragment::Enum(e) if mode.reads() => {
-                if let Some(x) = e.case.as_ref().and_then(|c| e.payloads.get(&c.case)) {
+                if let Some(x) = e.case.as_ref().and_then(|c| crate::before::child(&e.payloads, c.case)) {
                     x.values_with(mode, f);
                 }
             }
@@ -974,7 +974,7 @@ impl Fragment {
             Fragment::Register(r) => r.write.as_ref().map(|w| w.value.clone()),
             Fragment::Bag(b) => read_bag(b),
             Fragment::Struct(s) => Some(Value::Map(
-                s.fields.iter().filter_map(|(k, f)| Some((Value::Int(i64::try_from(*k).ok()?), f.read()?))).collect(),
+                crate::before::children(&s.fields).filter_map(|(k, f)| Some((Value::Int(i64::try_from(k).ok()?), f.read()?))).collect(),
             )),
             Fragment::Enum(s) => {
                 let id = s.case.as_ref()?.case;

@@ -17,18 +17,29 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The IDs of its collections, apart from those of a stored state.
 pub const BEFORE: std::ops::RangeFrom<u32> = 1 << 31..;
 
-/// A field or case no write has (spec/data-model.md: an `i64`): what lies at those nobody was asked for, as a collection held in part.
+/// A field or case no write has, as no integer above `i64::MAX` is read or written (spec/data-model.md §5): what lies at those nobody
+/// was asked for, as a collection held in part that holds nothing. So who goes over all the children misses it, as any collection.
 const OTHERS: u64 = u64::MAX;
 
 /// The child `id` of a struct's fields or an enum's payloads, missed where nobody was asked for it.
 pub(crate) fn child(of: &BTreeMap<u64, Fragment>, id: u64) -> Option<&Fragment> {
     let f = of.get(&id);
-    if f.is_none()
-        && let Some(Fragment::Map(others)) = of.get(&OTHERS)
-    {
-        others.entries.every();
+    if f.is_none() {
+        every(of);
     }
     f
+}
+
+/// The children of a struct's fields by ID, missed where nobody was asked for some.
+pub(crate) fn children(of: &BTreeMap<u64, Fragment>) -> impl Iterator<Item = (u64, &Fragment)> {
+    every(of);
+    of.iter().filter(|(id, _)| **id != OTHERS).map(|(id, f)| (*id, f))
+}
+
+fn every(of: &BTreeMap<u64, Fragment>) {
+    if let Some(Fragment::Map(others)) = of.get(&OTHERS) {
+        others.entries.every();
+    }
 }
 
 /// The positions it is known at, as a fragment that writes nothing there.
@@ -64,15 +75,11 @@ impl Before {
         hold(f, &self.at, keys, &mut Vec::new(), &mut paths).then_some(paths)
     }
 
-    /// The records `missed` of the collection at `path` are to be known too; `false`: all of it is, or nothing new.
+    /// The records `missed` by dot of the collection at `path` are to be known too; `false`: none is new. (An undo looks at stretches of
+    /// a sequence where the undone delta writes alone, or at all of it.)
     pub fn ask(&mut self, path: &[Step], missed: &Missed) -> bool {
-        let of_seq = missed.spans.iter().filter(|(a, b)| a.src == b.src).map(|(a, b)| (a.clone(), b.ctr.saturating_sub(a.ctr).saturating_add(1)));
         let Some(f) = self.at.at_steps_mut(path) else { return false };
-        let mut new = false;
-        for (d, span) in missed.dots.iter().map(|d| (d.clone(), 1)).chain(of_seq) {
-            new |= add_record(f, d, span);
-        }
-        new
+        missed.dots.iter().fold(false, |new, d| add_record(f, d.clone(), 1) | new)
     }
 
     /// A write by which `newest`, the join of some bodies whole, is present at `path`, and no position known is, is to be known too:
@@ -195,7 +202,8 @@ mod tests {
         let field = |id: u64, n: u8| Fragment::Struct(Struct { fields: [(id, make(n, map(one())))].into(), ..Default::default() });
         let case = |id: u64, n: u8| Fragment::Enum(Enum { payloads: [(id, make(n, map(one())))].into(), ..Default::default() });
         let list = |n: u8| make(n, Value::List(vec![one()]));
-        let pairs = [(make(1, set(one())), make(2, set(two()))), (make(1, map(one())), make(2, map(two()))), (list(1), list(2)), (field(1, 1), field(2, 2)), (case(1, 1), case(2, 2))];
+        let plain = |id: u64, n: u8| Fragment::Struct(Struct { fields: [(id, make(n, one()))].into(), ..Default::default() });
+        let pairs = [(plain(1, 1), plain(2, 2)), (make(1, set(one())), make(2, set(two()))), (make(1, map(one())), make(2, map(two()))), (list(1), list(2)), (field(1, 1), field(2, 2)), (case(1, 1), case(2, 2))];
         for (asked, other) in pairs {
             let known = Before::of(&asked);
             let misses = |f: &Fragment, look: &dyn Fn(&Fragment)| {

@@ -420,7 +420,7 @@ fn rejects_fragments_reading_too_deep() {
 }
 
 /// spec/data-model.md §5, spec/crdt.md §3.3: a writer refuses what a reader would reject: a case step
-/// counts two levels, a list item one below its list; an enum case above 2^63 - 1.
+/// counts two levels, a list item one below its list; a field or enum case above 2^63 - 1.
 #[test]
 fn writer_refuses_out_of_profile_values() {
     use crate::delta::DeltaBuilder;
@@ -439,6 +439,7 @@ fn writer_refuses_out_of_profile_values() {
     assert!(!deep(apply(vec![], Op::Insert { at: 0, items: vec![nested(63)] })));
     assert!(deep(apply(vec![], Op::Set(Value::Enum(1 << 63, None)))));
     assert!(apply(vec![], Op::Set(Value::Enum(i64::MAX as u64, None))).is_none());
+    assert!([PathSeg::Field(1 << 63), PathSeg::Case(1 << 63)].into_iter().all(|s| deep(apply(vec![s], Op::Set(i(1))))));
 }
 
 /// spec/data-model.md §5, spec/crdt.md §3.3: writer and reader draw the depth line at the same
