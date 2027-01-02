@@ -51,7 +51,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
     }
     give(&mut p, &w, &(0..base).map(|c| (c, 1)).collect::<Vec<_>>(), &[]);
     let fail = |e: String, v: &View| format!("{e}\nheld {:?} trust {:?} keys {:?} taken {:?}\n{}", v.held, v.trust, v.keys, v.taken, say(&w));
-    end(&w, &mut v, &mut p).map_err(|e| fail(e, &v))?;
+    look(&w, &mut v, &mut p, true).map_err(|e| fail(e, &v))?;
     let mut left: Vec<Id> = (base..w.commits.len()).collect();
     // (mostly by date, so that much is had in time)
     if rng.below(3) > 0 {
@@ -59,13 +59,14 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
     }
     let much = if rng.below(4) == 0 { 6 } else { 1 };
     while !left.is_empty() {
-        for _ in 0..1 + rng.below(4) / 3 {
+        let moves = 1 + rng.below(4) / 3;
+        for k in 1..=moves {
             now += rng.below(9) as u64;
             let mut came = vec![];
             for _ in 0..much + rng.below(3) / 2 {
-                let k = if rng.below(4) == 0 { rng.below(left.len().max(1)) } else { left.len().saturating_sub(1) };
-                if k < left.len() {
-                    came.push((left.remove(k), now));
+                let i = if rng.below(4) == 0 { rng.below(left.len().max(1)) } else { left.len().saturating_sub(1) };
+                if i < left.len() {
+                    came.push((left.remove(i), now));
                 }
             }
             let gone: Vec<Id> = if v.held.len() > base && rng.below(7) == 0 { v.held.keys().copied().filter(|&c| c >= base).nth(rng.below(v.held.len() - base)).into_iter().collect() } else { vec![] };
@@ -80,11 +81,8 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             let ch = give(&mut p, &w, &came, &gone);
             out.moves += 1;
             told(&p, &was, &ch).map_err(|e| fail(e, &v))?;
-            if let Some(e) = compare(&w, &v, &p) {
-                return Err(fail(format!("perm trusts {:?}, came {came:?} gone {gone:?}: {e}", trust(&p)), &v));
-            }
+            look(&w, &mut v, &mut p, k == moves).map_err(|e| fail(format!("came {came:?} gone {gone:?}: {e}"), &v))?;
         }
-        end(&w, &mut v, &mut p).map_err(|e| fail(e, &v))?;
         out.hidden += u64::from(!p.hidden().is_empty());
         let f = p.forks();
         out.forks += u64::from(!f.open.is_empty());
@@ -116,10 +114,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
         };
         out.choices += 1;
         told(&p, &was, &ch).map_err(|e| fail(e, &v))?;
-        if let Some(e) = compare(&w, &v, &p) {
-            return Err(fail(format!("a choice, perm trusts {:?}: {e}", trust(&p)), &v));
-        }
-        end(&w, &mut v, &mut p).map_err(|e| fail(e, &v))?;
+        look(&w, &mut v, &mut p, true).map_err(|e| fail(format!("a choice: {e}"), &v))?;
     }
     // opened again from what it keeps, given what it held in two updates
     let mut again = start(&w);
@@ -128,33 +123,41 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
     give(&mut again, &w, &a, &[]);
     give(&mut again, &w, &b, &[]);
     again.end_batch();
-    if let Some(e) = compare(&w, &v, &again) {
+    if let Some(e) = compare(&Model::new(&w, &v), &again) {
         return Err(fail(format!("opened again from {:?}: {e}", p.kept()), &v));
     }
     Ok(())
 }
 
-/// The end of a batch, here and in the model.
-fn end(w: &World, v: &mut View, p: &mut Perm) -> Result<(), String> {
-    p.end_batch();
+/// Holds `p` to the model, and where a batch `ends`, both again after its end: by the same model where nothing it trusts or goes by moved.
+fn look(w: &World, v: &mut View, p: &mut Perm, ends: bool) -> Result<(), String> {
     let m = Model::new(w, v);
-    let (trusts, keys) = (m.stood(), m.goes_by());
+    if let Some(e) = compare(&m, p) {
+        return Err(format!("perm trusts {:?}: {e}", trust(p)));
+    }
+    if !ends {
+        return Ok(());
+    }
+    p.end_batch();
+    let (trusts, goes_by) = (m.stood(), m.goes_by());
     let read = m.read();
     let asked = read.takings_of(&(0..read.case.needs.len()).collect::<Vec<usize>>());
-    (v.trust, v.keys) = (trusts, keys);
     // (each knows some of what a succession may take by its date that nothing asks for)
     let (ours, dated) = (trust(p), |x: &(Id, usize)| x.1 >= 100 || (60..80).contains(&x.1));
-    if ours.iter().any(|x| asked.contains(x) && !v.trust.contains(x)) || v.trust.iter().any(|x| !dated(x) && !ours.contains(x)) {
-        return Err(format!("trusts {ours:?}, the model {:?}", v.trust));
+    if ours.iter().any(|x| asked.contains(x) && !trusts.contains(x)) || trusts.iter().any(|x| !dated(x) && !ours.contains(x)) {
+        return Err(format!("trusts {ours:?}, the model {trusts:?}"));
     }
     let keys: BTreeSet<Id> = p.actors().trust().map(|s| uncid(&s.into())).collect();
-    if keys != v.keys {
-        return Err(format!("goes by {keys:?}, the model {:?}", v.keys));
+    if keys != goes_by {
+        return Err(format!("goes by {keys:?}, the model {goes_by:?}"));
     }
-    match compare(w, v, p) {
-        Some(e) => Err(format!("at the end of a batch: {e}")),
-        None => Ok(()),
-    }
+    let wrong = if (&trusts, &goes_by) == (&v.trust, &v.keys) {
+        compare(&m, p)
+    } else {
+        (v.trust, v.keys) = (trusts, goes_by);
+        compare(&Model::new(w, v), p)
+    };
+    wrong.map_or(Ok(()), |e| Err(format!("at the end of a batch: {e}")))
 }
 
 fn run(from: u64, n: u64) -> Ran {

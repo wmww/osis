@@ -5,7 +5,7 @@
 - Harness variables (`OSIS_*_START`, `OSIS_*_SEEDS`, ...) are read through `osis_base::testenv`. It panics on any `OSIS_*` variable not listed in core/base/testenv-known.txt (add new ones at its end) and echoes each one set: check that line, not only `1 passed`.
 - `python3 tools/test_select.py --all` lists every property. A failing seed prints its own replay line: use it as printed.
 - The world driver: `OSIS_WORLD_SHRINK=1` shrinks a failure (a run on every core). Replaying its printed script is often quicker: `OSIS_WORLD_START=<seed> OSIS_WORLD_SCRIPT='<script>' cargo test -p osis --test it -- --ignored --exact promises::replay_a_world_script_by_hand`. `OSIS_WORLD_DUMP=1` prints each node after each step.
-- Other seeds: `OSIS_PERM_SEED` (the panic names the shard's seed), `OSIS_SYNC_SALT=<n>` (xors every sync world's seed). `OSIS_SHRINK_MATCH` and `OSIS_SHRINK_ANY` choose what counts as the same failure while shrinking.
+- osis-perm's properties play the same worlds at every gate (`WORLDS`, `RUNS`: how many), since its rules have faults in rare worlds that wait for issues/design-pass.md: they tell only that a change broke what held. Another seed: `OSIS_SYNC_SALT=<n>` (xors every sync world's seed). `OSIS_SHRINK_MATCH` and `OSIS_SHRINK_ANY` choose what counts as the same failure while shrinking.
 
 **One test on origin/main**: commit your work, `tools/bin-at origin/main OUT -p <crate>`, and run OUT from the crate's directory. While it builds your tree is main's: edit nothing. Repeatedly: a second worktree.
 

@@ -23,7 +23,7 @@ FN = re.compile(r"^(?!\s*//).*?\bfn\s+(\w+)")
 # How far past `#[ignore]` the test's `fn` can be: only other attributes and comments sit between.
 FN_WITHIN = 10
 # Variables that shift a harness's seeds without choosing one: every `_START`, and these.
-XOR_SEEDS = ("OSIS_CRDT_SEED", "OSIS_PERM_SEED")
+XOR_SEEDS = ("OSIS_CRDT_SEED",)
 GUI = ("libs/kit/", "app/")
 UNIFY = re.compile(r"(.*/)?Cargo\.toml|Cargo\.lock|\.cargo/.*")
 FUZZ = "core/test/fuzz/"

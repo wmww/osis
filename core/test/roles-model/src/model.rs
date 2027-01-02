@@ -3,6 +3,7 @@
 
 use crate::case::{Case, Cut, Settled, Way};
 use crate::Role;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = usize;
@@ -255,6 +256,9 @@ pub struct Model<'a> {
     pub v: &'a View,
     units: BTreeMap<Tid, Unit>,
     could: BTreeSet<Who>,
+    /// What it holds, read once: as it trusts, and with nothing trusted.
+    read: OnceCell<Read>,
+    bare: OnceCell<Read>,
 }
 
 impl World {
@@ -340,7 +344,7 @@ impl Need {
 
 impl<'a> Model<'a> {
     pub fn new(w: &'a World, v: &'a View) -> Model<'a> {
-        let mut m = Model { w, v, units: BTreeMap::new(), could: BTreeSet::new() };
+        let mut m = Model { w, v, units: BTreeMap::new(), could: BTreeSet::new(), read: OnceCell::new(), bare: OnceCell::new() };
         for (&f, &k) in &w.actors {
             m.units.insert(f, m.unit(f, k));
         }
@@ -399,7 +403,7 @@ impl<'a> Model<'a> {
 
     /// The commits with a taking that is undecided where nothing is trusted.
     pub fn unsure(&self) -> Set {
-        let r = self.settled(false, &BTreeSet::new());
+        let r = self.bare();
         r.nodes.iter().filter(|x| r.s.open[*x.1]).filter_map(|(n, _)| if let Node::Takes(c, _) = n { Some(*c) } else { None }).collect()
     }
 
@@ -755,8 +759,13 @@ pub type Grant = (Tid, Tid);
 impl Model<'_> {
     /// What it holds, as acts and words: every grant write, every part of content at each role it may be asked at, as it
     /// reads rivals and as every side does, and whose each role commit is.
-    pub fn read(&self) -> Read {
-        self.settled(true, &BTreeSet::new())
+    pub fn read(&self) -> &Read {
+        self.read.get_or_init(|| self.settled(true, &BTreeSet::new()))
+    }
+
+    /// `read` with nothing trusted.
+    fn bare(&self) -> &Read {
+        self.bare.get_or_init(|| self.settled(false, &BTreeSet::new()))
     }
 
     fn settled(&self, trust: bool, picks: &BTreeSet<(Id, usize)>) -> Read {
@@ -819,7 +828,7 @@ impl Model<'_> {
 
     /// What it reads with nothing trusted (`open`), or as itself.
     pub fn verdicts(&self, open: bool) -> Verdicts {
-        let r = self.settled(!open, &BTreeSet::new());
+        let r = if open { self.bare() } else { self.read() };
         let of = |n: Node| r.nodes.get(&n).map(|&i| (r.s.stands[i], r.s.open[i]));
         self.acts().into_iter().map(|x| (x, [of(Node::Gives(x.0, x.1)), of(Node::Takes(x.0, x.1))])).collect()
     }
@@ -848,13 +857,13 @@ impl Model<'_> {
     /// The trust set after a batch: the takings that stand.
     pub fn stood(&self) -> BTreeSet<(Id, usize)> {
         let r = self.read();
-        self.takings(&r, |i| r.s.stands[i])
+        self.takings(r, |i| r.s.stands[i])
     }
 
     /// The open forks, each its takings.
     pub fn forks(&self) -> BTreeSet<BTreeSet<(Id, usize)>> {
         let r = self.read();
-        r.s.loops.iter().map(|l| self.takings(&r, |i| l.contains(&i))).collect()
+        r.s.loops.iter().map(|l| self.takings(r, |i| l.contains(&i))).collect()
     }
 
     /// The trust a choice of taking `x` leaves (spec/validity.md §5.2).
@@ -866,7 +875,7 @@ impl Model<'_> {
         let mut v = self.v.clone();
         if !r.s.loops.iter().any(|l| of.iter().any(|i| l.contains(i))) {
             for l in r.s.decided.iter().filter(|l| of.iter().any(|i| l.contains(i))) {
-                self.takings(&r, |i| l.contains(&i)).iter().for_each(|t| { v.trust.remove(t); });
+                self.takings(r, |i| l.contains(&i)).iter().for_each(|t| { v.trust.remove(t); });
             }
         }
         let m = Model::new(self.w, &v);
@@ -893,7 +902,7 @@ impl Model<'_> {
 
     /// The role commits that could have applied and are not their authors' at a level an act or their words need.
     pub fn hidden(&self) -> Set {
-        self.hidden_in(&self.read()).into_iter().map(|x| x.0).collect()
+        self.hidden_in(self.read()).into_iter().map(|x| x.0).collect()
     }
 
     /// The commits on a thing that speak against a succession.
@@ -908,31 +917,29 @@ impl Model<'_> {
 
     /// Whether the question of what succession `s` hides on a thing is at an end there for who never read it (spec/actors.md §5.4): it is
     /// answered at admin by one whom nobody but the actor itself takes down where all that is hidden is read as authored (`other`).
-    fn over(&self, s: Id, on: Tid, mine: &Read, other: &(Model, Read)) -> bool {
+    fn over(&self, s: Id, on: Tid, mine: &Read, other: &Model) -> bool {
         self.answers(s, on).any(|v| {
             let word = Node::Word(v, false, (v, Class::Listed, Role::Admin));
             let by = |x: &(Id, usize)| self.w.on(x.0) == Some(on) && self.w.takes(*x) && self.w.commits[x.0].author != self.w.commits[s].author && self.w.grant(*x).unwrap().0 == self.w.commits[v].author;
-            mine.up(word) && (self.w.off.camps || other.1.up(word) || !other.0.acts().iter().any(|x| by(x) && other.1.up(Node::Takes(x.0, x.1))))
+            mine.up(word) && (self.w.off.camps || other.read().up(word) || !other.acts().iter().any(|x| by(x) && other.read().up(Node::Takes(x.0, x.1))))
         })
     }
 
     /// Those hidden that may matter: none that lacks a word against a succession of which that question is at an end.
     pub fn unspoken(&self) -> Set {
         let r = self.read();
-        let hidden = self.hidden_in(&r);
+        let hidden = self.hidden_in(r);
         if hidden.is_empty() {
             return Set::new();
         }
         let mut v = self.v.clone();
         v.taken.extend(hidden.iter().map(|x| x.0));
-        let m = Model::new(self.w, &v);
-        let read = m.read();
-        let other = (m, read);
+        let other = Model::new(self.w, &v);
         let lacks = |c: Id, l: Role, need: Need| {
             let u = &self.units[&self.w.commits[c].author];
             (0..u.ends.len()).filter_map(|e| Some((e, self.asked(c, e, l)?.0))).any(|(e, next)| {
                 let n = &r.case.needs[r.nodes[&Node::At(c, e, l, need)]];
-                next.iter().zip(n).any(|(&y, ways)| !ways.iter().any(|w| w.by.is_none_or(|g| r.s.stands[g]) && !w.cuts.iter().any(|x| r.s.stands[x.by] || r.s.open[x.by])) && self.over(u.sets[y].by.unwrap(), self.w.on(c).unwrap(), &r, &other))
+                next.iter().zip(n).any(|(&y, ways)| !ways.iter().any(|w| w.by.is_none_or(|g| r.s.stands[g]) && !w.cuts.iter().any(|x| r.s.stands[x.by] || r.s.open[x.by])) && self.over(u.sets[y].by.unwrap(), self.w.on(c).unwrap(), r, &other))
             })
         };
         hidden.iter().filter(|(c, asks)| !asks.iter().all(|&(l, need)| lacks(*c, l, need))).map(|x| x.0).collect()
@@ -968,14 +975,14 @@ impl Model<'_> {
 
     /// Per role, whether `g` surely gives it in the end and whether it may: each undecided act read against it, or for it.
     pub fn sides(&self, gs: &[Grant]) -> BTreeMap<(Grant, Role), (bool, bool)> {
-        let r = self.settled(false, &BTreeSet::new());
+        let r = self.bare();
         let (stands, may) = (|n: Node| r.s.stands[r.nodes[&n]], |n: Node| r.s.stands[r.nodes[&n]] || r.s.open[r.nodes[&n]]);
         gs.iter().flat_map(|&g| [Role::Sync, Role::Read, Role::Write, Role::Admin].map(|l| ((g, l), (self.in_the_end(g, l, &stands, &may), self.in_the_end(g, l, &may, &stands))))).collect()
     }
 
     /// Per part of content and role it is asked at, whether it surely counts and whether it may.
     pub fn content_sides(&self) -> BTreeMap<((Id, usize), Role), (bool, bool)> {
-        let r = self.settled(false, &BTreeSet::new());
+        let r = self.bare();
         let may = |n: Node| r.s.stands[r.nodes[&n]] || r.s.open[r.nodes[&n]];
         r.nodes.keys().filter_map(|n| if let Node::Counts(c, p, l, Rivals::Own) = *n { Some((((c, p), l), (r.up(*n), may(Node::Counts(c, p, l, Rivals::Any))))) } else { None }).collect()
     }

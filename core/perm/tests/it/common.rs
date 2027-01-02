@@ -2,7 +2,7 @@
 
 use osis_base::{ActorId, ActingKeyId, CommitId, Role, SuccessionId, Tid, Ts};
 use osis_perm::{Commit, CommitList, Content, Delta, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Side, Succession, Verdict, Word, WriteId};
-use roles_model::model::{self as m, Id, Kind, Model, Piece, View, World};
+use roles_model::model::{self as m, Id, Kind, Model, Piece, World};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn tid(a: m::Tid) -> Tid {
@@ -144,9 +144,9 @@ pub fn trust(p: &Perm) -> BTreeSet<(Id, usize)> {
     p.trust().iter().map(|x| place(p, x)).collect()
 }
 
-/// Where `p` reads otherwise than the model does `v`.
-pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
-    let model = Model::new(w, v);
+/// Where `p` reads otherwise than the model.
+pub fn compare(model: &Model, p: &Perm) -> Option<String> {
+    let (w, v) = (model.w, model.v);
     for open in [true, false] {
         let a = model.verdicts(open);
         let b = verdicts(p, open);
