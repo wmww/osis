@@ -4,7 +4,7 @@
 **Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion: notes/sync-convergence.md.
 
 ## Nodes
-- Keeping data for others is part of every node, not a separate program. What it keeps is osis data too: its policy sits on its account.
+- Keeping data for others is part of every node, not a separate program. Its limits are osis data too, on the thing that its node root's `settings^.0` names.
 - No limit on the number of connections (Tess): a count picked from memory per connection would mislead, and refuse nodes of a thing with many grants. A node low on memory should shed load; that is not built.
 
 ## Blobs and units

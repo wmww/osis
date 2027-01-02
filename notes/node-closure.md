@@ -20,8 +20,7 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 
 ## The structure
 - **The node root** is the walk's start. Nobody else has a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
-- Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held is **wanted**. Every thing also brings the key unit of each actor it names, one step and never further (`State::names`, closure/units.rs). An actor its hidden parts name is waited for whether or not its record opens to the thing (`actors_claimed`), as that is told by the record; everything else goes by `State::actors_of`, which holds true ones alone.
-- Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
+- Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held, or that give the node no role, is **wanted**, and nothing is reached through it. Every thing also brings the key unit of each actor it names, one step and never further (`State::names`, closure/units.rs). An actor its hidden parts name is waited for whether or not its record opens to the thing (`actors_claimed`), as that is told by the record; everything else goes by `State::actors_of`, which holds true ones alone.
 
 ## The node's role
 - Whom the node acts as (`State::node_actors`) is read from the grants alone; what it can sign as (`State::signs`) also from the seeds it holds. So a node whose new seeds have not come reads and keeps as before, and only writes less.

@@ -28,7 +28,7 @@ They come down to one question: when somebody is put out, what becomes of what t
 | **A public chain** that orders each lowering of an admin | it works, and then adminship can be handed over for good. But revoking an admin takes internet access, and osis hangs on one chain. To post only a hash of many does not do: Mallory posts one of a revoke of herself that she shows to nobody, sells the thing, and then shows it. Each has to be readable there, 200 to 400 bytes, and the successions of actors too |
 | A witness that one thing trusts | the only other real prevention. It is a trusted party |
 | Payment channels, or bonds against signing two stories | locked money; and a bond punishes a fork without preventing it |
-| **A key on paper that no admin can revoke** | the owner taking a thing back and a thief taking it over are the same commits: issues/recovery-design.md |
+| **A key on paper that no admin can revoke** | the owner taking a thing back and a revoked admin taking it over are the same commits: issues/recovery-design.md |
 
 **The mint admin is no way out**: it is an admin like any other, and what it was is history.
 
@@ -96,5 +96,5 @@ Rules for grants and revokes on one thing that were turned down, with what is pr
 Whoever holds a key of an actor acts as it, so where the actors of two things read each other's thing, a leak of one is a leak of the other. No way of sealing takes that away. Sealing to people in place of actors, forbidding such rings, and replacing keys whether due or not were each followed to their end: notes/studies/nested-keys.md.
 - **A revoked reader keeps what it opened.** No key takes that back.
 - **A secret for each role** in place of one key for each thing: one has to hold a key to learn that one has lost a key, and whoever has lost the role is handed enough of the past to go on.
-- **A key that lets its holder delete** at a blind store goes on working once its holder is revoked, or the store has to learn which blobs are of one thing.
+- **A key that lets whoever has it delete** at a blind store goes on working once they are revoked, or the store has to learn which blobs are of one thing.
 - **Proving an actor by opening something sealed to its keys** served a party that had been put out until the next change of keys, and shut out one that was behind.

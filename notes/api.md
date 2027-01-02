@@ -211,7 +211,7 @@ What the statements leave out, and the way round it where there is one. What is 
 16. Hold a handle that does not keep its node open: whoever means the node to end calls `close`.
 17. Tell a value that is not of its type from any other wrong argument, but by the text.
 18. See in a schema read at run time whether what several write at once is added up (`counter`) or the largest taken: it reads as the number it is.
-19. Come from an actor to the thing it is the actor of, or tell a node, a link and a team apart, but by asking `actors` of every thing held. So `osis actors T` does not list who has a role on T through things between, and `osis grants T` shows the actors alone (issues/api-and-the-model.md, 8).
+19. Come from an actor to the thing it is the actor of, but by asking `actors` of every thing held, which finds it only where this node reads that thing. Nobody can be shown who in the end can read a thing: its grants name actors, and who is behind one is seen there alone. Nor does an actor's ID say whether it is a person, a node or a link. An app shows the actors, each by its profile where it has one (issues/api-and-the-model.md, 8).
 20. See by which link somebody joined: each has a grant of their own.
 21. Stop a thing being an actor and keep the thing: each role its actor has is taken from it, or the thing is destroyed.
 22. Give a role to somebody never met by a text that holds their keys: they redeem a link.
