@@ -23,7 +23,7 @@ mod codec;
 mod error;
 mod forensic;
 
-pub use backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, prefix_end, restrict_to_owner};
+pub use backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, restrict_to_owner};
 pub use file::RedbBackend;
 pub use codec::{R, W};
 pub use cipher::{BlobArea, BlobView, CipherStore, CipherTx, Ciphertext, test_copy_shared};

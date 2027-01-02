@@ -267,7 +267,7 @@ fn punch_opens(dialer: Option<Nat>, target: Option<Nat>) -> bool {
     }
 }
 
-// spec/sync-transport.md §3: a punch goes through by `punch_opens`, for every mapping and filtering on either side, not only the table above.
+// spec/sync-transport.md §3: a punch goes through by `punch_opens`, for every mapping and filtering on either side.
 #[test]
 fn punch_rule_matches_the_packet_machine() {
     let deps = [Dep::Endpoint, Dep::Address, Dep::AddressPort];

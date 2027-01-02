@@ -180,7 +180,7 @@ pub fn restrict_to_owner(path: &std::path::Path) -> Option<String> {
 }
 
 /// The least key greater than every key starting with `prefix`; `None` if there is none.
-pub fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
     let mut end = prefix.to_vec();
     while let Some(last) = end.pop() {
         if last < 0xff {
