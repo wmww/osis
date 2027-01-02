@@ -68,29 +68,6 @@ pub struct PlaceDiff {
     pub dir: bool,
 }
 
-/// What a placement held in part missed since the last call: blocks by id, dot-map chunks by
-/// first dot, record ranges outside the cover, every record; work units its follows charged
-/// (rows and blocks looked at, about one per row of a whole pass).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlaceMisses {
-    pub blocks: Vec<usize>,
-    pub chunks: Vec<Option<Dot>>,
-    pub recs: Vec<(Dot, Dot)>,
-    /// Every record (presence of a sequence whose loaded records show no write, an edit whose
-    /// read differs from its base near the change, a whole pass).
-    pub all: bool,
-    /// `all` from a whole pass over the records held (`Partial::whole_pass`: a follow or
-    /// a placement failing for a reason other than a miss), not a look at every record.
-    pub whole: bool,
-    pub work: usize,
-}
-
-impl PlaceMisses {
-    pub fn any(&self) -> bool {
-        !self.blocks.is_empty() || !self.chunks.is_empty() || !self.recs.is_empty() || self.all
-    }
-}
-
 /// A sequence's placement (spec/crdt.md §6), shared by copies.
 #[derive(Clone, Debug)]
 pub struct SeqPlace(pub(crate) Arc<Lin>);
@@ -108,9 +85,10 @@ impl SeqPlace {
     pub fn chunk(&self, lo: Option<&Dot>) -> Option<Vec<(Dot, usize)>> {
         self.0.chunk_of(lo)
     }
-    /// A placement loaded in part (every block and chunk a stub); `None` if `t` is inconsistent.
-    pub fn from_top(t: &PlaceTop) -> Option<SeqPlace> {
-        Lin::from_top(t).map(|l| SeqPlace(Arc::new(l)))
+    /// The placement of the collection `id` of a state loaded in part (every block and chunk a stub); `None` if `t` is
+    /// inconsistent.
+    pub fn from_top(t: &PlaceTop, id: u32) -> Option<SeqPlace> {
+        Lin::from_top(t, id).map(|l| SeqPlace(Arc::new(l)))
     }
     /// Loads stub block `id`'s rows; `false` if they do not fit its counts (damaged).
     pub fn fill(&mut self, id: usize, rows: Vec<PlaceRow>) -> bool {
@@ -131,18 +109,6 @@ impl SeqPlace {
     /// Whether it is held in part.
     pub fn is_partial(&self) -> bool {
         self.0.partial().is_some()
-    }
-    /// Sets the dot ranges `[lo, hi)` (`None` unbounded) whose records are loaded.
-    pub fn cover(&self, ranges: Vec<(Option<Dot>, Option<Dot>)>) {
-        if let Some(p) = self.0.partial() {
-            p.set_cover(ranges);
-        }
-    }
-    /// What was missed since the last call, by this placement and its copies.
-    pub fn misses(&self) -> PlaceMisses {
-        let Some(p) = self.0.partial() else { return PlaceMisses::default() };
-        let m = p.take();
-        PlaceMisses { blocks: m.blocks.into_iter().collect(), chunks: m.chunks.into_iter().collect(), recs: m.recs, all: m.all, whole: m.whole, work: m.work }
     }
     /// What changed against `old`; `None` if it does not descend from `old` (a whole pass or
     /// load since).
@@ -202,15 +168,15 @@ impl Fragment {
         if let Fragment::Seq(s) = self
             && s.text
         {
-            Arc::make_mut(&mut p.0).fill_chars(s.elems());
+            Arc::make_mut(&mut p.0).fill_chars(s.loaded());
         }
     }
-    /// Follows a copy of `p` through joining `delta` (the delta's fragment at this sequence)
-    /// into the sequence here, which stays as it is: whether it followed. A placement held in
-    /// part notes what it missed, so the caller can load it before the join itself.
-    pub fn dry_follow(&self, delta: &Fragment, p: &SeqPlace) -> bool {
+    /// Follows a copy of the placement here through joining `delta` (the delta's fragment at this sequence)
+    /// into the sequence, which stays as it is: whether it followed, what it missed noted (`asking`), so the
+    /// caller can load it before the join itself.
+    pub fn dry_follow(&self, delta: &Fragment) -> bool {
         match (self, delta) {
-            (Fragment::Seq(s), Fragment::Seq(d)) => crate::seq::dry_follow(s, d, p.0.clone()),
+            (Fragment::Seq(s), Fragment::Seq(d)) => crate::seq::dry_follow(s, d),
             _ => false,
         }
     }

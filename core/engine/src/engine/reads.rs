@@ -45,9 +45,6 @@ pub(crate) trait Reads {
     fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>>;
     /// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`).
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64>;
-    /// The part of the state of `(tid, ak)` a join of `f` meets: its skeleton and the pages
-    /// holding `f`'s dots (`Tx::state_at`).
-    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>>;
     /// The whole state of `(tid, ak)`: O(state), for rare paths.
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>>;
 }
@@ -93,9 +90,6 @@ impl Reads for Tx<'_> {
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::held_alive(self, tid, ak, c)
-    }
-    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        Tx::state_at(self, tid, ak, f)
     }
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         Ok(Tx::state(self, tid, ak)?.cloned())

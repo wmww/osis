@@ -4,6 +4,7 @@
 //! state just before it as the node's accessible history gives it; `restores` tells, by the writes'
 //! kinds, whether it needs any.
 
+use crate::recs::Recs;
 use crate::error::Error;
 use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Struct};
 use crate::ops::{Writer, create, key_state, present_slot, remove, replace};
@@ -112,7 +113,7 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 _ => None,
             };
             let reset = x.meta.reset.is_some();
-            let mut elems = BTreeMap::new();
+            let mut elems = Recs::default();
             // §5.2: cancel the undone commit's own contributions, and re-add the live ones it
             // reset, or those it cancelled (it was an undo: redo)
             let mut back = Vec::new();
@@ -120,7 +121,7 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 if u.made(d) && (reset || e.frag.is_some()) {
                     elems.insert(d.clone(), Elem::tomb(&r));
                 } else if !reset && e.reset.is_some() {
-                    back.extend(pe.and_then(|p| p.get_key_value(d)));
+                    back.extend(pe.and_then(|p| Some((d, p.get(d)?))));
                 }
             }
             if reset {
@@ -147,7 +148,7 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 Some(Fragment::Set(p)) => Some(&p.elems),
                 _ => None,
             };
-            let mut elems = BTreeMap::new();
+            let mut elems = Recs::default();
             // the elements the undone delta removed, live before it: each value back once, with a
             // fresh dot
             let mut back: BTreeMap<osis_base::Value, (&Dot, &Fragment)> = BTreeMap::new();
@@ -158,7 +159,7 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 }
                 let Some(pe) = pe else { continue };
                 if e.reset.is_some()
-                    && let Some((pd, el)) = pe.get_key_value(d)
+                    && let Some((pd, el)) = pe.get(d).map(|el| (d, el))
                     && let Some(f) = el.frag.as_deref()
                     && let Some(v) = f.read()
                 {
@@ -243,7 +244,7 @@ fn undo_at(w: &mut Writer, u: &Undone, o: &Fragment, s: Option<&Fragment>, b: Op
                 w.copy_from(&f);
                 entries.extend(crate::ops::new_entry(w, k, |w| create(w, &AsWas::of(&f), &v).map(Some))?);
             }
-            Fragment::Map(Map::new(Meta::default(), entries))
+            Fragment::Map(Map::new(Meta::default(), entries.into()))
         }
         Fragment::Struct(Struct { meta, fields: xs }) | Fragment::Enum(Enum { meta, payloads: xs, .. }) => {
             let case = match o {

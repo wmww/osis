@@ -1,6 +1,7 @@
 //! The fragment model (spec/crdt.md §1, §3.1, §5): one state shape per merge encoding. States and
 //! deltas share it; a state holds every stamp in full. Sequences live in `seq`.
 
+use crate::recs::Recs;
 use crate::seq::Seq;
 use crate::stamp::{Dot, Stamp};
 use osis_base::Value;
@@ -230,7 +231,7 @@ impl Entry {
 pub struct Bag {
     pub(crate) kind: BagKind,
     pub(crate) meta: Meta,
-    pub(crate) elems: BTreeMap<Dot, Elem>,
+    pub(crate) elems: Recs<Dot, Elem>,
 }
 
 /// §5.3. Field IDs are the schema's wire IDs; unknown ones are kept.
@@ -259,7 +260,7 @@ pub struct Enum {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Set {
     pub(crate) meta: Meta,
-    pub(crate) elems: BTreeMap<Dot, Elem>,
+    pub(crate) elems: Recs<Dot, Elem>,
 }
 
 impl Set {
@@ -268,27 +269,35 @@ impl Set {
     /// by copy order, §4.1): equal values read once (§5.5), so these are what a join of `d` moves the
     /// references read of.
     fn at(&self, d: &Set, refs: bool) -> Set {
-        let mut keep: BTreeMap<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
+        let mut keep: Recs<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
         if refs {
             let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k)].into_iter().flatten().filter_map(Elem::reference)).cloned().collect();
             if !named.is_empty() {
-                for (k, e) in &self.elems {
+                named.iter().for_each(|v| self.elems.of_key(v));
+                for (k, e) in self.elems.loaded() {
                     if e.written().is_some_and(|(v, _)| named.contains(v)) {
                         keep.entry(k.clone()).or_insert_with(|| e.clone());
                     }
                 }
             }
         }
-        Set { meta: self.meta.clone(), elems: keep }
+        Set::new(self.meta.clone(), keep)
     }
 
-    pub(crate) fn new(meta: Meta, elems: BTreeMap<Dot, Elem>) -> Set {
+    /// The live elements of value `v`.
+    pub(crate) fn of_value(&self, v: &Value) -> impl Iterator<Item = &Dot> + '_ {
+        self.elems.of_key(v);
+        let v = v.clone();
+        self.elems.loaded().iter().filter(move |(_, e)| e.written().is_some_and(|x| *x.0 == v)).map(|(d, _)| d)
+    }
+
+    pub(crate) fn new(meta: Meta, elems: Recs<Dot, Elem>) -> Set {
         Set { meta, elems }
     }
 }
 
 /// The live elements of a set or bag's `elems` with their reads (§5.5).
-pub(crate) fn live_elems(elems: &BTreeMap<Dot, Elem>) -> impl Iterator<Item = (&Dot, &Elem, Value)> {
+pub(crate) fn live_elems(elems: &Recs<Dot, Elem>) -> impl Iterator<Item = (&Dot, &Elem, Value)> {
     elems.iter().filter_map(|(d, e)| Some((d, e, e.frag.as_deref()?.read()?)))
 }
 
@@ -296,7 +305,7 @@ pub(crate) fn live_elems(elems: &BTreeMap<Dot, Elem>) -> impl Iterator<Item = (&
 #[derive(Clone, Default)]
 pub struct Map {
     pub(crate) meta: Meta,
-    pub(crate) entries: BTreeMap<Eid, Entry>,
+    pub(crate) entries: Recs<Eid, Entry>,
     /// Local index, not part of the lattice: key -> the keyed records carrying it (by `Value`
     /// equality, so links by content hash). A superset (a record gone may linger), so lookups
     /// check the record.
@@ -317,7 +326,7 @@ impl std::fmt::Debug for Map {
 }
 
 impl Map {
-    pub(crate) fn new(meta: Meta, entries: BTreeMap<Eid, Entry>) -> Map {
+    pub(crate) fn new(meta: Meta, entries: Recs<Eid, Entry>) -> Map {
         let mut m = Map { meta, entries, keys: BTreeMap::new() };
         m.reindex();
         m
@@ -325,7 +334,7 @@ impl Map {
     /// Rebuilds the key index exactly.
     pub(crate) fn reindex(&mut self) {
         self.keys.clear();
-        for id in self.entries.keys() {
+        for id in self.entries.loaded().keys() {
             if let Some(k) = &id.key {
                 self.keys.entry(k.0.clone()).or_default().insert(id.clone());
             }
@@ -339,14 +348,19 @@ impl Map {
             self.keys.entry(k.0.clone()).or_default().insert(id.clone());
         }
     }
+    /// Every key with a record, held or gone.
+    pub(crate) fn every_key(&self) -> impl Iterator<Item = &Value> + '_ {
+        self.entries.every();
+        self.keys.keys().map(|k| &**k)
+    }
     /// The keyed records of key `k`, held or gone.
     pub(crate) fn of_key(&self, k: &Value) -> impl Iterator<Item = &Eid> + '_ {
+        self.entries.of_key(k);
         self.keys.get(k).into_iter().flatten()
     }
     /// The records of `dot`, the key-erased one first.
     pub(crate) fn of_dot(&self, dot: &Dot) -> impl Iterator<Item = (&Eid, &Entry)> + '_ {
-        let d = dot.clone();
-        self.entries.range(Eid::erased(dot.clone())..).take_while(move |(id, _)| id.dot == d)
+        self.entries.of_dot(dot)
     }
     /// Whether keyed record `id` is live (§5.6 Live): it holds its dot's creation and a
     /// fragment that is present.
@@ -381,8 +395,7 @@ impl Map {
     }
     /// Live records of `k`, ascending (§5.6): O(log n + records of k).
     pub(crate) fn live_ids(&self, k: &Value) -> Vec<&Eid> {
-        let Some(ids) = self.keys.get(k) else { return Vec::new() };
-        ids.iter().filter(|id| self.is_live(id)).collect()
+        self.of_key(k).filter(|id| self.is_live(id)).collect()
     }
 }
 
@@ -424,7 +437,7 @@ impl Fragment {
     }
 
     /// The piece of this fragment at `x`'s positions: of a struct the fields `x` holds (each
-    /// narrowed the same way), of a map every record of the dots `x` holds records of, of a set
+    /// narrowed the same way), of a map every record of the dots `x` holds records of (one alone narrowed too), of a set
     /// or bag the elements `x` holds, of a sequence the records holding a dot of `x`'s, each with
     /// this fragment's meta; anything else whole. A narrowed field left empty is left out (a join
     /// drops empty children). Of a set also the records of the values holding references `x`
@@ -448,10 +461,15 @@ impl Fragment {
                 let mut keep: BTreeMap<Eid, Entry> = BTreeMap::new();
                 for id in d.entries.keys() {
                     for (e, r) in s.of_dot(&id.dot) {
-                        keep.entry(e.clone()).or_insert_with(|| r.clone());
+                        keep.entry(e.clone()).or_insert_with(|| match (d.entries.get(e).and_then(|x| x.frag.as_deref()), &r.frag) {
+                            (Some(x), Some(f)) if s.of_dot(&id.dot).count() == 1 && d.of_dot(&id.dot).count() == 1 => {
+                                Entry { reset: r.reset.clone(), created: r.created.clone(), frag: Some(Box::new(f.piece_at(x, refs))).filter(|f| !f.is_empty()) }
+                            }
+                            _ => r.clone(),
+                        });
                     }
                 }
-                Fragment::Map(Map::new(s.meta.clone(), keep))
+                Fragment::Map(Map::new(s.meta.clone(), keep.into()))
             }
             (Fragment::Set(s), Fragment::Set(d)) => Fragment::Set(s.at(d, refs)),
             (Fragment::Bag(s), Fragment::Bag(d)) if s.kind == d.kind => Fragment::Bag(Bag { kind: s.kind, meta: s.meta.clone(), elems: d.elems.keys().filter_map(|k| Some((k.clone(), s.elems.get(k)?.clone()))).collect() }),
@@ -530,16 +548,16 @@ impl Fragment {
     fn witness(&self, x: &Fragment) -> Option<Fragment> {
         let none = Fragment::default();
         let child = |s: &BTreeMap<u64, Fragment>, d: Option<&BTreeMap<u64, Fragment>>| s.iter().find_map(|(k, f)| Some((*k, f.witness(d.and_then(|d| d.get(k)).unwrap_or(&none))?))).into_iter().collect();
-        let of_elems = |s: &BTreeMap<Dot, Elem>, d: Option<&BTreeMap<Dot, Elem>>| {
-            let (k, e) = s.iter().find(|(k, e)| d.is_none_or(|d| !d.contains_key(k)) && (e.reset.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
-            Some(BTreeMap::from([(k.clone(), if e.reset.is_some() { Elem { reset: e.reset.clone(), frag: None } } else { e.clone() })]))
+        let of_elems = |s: &Recs<Dot, Elem>, d: Option<&Recs<Dot, Elem>>| {
+            let (k, e) = s.find(|k, e| d.is_none_or(|d| !d.contains_key(k)) && (e.reset.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
+            Some(Recs::from([(k.clone(), if e.reset.is_some() { Elem { reset: e.reset.clone(), frag: None } } else { e.clone() })]))
         };
         let f = match (self, x) {
             (Fragment::Struct(s), _) => Fragment::Struct(Struct { meta: Meta::default(), fields: child(&s.fields, if let Fragment::Struct(d) = x { Some(&d.fields) } else { None }) }),
             (Fragment::Enum(s), _) => Fragment::Enum(Enum { meta: Meta::default(), case: s.case.clone(), payloads: child(&s.payloads, if let Fragment::Enum(d) = x { Some(&d.payloads) } else { None }) }),
             (Fragment::Map(s), _) => {
                 let d = if let Fragment::Map(d) = x { Some(d) } else { None };
-                let (id, e) = s.entries.iter().find(|(id, e)| d.is_none_or(|d| d.of_dot(&id.dot).next().is_none()) && (e.reset.is_some() || e.created.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
+                let (id, e) = s.entries.find(|id, e| d.is_none_or(|d| d.of_dot(&id.dot).next().is_none()) && (e.reset.is_some() || e.created.is_some() || e.frag.as_deref().is_some_and(Fragment::present)))?;
                 let frag = if e.reset.is_some() || e.created.is_some() { None } else { e.frag.clone() };
                 Fragment::Map(Map::new(Meta::default(), [(id.clone(), Entry { reset: e.reset.clone(), created: e.created.clone(), frag })].into()))
             }
@@ -584,7 +602,7 @@ impl Fragment {
             Encoding::Register => Fragment::Register(Register::default()),
             Encoding::Counter | Encoding::Max | Encoding::Min => {
                 let kind = enc.bag_kind()?;
-                Fragment::Bag(Bag { kind, meta: Meta::default(), elems: BTreeMap::new() })
+                Fragment::Bag(Bag { kind, meta: Meta::default(), elems: Recs::default() })
             }
             Encoding::Struct => Fragment::Struct(Struct::default()),
             Encoding::Enum => Fragment::Enum(Enum::default()),

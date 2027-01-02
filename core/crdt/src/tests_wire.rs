@@ -182,7 +182,7 @@ fn snapshot_frontiers() {
         let dot = Dot::new(src, 4);
         elems.insert(dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp { ts: ts((u64::from(k) + 1) << 16), dot }, value: Value::Int(i64::from(k)) }) }))) });
     }
-    let fragment = Fragment::Set(Set::new(Meta::default(), elems));
+    let fragment = Fragment::Set(Set::new(Meta::default(), elems.into()));
     let first = crate::Session { author: tid(5), nonce: [0; crate::SESSION_NONCE_LEN] };
     let frontiers = Frontiers { sessions: BTreeMap::from([(first, 7)]) };
     let s = Snapshot { frontiers, ..snapshot(&fragment) };
@@ -236,7 +236,7 @@ fn set_element_is_a_register() {
     let mut w = writer(&mw);
     let d = w.fresh().dot;
     let nested = create(&mut w, &TyView(pair.clone()), &v).unwrap();
-    let bad = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(nested)) })])));
+    let bad = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(nested)) })]).into()));
     let bytes = encode_delta(&Delta { nonce: [1; 16], fragment: bad }, &cx, None).unwrap();
     let e = decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap_err();
     assert_eq!(e.class(), ErrorClass::BadInput);
@@ -397,7 +397,7 @@ fn rejects_set_value_of_another_source() {
     use crate::fragment::{Elem, Fragment, Meta, RegWrite, Register, Set};
     use crate::stamp::{Dot, Stamp};
     let reg = Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp::new(ts(5 << 16), sess(tid(3)), 1), value: i(1) }) });
-    let f = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(Dot::new(sess(tid(1)), 3), Elem { reset: None, frag: Some(Box::new(reg)) })])));
+    let f = Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(Dot::new(sess(tid(1)), 3), Elem { reset: None, frag: Some(Box::new(reg)) })]).into()));
     let b = encode_snapshot(&snapshot(&f), &cx, None).unwrap();
     assert!(!snap_ok(&b, &cx), "node 3 wrote node 1's element value");
 }
@@ -515,7 +515,7 @@ fn links_compare_by_bytes() {
     let entries: BTreeMap<Eid, Entry> = [(Eid::new(dot.clone(), Some(b.clone())), valued), (Eid::new(dot, Some(a.clone())), created)].into_iter().collect();
     assert_eq!(entries.keys().map(|e| e.key().cloned()).collect::<Vec<_>>(), vec![Some(a), Some(b)]);
     let scx = DeltaCtx { ts: ts(9 << 16), own: sess(tid(2)), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
-    let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment: Fragment::Map(Map::new(Meta::default(), entries)), frontiers: Frontiers::default() };
+    let snap = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment: Fragment::Map(Map::new(Meta::default(), entries.into())), frontiers: Frontiers::default() };
     let bytes = encode_snapshot(&snap, &scx, None).unwrap();
     let mut back = decode_snapshot(&bytes, &scx, &mut Interner::new(), None).unwrap();
     (back.frontiers, back.facts) = (back.frontiers.without_zeros(), Default::default());

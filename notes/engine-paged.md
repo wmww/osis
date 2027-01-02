@@ -5,18 +5,18 @@
 
 ## Paged state
 - **The rule**: every collection of two or more elements whose own bytes pass 3 KB (`PAGE_BYTES`) is paged, at any depth below fields, enum payloads and map entries. List elements are not stepped into. The rest is the skeleton.
-- A read loads the pages along its path. A join loads the pages holding the delta's dots, and in a map every record of a key whose read may move.
+- **An operation runs on what is loaded, and says what it missed**: that is loaded and it runs again (`pages::ask`). Nothing else decides what a read, op, join or undo loads (notes/engine-paged-design.md).
 - **Whole-position writes** (a replace or a removal) read nothing below their position.
 - **Writes** rewrite only touched pages and the changed skeleton.
 - Without pages a write is felt from some 10,000 chars or 1,000 entries on.
 - **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole. Not where a sequence is paged, nor where a collection's pages do not tell its references alone.
-- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways; run it after any change to paging. What makes faults here possible, and a shape that would not: notes/engine-paged-design.md.
-- **What pages do not tell alone**: references count as a read shows them, so what else the read depends on is loaded first. That is equal keys or values on other pages, which the index finds, and for the whole collection what may hide it or read with it: an enum's case, another encoding, another record of a key above it, a key above it that names a reference (`Fragment::read_needs`). One rule serves joins, removals and resets.
+- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways; run it after any change to paging. Why it is built so: notes/engine-paged-design.md.
+- **References count as a read shows them**, so a join compares what it reaches and all that reads with it (`Fragment::reach`): equal keys or values on other pages, an enum's case, other encodings, whether an entry is present.
 
 ## Paged sequences
 - A paged text or list keeps its placement in a table. It is exact when present. A write it cannot follow removes it, and it is laid out again at the transaction's end.
 - The stored table serves the first edit of a text not loaded: without it that one lays the text out whole.
-- **The work bound**: run on what is loaded, load what the run missed, run again. Go whole only once the runs together cost about a whole pass. Work is counted, not runs, as edits far apart take many cheap ones.
+- **The work bound**: once the runs before the latest together looked at as many pages as the state has, or at as many rows of placements as about one whole pass does, the state is loaded whole. Work is counted, not runs, as edits far apart take many cheap ones.
 
 ## Streamed apply
 Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role parts are.

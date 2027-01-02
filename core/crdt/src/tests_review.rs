@@ -29,7 +29,7 @@ fn unembedded_slots_are_embedded() {
     let counter = Fragment::Bag(Bag {
         kind: BagKind::Counter,
         meta: Meta::default(),
-        elems: BTreeMap::from([(c.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg(c.clone(), 3)))) })]),
+        elems: BTreeMap::from([(c.dot.clone(), Elem { reset: None, frag: Some(Box::new(Fragment::Register(reg(c.clone(), 3)))) })]).into(),
     });
     let snap = Fragment::Slots(Slots { reg: Some(reg(st(10, 1, 1), 5)), slots: BTreeMap::from([(Encoding::Counter, counter)]) });
     let mut x = Fragment::default();
@@ -357,7 +357,7 @@ fn slots_unmerge_keeps_slot_creation() {
     let k = Value::Str("k".into());
     let inner = |created: Option<Stamp>| {
         let e = Entry { reset: None, frag: Some(Box::new(Fragment::Register(reg(b.clone(), 7)))), created };
-        Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(crate::fragment::Eid::new(a.dot.clone(), Some(k.clone())), e)])))
+        Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(crate::fragment::Eid::new(a.dot.clone(), Some(k.clone())), e)]).into()))
     };
     let mut full = Fragment::default();
     full.join(Fragment::Slots(Slots { reg: Some(reg(st(1, 3, 1), 5)), slots: BTreeMap::from([(Encoding::Map, inner(Some(a.clone())))]) }));
@@ -567,7 +567,7 @@ fn text_flag_below_creation_loses() {
 /// A keyed record of `d` carrying `f` and no creation: a write into another's entry (§5.6).
 fn nested_rec(d: Dot, k: &Value, f: Fragment) -> Fragment {
     use crate::fragment::{Eid, Entry, Map};
-    Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d, Some(k.clone())), Entry { reset: None, frag: Some(Box::new(f)), created: None })])))
+    Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d, Some(k.clone())), Entry { reset: None, frag: Some(Box::new(f)), created: None })]).into()))
 }
 
 /// §5.6 Live, §1 (removal is final): a nested write newer than the
@@ -697,7 +697,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
         s.frontiers.insert(&only, k + 1);
     }
     s.frontiers.insert(&one, n);
-    s.fragment = Fragment::Set(Set { meta: Meta::default(), elems });
+    s.fragment = Fragment::Set(Set { meta: Meta::default(), elems: elems.into() });
     s
 }
 
@@ -787,7 +787,7 @@ fn a_large_value_in_a_slot_is_unchunked() {
     let big = Value::Str("x".repeat(osis_base::format::CHUNK_THRESHOLD));
     let (a, b) = (st(2, 1, 1), st(3, 2, 1));
     let e = Entry { reset: None, frag: Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: b, value: big }) }))), created: None };
-    let map = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(a.dot.clone(), Some(Value::Str("k".into()))), e)])));
+    let map = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(a.dot.clone(), Some(Value::Str("k".into()))), e)]).into()));
     assert!(map.holds_unchunked());
     assert!(Fragment::Slots(Slots { reg: Some(reg(st(1, 3, 1), 5)), slots: BTreeMap::from([(Encoding::Map, map)]) }).holds_unchunked());
 }

@@ -41,13 +41,14 @@ impl<'a> Joined<'a> {
     fn joined(&mut self, path: &[Step], pg: StoredPage) -> Result<StoredPage, Error> {
         let StoredPage { lo, hi, mut frag } = pg;
         frag.remove_gone(self.pre);
-        if !self.over.reaches(path) {
+        let over = self.over.spine(path, Some((lo.as_ref(), hi.as_ref())));
+        if over.is_empty() {
             return Ok(StoredPage { lo, hi, frag });
         }
         let enc = frag.encoding();
         let mut g = self.base.spine(path, None);
         g.join(Fragment::wrap(path, frag));
-        g.join(self.over.spine(path, Some((lo.as_ref(), hi.as_ref()))));
+        g.join(over);
         let frag = match g.at_steps(path).and_then(|x| x.slot(enc)) {
             Some(crate::state::SlotRef::Frag(c)) => c.elem_range(lo.as_ref(), hi.as_ref(), false),
             _ => Fragment::empty(enc).and_then(|e| e.emptied()),

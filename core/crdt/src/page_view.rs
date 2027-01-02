@@ -199,7 +199,7 @@ fn every(paths: &Paths, at: &mut Vec<Step>, out: &mut Vec<Vec<Step>>) {
 
 /// Grafts `rel` into `f` with `leaf` joined at its end, adding no write. A stripped page keeps no record a
 /// graft must not: what is grafted holds a surviving element.
-fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
+pub(crate) fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
     let Some((step, rest)) = rel.split_first() else {
         if f.is_empty() {
             *f = leaf;

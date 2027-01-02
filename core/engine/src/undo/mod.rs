@@ -428,44 +428,21 @@ fn inverse(tx: &mut Tx<'_>, parts: &[Undoing], by: ActorId, ts: Ts, form: Form) 
     for p in parts {
         let Undoing { a, delta, source, pre, carried, .. } = p;
         let undone = Undone { delta, source, range: CounterRange { lo: a.lo, hi: a.hi } };
-        // the undo reads the current state along the delta's paths, or whole where the aspect was
-        // absent before. A spot it resets is judged by its read (it may be made absent again), so
-        // an undo whose reset reaches a paged collection held in part runs again on the whole
-        // state: the collection may hold others' entries on pages the delta does not touch. A
-        // reset elsewhere lies inside a loaded page or the skeleton, read whole already.
-        let mut whole = !pre.present();
-        let out = loop {
-            if whole {
-                tx.load(&a.tid, &a.ak)?;
-            } else {
-                tx.load_lazy(&a.tid, &a.ak)?;
-                let touch = crate::engine::pages::touch_of(delta, tx.core.pages.get(&(a.tid, a.ak.clone())));
-                tx.ensure_touch(&a.tid, &a.ak, &touch)?;
-            }
-            let lo = match form {
-                Form::Commit => next,
-                Form::Session(n) => tx.txn.counter(&a.tid, &a.ak, &n)?,
-            };
-            let empty = Fragment::default();
-            let state = tx.core.states.get(&(a.tid, a.ak.clone())).and_then(Option::as_ref).unwrap_or(&empty);
-            let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
-            let core = &*tx.core;
-            let expiry = |d: &Dot| copied_expiry(core, &a.tid, &a.ak, carried, d);
-            let out = undo_expiring(w, &undone, state, pre.clone(), ts.wall_ms().0, &expiry)?;
-            #[cfg(debug_assertions)]
-            if let Some(whole) = &p.whole {
-                let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
-                let all = osis_base::costs::paused(|| undo_expiring(w, &undone, state, whole.clone(), ts.wall_ms().0, &expiry))?;
-                let enc = |o: &Option<(Fragment, CounterRange, Copies)>| o.as_ref().map(|(f, r, c)| (crate::engine::state::encode(f).ok(), r.lo, r.hi, c.clone()));
-                assert_eq!(enc(&out), enc(&all), "the undo from the state before at its positions differs from the whole join's");
-                assert_eq!(pre.present(), whole.present(), "the state before at its positions reads present otherwise");
-            }
-            let pages = tx.core.pages.get(&(a.tid, a.ak.clone())).filter(|i| !i.whole());
-            if whole || !out.as_ref().is_some_and(|x| pages.is_some() && x.0.has_position_reset() && crate::engine::pages::touch_of(&x.0, pages).is_none()) {
-                break out;
-            }
-            whole = true;
+        let lo = match form {
+            Form::Commit => next,
+            Form::Session(n) => tx.txn.counter(&a.tid, &a.ak, &n)?,
         };
+        let w = Writer::new(ts, own.clone(), lo).keyed_removals(osis_schema::core_types::is_role_aspect(a.ak.as_str()));
+        tx.load_lazy(&a.tid, &a.ak)?;
+        let undo = |core: &Core, f: &Fragment, pre: &Fragment| undo_expiring(w.clone(), &undone, f, pre.clone(), ts.wall_ms().0, &|d| copied_expiry(core, &a.tid, &a.ak, carried, d));
+        let out = crate::engine::ask(tx.core, &mut tx.txn, &a.tid, &a.ak, |core, f| undo(core, f, pre))??;
+        #[cfg(debug_assertions)]
+        if let Some(whole) = &p.whole {
+            let all = osis_base::costs::paused(|| crate::engine::ask(tx.core, &mut tx.txn, &a.tid, &a.ak, |core, f| undo(core, f, whole)))??;
+            let enc = |o: &Option<(Fragment, CounterRange, Copies)>| o.as_ref().map(|(f, r, c)| (crate::engine::state::encode(f).ok(), r.lo, r.hi, c.clone()));
+            assert_eq!(enc(&out), enc(&all), "the undo from the state before at its positions differs from the whole join's");
+            assert_eq!(pre.present(), whole.present(), "the state before at its positions reads present otherwise");
+        }
         if let Some((f, r, e)) = out {
             next = r.hi;
             let expires = copy_expiry(&e)?;

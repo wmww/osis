@@ -1,12 +1,10 @@
-# Engine: what a paged state should be
-> Summary: A study, tried for joins and not on main: what made the faults of states held in pages possible, the one rule that would end most of them (a state knows what of it is not loaded, and is never read cut from its root), what a trial of it showed (no dearer, but more code, and not yet right for lists), and the shapes rejected.
+# Engine: why a paged state says what of it is not loaded
+> Summary: What made the faults of states held in pages possible, the one rule that ends most of them (a state knows what of it is not loaded, and what missed something is void), what it costs, where it does not reach, and the shapes rejected.
 
 **Statement**: storage is invisible. A page is how bytes are kept, and no operation knows of it.
 
-## What is wrong
-There is one join, one read and one undo, each on a `Fragment`. What is double is the knowledge of what each of them asks. The engine forecasts which pages an operation will look at (`touched_paths`, `read_needs`, `shows`, `reaches`, `ensure_path`, `op_paths`), loads those, and runs it on what it has. A page not loaded then looks exactly like elements that are not there. So a forecast that leaves something out gives no error: it gives a wrong answer.
-
-The faults found, by what made each possible:
+## The faults
+While the engine forecast which pages an operation would look at, a page not loaded looked exactly like elements that are not there. A forecast that left something out gave no error: it gave a wrong answer, and that has lost data for good. By what made each possible:
 
 | made possible by | faults |
 |---|---|
@@ -16,37 +14,25 @@ The faults found, by what made each possible:
 
 The two failed reads are the first kind one layer down (issues/core-structure.md, an absence read as an answer).
 
-## The shape
-1. **A map or set knows which of its dots are loaded**, as a sequence does already (`seq_lin::Partial`). Looking up a dot or key that is not, or finding nothing present while something is not loaded, is noted as a miss and voids the result. The loader loads what was missed and runs the operation again, until nothing is missed (The work bound, notes/engine-paged.md). Nothing forecasts.
-2. **A piece is read from its root only**: the path down to it with each case, creation and reset, then a page. What a page adds is the piece's read less the path's own. What other pages hold of the same key or value is a miss, answered by the index.
-3. **A join says what it touched**, and that is written back.
+## The rule
+- **A collection held in part knows what of it is loaded** (osis-crdt `recs::Part`): a map, set or bag its dot ranges and keys, a sequence its dot ranges, a placement its blocks and chunks. Asked for anything else it notes a miss. That is one way for all of them (`osis_crdt::asking`).
+- **What missed something is void.** The engine loads what was missed and runs the operation again (`pages::ask`), until nothing is. Nothing says beforehand what an operation will read.
+- **A miss nobody asked for is an error**: a look at a state held in part outside `asking` stops a debug build, and fails the transaction or read it happened in (`run::sound`), as a failed read of the store does. So a caller that forgets to ask gets no answer, never a wrong one.
+- **What is loaded belongs to the copy that holds it**, and what was missed to the run under way. Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again.
 
-**Impossible then**: all of the first kind. Of the second all but the equal value on two pages, which becomes a miss instead of a wrong count. Of the third none.
+**Where it does not reach**, as the pages and not the operation are the subject:
+- who keeps the pages says so by name (`of_loaded`, `loaded`): a page joined in, a skeleton cut out, sizes, and the writes of a gone delta taken out, which lie on the pages asked for.
+- what a join writes back is told by the delta (`Fragment::touched_paths`), not by the join. A page it left out would stay as it was on disk.
+- whether a collection is empty, so that it goes (`Fragment::is_empty`): one held in part is not, until all of it is loaded. Whether it reads as there is asked as all else is.
+- a reset and a snapshot go a page at a time over the stored pages, each read below the path from the state's root (`Fragment::spine`, `page_view`). What reads together over pages is found by the index (`reset::read_together`).
 
-**No wire change**, and no byte stored more.
+## Cost
+No byte stored more and no wire change. In memory one pointer per collection, and one branch at a lookup. An operation on a state held in part runs once more for each step it could not know of: an entry set or read by its key runs twice, one on a chain of keys as often as the chain is long, up to the bound (notes/engine-paged.md, The work bound).
 
-## What a trial showed
-Joins, removals of a gone delta's writes, resets and the state at a body's positions were built so. Ops, reads by path and undo of ops still forecast, and a join's forecast still says what to write back.
-
-- **Lists did not come out right.** The engine's default tests pass but for one check of work, where the small case halved. Of 150 stories of `any_history_is_the_same_in_pages_large`, 4 fail that pass on main, each with a reference counted too often. The three told shorter are each of a list in pages that a snapshot joins. Untraced. A sequence kept its own way of noting a miss there (`seq_lin::Partial`), bridged to the new one: it should have the same one. A test of osis-crdt fails as well, as its harness does not know the new kind of miss.
-- **It is more code, not less**: 800 lines of code for 462, comments and tests left out. The records that note a miss take some 200, and telling a state what is loaded of it 100. The forecasts left to delete are some 300 lines, and ops and reads need something in their place. So at the end it comes to about as much code as now, by guess. **The gain is in faults, not in size.**
-- **No count grew but by a constant**, receiving a commit on a map of n entries below a key:
-
-  | at n = 3, 1,000 and 10,000 | pages read before, after | values read for references before, after |
-  |---|---|---|
-  | an entry set | 0, 1, 1: the same | 14, 58, 58: 6, 7, 7 |
-  | an entry removed | 0, 1, 1: the same | 12, 52, 52: 4, 9, 9 |
-  | the map replaced | none | 10, 2006, 20006: 10, 2160, 21450 |
-
-- **Runs**: a commit received asked a state in pages twice in all, a removal three times, at 100 entries as at 10,000; a replace and a small value never. A hostile chain of keys, where each dot stands under two, can ask for one more page at each run. What bounds it: once the runs have looked at more pages than the state has, it is loaded whole. That is reasoned, not seen: the chain tried had its dots on few pages and took two runs.
-
-What to know before building it again:
-- **`Fragment::reach` goes into an entry** that no other record of its key or dot is read with. It takes along one more write by which the entry is present (a witness), or an entry emptied there would look gone with its key. This alone is what cut the values read, and it stands without the rest.
-- **What is loaded belongs to the copy that holds it.** Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again. Only what was missed is shared, and that by the run under way, never between threads.
-- **Where the type cannot say "not loaded"**: whether a collection is empty (one in pages counts as there); the records of a sequence walked directly (`Seq::elems`); what is asked outside a run, whose misses nobody reads; taking writes out in place, which walks the pages loaded and no others.
+`Fragment::reach`, where a join looks, goes into an entry that no other record of its key or dot is read with, and takes it whole elsewhere. It takes along one more write by which the entry is present, or its key would seem to come or go with the change.
 
 ## Rejected
-- **Every value in pages, a small one being one page.** It leaves the fault: a second page not loaded is as silent as before. It also costs small values most, as measured with the layout of today, without the tables' own overhead:
+- **Every value in pages, a small one being one page.** It leaves the fault: a second page not loaded is as silent as before. It also costs small values most, in bytes, without the tables' own overhead:
 
   | value | bytes kept whole | in one page | of that, indexes |
   |---|---|---|---|
@@ -58,4 +44,4 @@ What to know before building it again:
 
   Without indexes for a single page it is some 50 bytes more a value, and a row in a table of its own.
 - **Each operation written over a reader of elements**: the same guarantee, with a reader and its errors passed through all of osis-crdt, and the work of a join no longer in one in-memory pass. A miss that voids the result needs neither.
-- **A partly loaded state as a Rust type of its own**: every operation twice, or generic over both. That is the doubling feared, and does not exist today.
+- **A partly loaded state as a Rust type of its own**: every operation twice, or generic over both.

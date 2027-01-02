@@ -974,19 +974,11 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
         Kind::Content => Some(framing_for(tx.core, memory, &plan.creates, &tid, settled.expires)?),
         _ => None,
     };
-    // what the ops address (map keys, fields, set values: a large one by its link, as the
-    // state holds it)
-    let paths = match &framing {
-        Some(f) => super::pages::op_paths(&am.ops, &mut |v| super::large::lookup_form(v, &f.dedup))?,
-        None => super::pages::op_paths(&am.ops, &mut |v| Ok(v.clone()))?,
-    };
     let lo = match form {
         Form::Commit => next,
         // a session's counters: memory rows, gone with the session
         Form::Session(n) => tx.txn.counter(&tid, &ak, &n)?,
     };
-    let whole = framing.is_some() && am.ops.iter().any(|o| super::large::edits_large(o, am.schema.as_deref(), ak.as_str()));
-    let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, whole)?;
     // depth counts a value as read (spec/data-model.md §5): checked before large values
     // become links, which count as leaves after
     let view = am.schema.as_ref().and_then(|s| s.view(ak.as_str()));
@@ -1003,7 +995,6 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     if let Some(framing) = &framing {
         chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, am.schema.as_deref(), framing, &m.fresh)?;
     }
-    let empty = Fragment::default();
     // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)
     let keyed = osis_schema::core_types::is_role_aspect(ak.as_str());
     let w = Writer::new(plan.ts, own_source(form, node), lo).keyed_removals(keyed);
@@ -1011,12 +1002,9 @@ fn resolve(tx: &mut Tx<'_>, m: &Mutation, plan: &CommitPlan, node: ActorId, (tid
     let mut unread = BTreeSet::new();
     let mut run = |tx: &mut Tx<'_>, w: &Writer, ops: &[PathOp]| loop {
         let w = w.clone().sparing(unread.clone());
-        let made = tx.run_attached(&tid, &ak, attached, |tx| {
-            let state = tx.cached(&tid, &ak).unwrap_or(&empty);
-            match &view {
-                Some(v) => run_ops_keeping(state, w.clone(), ops, &v.clone().with_atoms(&atoms)),
-                None => run_ops_keeping(state, w.clone(), ops, &AnyView),
-            }
+        let made = tx.ask(&tid, &ak, |state| match &view {
+            Some(v) => run_ops_keeping(state, w.clone(), ops, &v.clone().with_atoms(&atoms)),
+            None => run_ops_keeping(state, w.clone(), ops, &AnyView),
         })?;
         // (only a schema's view asks, and only of links, which a write without a framing has none of)
         match (&framing, am.schema.as_deref()) {

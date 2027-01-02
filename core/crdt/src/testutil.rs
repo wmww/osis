@@ -250,7 +250,7 @@ pub fn frag(f: &m::Frag) -> Fragment {
                 m::BagKind::Max => BagKind::Max,
                 m::BagKind::Min => BagKind::Min,
             };
-            Fragment::Bag(Bag { kind, meta: meta(c), elems: elems(e) })
+            Fragment::Bag(Bag { kind, meta: meta(c), elems: elems(e).into() })
         }
         m::Frag::Struct { c, fields } => Fragment::Struct(Struct { meta: meta(c), fields: fields.iter().map(|(k, f)| (*k, frag(f))).collect() }),
         m::Frag::Enum { c, case, payloads } => Fragment::Enum(Enum {
@@ -258,7 +258,7 @@ pub fn frag(f: &m::Frag) -> Fragment {
             case: case.as_ref().map(|(s, k)| CaseWrite { stamp: stamp(s), case: *k }),
             payloads: payloads.iter().map(|(k, f)| (*k, frag(f))).collect(),
         }),
-        m::Frag::Set { c, elems: e } => Fragment::Set(Set::new(meta(c), elems(e))),
+        m::Frag::Set { c, elems: e } => Fragment::Set(Set::new(meta(c), elems(e).into())),
         m::Frag::Map { c, entries } => Fragment::Map(Map::new(
             meta(c),
             entries
@@ -458,7 +458,7 @@ pub struct Pager {
     bounds: Vec<Option<Dot>>,
     pub loaded: std::collections::BTreeSet<usize>,
     pub p: crate::seq_place::SeqPlace,
-    /// Whole passes over the records held (`PlaceMisses::whole`): loaded whole for a reason
+    /// Whole passes over the records held (`Missed::place`): loaded whole for a reason
     /// other than a miss.
     pub whole_passes: usize,
 }
@@ -468,7 +468,7 @@ impl Pager {
         let whole = Fragment::Seq(st.clone()).seq_place().unwrap();
         let keys: Vec<&Dot> = st.elems().keys().collect();
         let bounds = std::iter::once(None).chain(keys.chunks(per.max(1)).skip(1).map(|c| Some(c[0].clone()))).collect();
-        let p = crate::seq_place::SeqPlace::from_top(&whole.top()).unwrap();
+        let p = crate::seq_place::SeqPlace::from_top(&whole.top(), 0).unwrap();
         Pager { st: st.clone(), whole, bounds, loaded: Default::default(), p, whole_passes: 0 }
     }
     fn page_of(&self, x: &Dot) -> usize {
@@ -479,11 +479,16 @@ impl Pager {
         let r = self.page_of(a)..=self.page_of(b);
         self.loaded.extend(r);
     }
-    /// The records loaded, with the placement attached (its cover set).
+    /// The records loaded, with the placement attached.
     pub fn part(&self) -> Fragment {
         let elems = self.st.elems().iter().filter(|(k, _)| self.loaded.contains(&self.page_of(k))).map(|(k, v)| (k.clone(), v.clone())).collect();
-        self.p.cover(self.loaded.iter().map(|i| (self.bounds[*i].clone(), self.bounds.get(i + 1).cloned().flatten())).collect());
         let mut f = Fragment::Seq(Seq::new(self.st.text, self.st.meta.clone(), elems));
+        if self.p.is_partial() || self.loaded.len() < self.bounds.len() {
+            f.hold_part(&[], f.encoding(), 0);
+            for i in &self.loaded {
+                f.cover(&[], Some((self.bounds[*i].clone(), self.bounds.get(i + 1).cloned().flatten())), Default::default());
+            }
+        }
         let mut p = self.p.clone();
         if !p.is_partial() {
             // loaded whole: a text's chars set (`fill_chars`), as a node does
@@ -494,29 +499,29 @@ impl Pager {
     }
     /// `f` on the part held, loading what it missed and running it again until it misses nothing.
     pub fn run<T>(&mut self, mut f: impl FnMut(&Fragment) -> T) -> T {
-        let mut got = f(&self.part());
-        for _ in 1..64 {
-            if !self.absorb() {
-                break;
+        loop {
+            let (got, mut m) = crate::asking(|| f(&self.part()));
+            if !self.absorb(&m.remove(&0).unwrap_or_default()) {
+                return got;
             }
-            got = f(&self.part());
         }
-        got
     }
-    /// Loads what the placement missed since the last call; whether it missed anything.
-    pub fn absorb(&mut self) -> bool {
-        let m = self.p.misses();
+    /// Loads what was missed; whether it was anything.
+    fn absorb(&mut self, m: &crate::Missed) -> bool {
         for b in &m.blocks {
             assert!(self.p.fill(*b, self.whole.rows(*b).unwrap()), "block {b} fits its counts");
         }
         for c in &m.chunks {
             assert!(self.p.fill_chunk(c.as_ref(), self.whole.chunk(c.as_ref()).unwrap()), "chunk fits");
         }
-        for (a, b) in &m.recs {
+        for d in &m.dots {
+            self.load(d, d);
+        }
+        for (a, b) in &m.spans {
             self.load(a, b);
         }
-        self.whole_passes += usize::from(m.whole);
-        if m.all {
+        self.whole_passes += usize::from(m.place);
+        if m.all || m.place || m.more {
             // as a node does: load whole
             self.loaded.extend(0..self.bounds.len());
             let (bs, cs) = self.p.stubs();
@@ -547,30 +552,25 @@ pub fn partial_follow_in(st: &Seq, d: &Seq, per: usize, newest: bool) -> Option<
     use crate::seq_place::SeqPlace;
     let mut pg = Pager::new(st, per);
     if !newest {
-        pg.p = SeqPlace::from_top(&crate::seq_place::PlaceTop { newest: None, ..pg.whole.top() }).unwrap();
+        pg.p = SeqPlace::from_top(&crate::seq_place::PlaceTop { newest: None, ..pg.whole.top() }, 0).unwrap();
     }
     for (k, e) in d.elems() {
         pg.load(k, &nth(k, e.span - 1));
     }
-    for _ in 0..64 {
-        pg.part().dry_follow(&Fragment::Seq(d.clone()), &pg.p);
-        if !pg.absorb() {
-            break;
-        }
-    }
+    pg.run(|f| f.dry_follow(&Fragment::Seq(d.clone())));
     let mut part = pg.part();
     let old = pg.p.clone();
-    part.join(Fragment::Seq(d.clone()));
+    let (_, missed) = crate::asking(|| part.join(Fragment::Seq(d.clone())));
     let after = part.seq_place_cached()?;
     let whole = &pg.whole;
     let counts = (whole.top().blocks.len() - old.stubs().0.len(), whole.top().blocks.len());
-    assert!(!old.misses().any(), "the join missed nothing the dry run loaded");
+    assert!(missed.values().all(|m| !m.any()), "the join missed nothing the dry run loaded");
     let mut want = st.clone();
     join_seq(&mut want, d.clone());
     let want = Fragment::Seq(want).seq_place().unwrap();
     // loaded whole from the stored form: blocks and chunks as written back
     let diff = after.diff(&old).expect("descends from what was stored");
-    let mut back = SeqPlace::from_top(&after.top()).unwrap();
+    let mut back = SeqPlace::from_top(&after.top(), 0).unwrap();
     let (bs, cs) = back.stubs();
     for b in bs {
         let rows = after.rows(b).or_else(|| (!diff.blocks.contains(&b)).then(|| whole.rows(b)).flatten()).unwrap();

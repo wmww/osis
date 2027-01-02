@@ -3,11 +3,11 @@
 //! a caller asks of a fragment's writes (winners, copies, the writes held, the writes a read
 //! shows, value-carrying writes) is a `Sink` over it.
 
+use crate::recs::Recs;
 use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
 use crate::seq::{Seq, SeqContent, SeqElem};
 use crate::stamp::{Dot, Source, SourceKind, Stamp};
 use crate::winners::{Kind, Place};
-use std::collections::BTreeMap;
 
 /// A record the walk meets, before its writes and content.
 #[derive(Clone, Copy)]
@@ -158,7 +158,7 @@ impl<S: Sink> Walk<'_, S> {
     }
 
     /// A set's or bag's elements.
-    fn elems(&mut self, es: &BTreeMap<Dot, Elem>) -> bool {
+    fn elems(&mut self, es: &Recs<Dot, Elem>) -> bool {
         for (d, e) in es {
             let next = self.rec(Rec::Elem(d, e));
             if next == Next::Past {

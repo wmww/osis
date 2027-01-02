@@ -342,7 +342,7 @@ fn partial_reads_fetch_the_paths_to_their_leaves() {
         let mut r = crate::testutil::rng(7);
         for k in [1, 1, 2, 2, 3, 5, 8, 20] {
             let mut want = set.clone();
-            want.elems = (0..k).map(|_| dots[r.below(dots.len())].clone()).map(|d| (d.clone(), set.elems[&d].clone())).collect();
+            want.elems = (0..k).map(|_| dots[r.below(dots.len())].clone()).map(|d| (d.clone(), set.elems.get(&d).unwrap().clone())).collect();
             let wanted = index.wanted(&Fragment::Set(want.clone()));
             cas.fetched = 0;
             let (mut got, mut ats) = (BTreeSet::new(), Vec::new());
@@ -921,7 +921,7 @@ fn one_dot_under_two_keys_by_join() {
     let w = Stamp::new(ts(2 << 16), node(2), 1);
     let reg = || Some(Box::new(Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: w.clone(), value: Value::Int(7) }) })));
     let rec = |key: &str, created: Option<Stamp>| {
-        let mut m = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d.clone(), Some(Value::Str(key.into()))), Entry { reset: None, frag: reg(), created })])));
+        let mut m = Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d.clone(), Some(Value::Str(key.into()))), Entry { reset: None, frag: reg(), created })]).into()));
         m.prune(None, &mut crate::Changes::new());
         m
     };

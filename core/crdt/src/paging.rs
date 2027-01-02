@@ -3,7 +3,8 @@
 //! by dot, and rewrites only the pages a join touched. Element records are independent per dot
 //! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
-use crate::fragment::{Bag, Eid, Entry, Fragment, Map, Meta, Set, Struct};
+use crate::fragment::{Bag, Eid, Encoding, Fragment, Map, Meta, Set, Struct};
+use crate::recs::DotRange;
 use crate::seq::Seq;
 use crate::state::SlotRef;
 use crate::stamp::{Dot, Stamp};
@@ -24,9 +25,8 @@ fn map_range<'a, T>(m: &'a BTreeMap<Eid, T>, lo: Option<&Dot>, hi: Option<&Dot>)
     m.range((lo, hi))
 }
 
-/// The entries of `m` in `[lo, hi)`; none for `None`.
-fn sub<T: Clone>(m: &BTreeMap<Dot, T>, r: Option<(Option<&Dot>, Option<&Dot>)>) -> BTreeMap<Dot, T> {
-    let Some((lo, hi)) = r else { return BTreeMap::new() };
+/// The entries of `m` in `[lo, hi)`.
+fn sub<T: Clone>(m: &BTreeMap<Dot, T>, lo: Option<&Dot>, hi: Option<&Dot>) -> BTreeMap<Dot, T> {
     range(m, lo, hi).map(|(d, x)| (d.clone(), x.clone())).collect()
 }
 
@@ -35,9 +35,9 @@ impl Fragment {
     /// counts once); `None` for other encodings.
     pub fn elem_count(&self) -> Option<usize> {
         Some(match self {
-            Fragment::Map(m) => m.entries.len(),
-            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.len(),
-            Fragment::Seq(s) => s.elems().len(),
+            Fragment::Map(m) => m.entries.within(None, None).len(),
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.within(None, None).len(),
+            Fragment::Seq(s) => s.within(None, None).len(),
             _ => return None,
         })
     }
@@ -46,12 +46,12 @@ impl Fragment {
     pub fn elem_dots(&self, lo: Option<&Dot>, hi: Option<&Dot>) -> Vec<Dot> {
         match self {
             Fragment::Map(m) => {
-                let mut v: Vec<Dot> = map_range(&m.entries, lo, hi).map(|(id, _)| id.dot.clone()).collect();
+                let mut v: Vec<Dot> = map_range(m.entries.within(lo, hi), lo, hi).map(|(id, _)| id.dot.clone()).collect();
                 v.dedup();
                 v
             }
-            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => range(elems, lo, hi).map(|(d, _)| d.clone()).collect(),
-            Fragment::Seq(s) => range(s.elems(), lo, hi).map(|(d, _)| d.clone()).collect(),
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => range(elems.within(lo, hi), lo, hi).map(|(d, _)| d.clone()).collect(),
+            Fragment::Seq(s) => range(s.within(lo, hi), lo, hi).map(|(d, _)| d.clone()).collect(),
             _ => Vec::new(),
         }
     }
@@ -78,65 +78,122 @@ impl Fragment {
     fn elem_part(&self, r: Option<(Option<&Dot>, Option<&Dot>)>, meta: bool) -> Option<Fragment> {
         let m = |x: &Meta| if meta { x.clone() } else { Meta::default() };
         Some(match self {
-            Fragment::Map(x) => Fragment::Map(Map::new(m(&x.meta), r.map(|(lo, hi)| map_range(&x.entries, lo, hi).map(|(id, e)| (id.clone(), e.clone())).collect()).unwrap_or_default())),
-            Fragment::Set(x) => Fragment::Set(Set::new(m(&x.meta), sub(&x.elems, r))),
-            Fragment::Bag(x) => Fragment::Bag(Bag { kind: x.kind, meta: m(&x.meta), elems: sub(&x.elems, r) }),
-            Fragment::Seq(x) => Fragment::Seq(Seq::new(x.text, m(&x.meta), sub(x.elems(), r))),
+            Fragment::Map(x) => Fragment::Map(Map::new(m(&x.meta), r.map(|(lo, hi)| map_range(x.entries.within(lo, hi), lo, hi).map(|(id, e)| (id.clone(), e.clone())).collect()).unwrap_or_default())),
+            Fragment::Set(x) => Fragment::Set(Set::new(m(&x.meta), r.map(|(lo, hi)| sub(x.elems.within(lo, hi), lo, hi)).unwrap_or_default().into())),
+            Fragment::Bag(x) => Fragment::Bag(Bag { kind: x.kind, meta: m(&x.meta), elems: r.map(|(lo, hi)| sub(x.elems.within(lo, hi), lo, hi)).unwrap_or_default().into() }),
+            Fragment::Seq(x) => Fragment::Seq(Seq::new(x.text, m(&x.meta), r.map(|(lo, hi)| sub(x.within(lo, hi), lo, hi)).unwrap_or_default())),
             _ => return None,
         })
     }
 
-    /// What a read of this state needs of the paged collection at `path`, beyond the elements `d` writes there, to tell how a
-    /// join of `d` moves it, or taking `d` out where `removing`. `paged`: every paged collection of the state. `over`: a reset of
-    /// `d` reaches the collection.
-    pub fn read_needs(&self, d: &Fragment, path: &[Step], paged: &Paths, over: bool, removing: bool) -> ReadNeeds {
-        let (mut st, mut d, mut paged) = (Some(self), Some(d), Some(paged));
-        let mut out = ReadNeeds::Nothing;
-        for s in path {
-            if let Step::Entry(at) = s {
-                let (held, new) = (read_as_one(st, at), read_as_one(d, at));
-                // (a removal names the dot of a record alone, no key: so what it takes from the others of that key is told by the state)
-                let writes = |id: &Eid| matches!(d, Some(Fragment::Map(m)) if m.of_dot(&id.dot).next().is_some());
-                if over || !new.is_empty() || held.iter().any(|(id, _)| writes(id)) {
-                    let creates = |of: &[(&Eid, &Entry)]| of.iter().any(|(id, e)| *id == at && e.created.is_some());
-                    let named = at.key().is_some_and(Value::holds_reference_or_link);
-                    if joined_with_another(at, &held, paged) || joined_with_another(at, &new, None) || creates(&new) && (removing || !creates(&held)) || named && (removing || over) {
-                        return ReadNeeds::Whole;
-                    }
-                    if named {
-                        out = ReadNeeds::Any;
+    /// Whether the entry of each entry step of `path` is read with no other: no other record here has its dot or key (§5.6).
+    pub fn apart(&self, path: &[Step]) -> bool {
+        let Some((s, rest)) = path.split_first() else { return true };
+        let apart = match (s, self) {
+            (Step::Entry(id), Fragment::Map(m)) => m.of_dot(&id.dot).count() < 2 && id.key().is_none_or(|k| m.of_key(k).filter(|x| m.entries.contains_key(x)).count() < 2),
+            _ => true,
+        };
+        apart && self.step(s).is_none_or(|f| f.apart(rest))
+    }
+
+    /// The collection of encoding `enc` at `path` is held in part, the state's collection `id`, with none of it loaded. The way there is made where nothing else holds it.
+    pub fn hold_part(&mut self, path: &[Step], enc: Encoding, id: u32) {
+        if self.at_steps(path).is_none_or(|f| f.encoding() != enc) {
+            crate::page_view::graft(self, path, Fragment::empty(enc).unwrap_or_default());
+        }
+        match self.at_steps_mut(path) {
+            Some(Fragment::Map(m)) => m.entries.set_part(Some(id)),
+            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.set_part(Some(id)),
+            Some(Fragment::Seq(s)) => s.set_part(Some(id)),
+            _ => {}
+        }
+    }
+
+    /// Of the collection at `path`, held in part, the records of `range` and every one of `keys` are loaded now.
+    pub fn cover(&mut self, path: &[Step], range: Option<DotRange>, keys: std::collections::BTreeSet<Value>) {
+        match self.at_steps_mut(path) {
+            Some(Fragment::Map(m)) => m.entries.cover(range, keys),
+            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.cover(range, keys),
+            Some(Fragment::Seq(s)) => s.part_mut().into_iter().for_each(|p| p.cover(range.clone(), keys.clone())),
+            _ => {}
+        }
+    }
+
+    /// The collection at `path` is held whole now: where it holds nothing it goes, with what led to it alone.
+    pub fn hold_whole(&mut self, path: &[Step]) {
+        let Some((s, rest)) = path.split_first() else {
+            return match self {
+                Fragment::Map(m) => m.entries.set_part(None),
+                Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.set_part(None),
+                Fragment::Seq(s) => s.set_part(None),
+                _ => {}
+            };
+        };
+        let Some(f) = self.step_mut(s) else { return };
+        f.hold_whole(rest);
+        if !f.is_empty() {
+            return;
+        }
+        match (s, self) {
+            (Step::Field(id), Fragment::Struct(x)) => _ = x.fields.remove(id),
+            (Step::Case(id), Fragment::Enum(x)) => _ = x.payloads.remove(id),
+            (Step::Entry(id), Fragment::Map(m)) => {
+                if let Some(e) = m.entries.get_mut(id) {
+                    e.frag = None;
+                    if !e.holds() {
+                        m.entries.remove(id);
                     }
                 }
             }
-            (st, d, paged) = (st.and_then(|f| f.step(s)), d.and_then(|f| f.step(s)), paged.and_then(|p| p.next.get(s)));
+            _ => {}
         }
-        out
     }
 
-    /// Whether a read of this state shows what lies at `path`, were it there: each enum on the way is of its case (§5.4), and the
-    /// creation of each map entry is held (§5.6).
-    pub fn shows(&self, path: &[Step]) -> bool {
-        let Some((s, rest)) = path.split_first() else { return true };
-        let shown = match (s, self) {
-            (Step::Case(c), Fragment::Enum(x)) => x.case.as_ref().is_some_and(|w| w.case == *c),
-            (Step::Entry(id), Fragment::Map(m)) => m.entries.get(id).is_some_and(|e| e.created.is_some()),
-            _ => true,
+    /// Whether nothing of it that is loaded holds a write.
+    pub fn nothing_loaded(&self) -> bool {
+        let children = match self {
+            Fragment::Struct(Struct { fields: m, .. }) => m.values().all(Fragment::nothing_loaded),
+            Fragment::Enum(x) => x.case.is_none() && x.payloads.values().all(Fragment::nothing_loaded),
+            Fragment::Map(m) => m.entries.loaded().values().all(|e| e.reset.is_none() && e.created.is_none() && e.frag.as_deref().is_none_or(Fragment::nothing_loaded)),
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.loaded().is_empty(),
+            Fragment::Seq(s) => s.loaded().is_empty(),
+            Fragment::Register(_) | Fragment::Slots(_) => return self.is_empty(),
         };
-        shown && self.step(s).is_none_or(|f| f.shows(rest))
+        children && self.meta().is_none_or(|m| m.reset.is_none() && m.w.is_none())
+    }
+
+    /// This piece with a miss noted for every collection in it held in part: it is whole, or void.
+    pub fn or_missed(self) -> Fragment {
+        self.or_missed_at();
+        self
+    }
+
+    fn or_missed_at(&self) {
+        match self {
+            Fragment::Map(m) => {
+                m.entries.every();
+                m.entries.loaded().values().filter_map(|e| e.frag.as_deref()).for_each(Fragment::or_missed_at);
+            }
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.every(),
+            Fragment::Seq(s) => s.every(),
+            Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(crate::fragment::Enum { payloads: m, .. }) => m.values().for_each(Fragment::or_missed_at),
+            Fragment::Slots(s) => s.slots.values().for_each(Fragment::or_missed_at),
+            Fragment::Register(_) => {}
+        }
     }
 
     /// Takes the elements of `dots` out of a map or set: those, without its reset and `W`; `None` for other encodings.
     pub fn take_elems(&mut self, dots: &std::collections::BTreeSet<Dot>) -> Option<Fragment> {
         Some(match self {
             Fragment::Map(x) => {
-                let (out, rest) = std::mem::take(&mut x.entries).into_iter().partition(|(id, _)| dots.contains(&id.dot));
-                *x = Map::new(x.meta.clone(), rest);
-                Fragment::Map(Map::new(Meta::default(), out))
+                let (out, rest): (BTreeMap<_, _>, BTreeMap<_, _>) = x.entries.take().into_iter().partition(|(id, _)| dots.contains(&id.dot));
+                *x = Map::new(x.meta.clone(), rest.into());
+                Fragment::Map(Map::new(Meta::default(), out.into()))
             }
             Fragment::Set(x) => {
-                let (out, rest) = std::mem::take(&mut x.elems).into_iter().partition(|(d, _)| dots.contains(d));
-                x.elems = rest;
-                Fragment::Set(Set::new(Meta::default(), out))
+                let (out, rest): (BTreeMap<_, _>, _) = x.elems.take().into_iter().partition(|(d, _)| dots.contains(d));
+                x.elems.put(rest);
+                Fragment::Set(Set::new(Meta::default(), out.into()))
             }
             _ => return None,
         })
@@ -184,24 +241,15 @@ impl Fragment {
         }
     }
 
-    /// Whether a join of this fragment can change the elements of a collection at `path`: a
-    /// reset on the way (a position's, or a record's of an entry step's dot) or a position at
-    /// its end.
-    pub fn reaches(&self, path: &[Step]) -> bool {
-        if self.has_reset() {
-            return true;
+    /// This context of the collection at `path` (`spine`), the collection present there with `elems`, so that they read as they do
+    /// in the state: from its root.
+    pub fn holding(&self, path: &[Step], elems: Fragment) -> Fragment {
+        let mut f = self.clone();
+        crate::page_view::graft(&mut f, path, elems);
+        if let Some(m) = f.at_steps_mut(path).and_then(Fragment::meta_mut) {
+            m.w = Some(Stamp { ts: osis_base::Ts::MAX, dot: Dot::new(crate::stamp::Source::commit(osis_base::CommitId([0; 32])), 0) });
         }
-        let Some((s, rest)) = path.split_first() else { return true };
-        if let (Step::Entry(eid), Fragment::Map(m)) = (s, self)
-            && m.of_dot(&eid.dot).any(|(_, e)| e.reset.is_some())
-        {
-            return true;
-        }
-        match self.step(s) {
-            Some(f) => f.reaches(rest),
-            // another encoding on the way: a join there may prune what is below
-            None => !self.is_empty() && !self.steps(s),
-        }
+        f
     }
 
     /// Whether every position of this fragment on `path` (before its end) has the encoding
@@ -245,7 +293,7 @@ impl Fragment {
         let mut chars = String::new();
         let mut vals = Vec::new();
         for d in dots {
-            let e = s.elems().get(d)?;
+            let e = s.rec(d)?;
             if !crate::seq::is_visible(e, text) {
                 return None;
             }
@@ -319,29 +367,6 @@ impl Paths {
     }
 }
 
-/// The records of map `f` read with record `at`: those of its dot and of its key (§5.6).
-fn read_as_one<'a>(f: Option<&'a Fragment>, at: &Eid) -> Vec<(&'a Eid, &'a Entry)> {
-    let Some(Fragment::Map(m)) = f else { return Vec::new() };
-    let of_key = at.key().and_then(|k| m.keys.get(k)).into_iter().flatten().filter(|id| id.dot != at.dot);
-    m.of_dot(&at.dot).chain(of_key.filter_map(|id| m.entries.get_key_value(id))).collect()
-}
-
-/// Whether record `at` reads joined with another: of `records` (`read_as_one`), or one that only the paged collections `paged` at its
-/// map tell of. What a key holds reads through all its records at once (§5.6), so their elements are not told apart.
-fn joined_with_another(at: &Eid, records: &[(&Eid, &Entry)], paged: Option<&Paths>) -> bool {
-    let same = |id: &Eid| id != at && (id.dot == at.dot || id.key().is_some() && id.key() == at.key());
-    records.iter().any(|(id, e)| *id != at && (e.frag.is_some() || e.created.is_some())) || paged.is_some_and(|p| p.next.keys().any(|s| matches!(s, Step::Entry(id) if same(id))))
-}
-
-/// How much of a paged collection must be loaded beyond what a delta writes (`Fragment::read_needs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadNeeds {
-    Nothing,
-    /// An element that reads, if any does.
-    Any,
-    Whole,
-}
-
 /// What joining a delta can change in a paged state (`Fragment::touched_paths`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PagedTouch {
@@ -352,11 +377,6 @@ pub struct PagedTouch {
     pub elems: BTreeMap<Vec<Step>, Vec<Dot>>,
     /// Per paged sequence, the delta's fragment there (what its placement follows).
     pub seqs: BTreeMap<Vec<Step>, Fragment>,
-    /// Per paged map or set, the values whose records the join reaches wherever they are: a
-    /// map's keys its records hold (a key reads as the join of its records, §5.6, so the join
-    /// reaches every record of a key it reaches, `Fragment::reach`), a set's values holding
-    /// references (equal values read once, §5.5).
-    pub values: BTreeMap<Vec<Step>, Vec<Value>>,
 }
 
 impl Fragment {
@@ -403,18 +423,6 @@ impl Fragment {
         }
     }
 
-    /// The values whose records the records of dot `d` here are read with (`PagedTouch::values`):
-    /// a map's keys of the dot's records, content or not; a set's value holding a reference its
-    /// element there names (a join may replace that copy, §4.1, so the records equal to it are read
-    /// again).
-    pub fn dot_values(&self, d: &Dot) -> Vec<&Value> {
-        match self {
-            Fragment::Map(m) => m.of_dot(d).filter_map(|(id, _)| id.key()).collect(),
-            Fragment::Set(s) => s.elems.get(d).into_iter().filter_map(crate::fragment::Elem::reference).collect(),
-            _ => Vec::new(),
-        }
-    }
-
     /// The creation stamp of map record `id` (§5.6).
     pub(crate) fn entry_created(&self, id: &Eid) -> Option<&Stamp> {
         match self {
@@ -436,7 +444,7 @@ impl Fragment {
             f = match s {
                 Step::Field(id) => Fragment::Struct(Struct { meta: Meta::default(), fields: BTreeMap::from([(*id, f)]) }),
                 Step::Case(id) => Fragment::Enum(crate::fragment::Enum { meta: Meta::default(), case: None, payloads: BTreeMap::from([(*id, f)]) }),
-                Step::Entry(id) => Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(id.clone(), crate::fragment::Entry { reset: None, frag: Some(Box::new(f)), created: created.cloned() })]))),
+                Step::Entry(id) => Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(id.clone(), crate::fragment::Entry { reset: None, frag: Some(Box::new(f)), created: created.cloned() })]).into())),
             };
         }
         f
@@ -470,6 +478,7 @@ impl Fragment {
             Fragment::Map(m) => {
                 let entries = m
                     .entries
+                    .loaded()
                     .iter()
                     .map(|(id, e)| {
                         let frag = e.frag.as_ref().map(|f| Box::new(below(&Step::Entry(id.clone()), f))).filter(|f| !f.is_empty());
@@ -539,10 +548,6 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
         }
         if matches!(d, Fragment::Seq(_)) {
             out.seqs.insert(path.clone(), d.clone());
-        }
-        let values: std::collections::BTreeSet<&Value> = dots.iter().flat_map(|x| d.dot_values(x)).collect();
-        if !values.is_empty() {
-            out.values.entry(path.clone()).or_default().extend(values.into_iter().cloned());
         }
         out.elems.entry(path.clone()).or_default().extend(dots);
         return Some(());

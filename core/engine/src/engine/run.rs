@@ -13,9 +13,11 @@ fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
 }
 
 /// `r`, the outcome of work that rests on the store and blob reads since `reads`: a read that
-/// failed in it is the outcome, whatever the work made of the failure (an answer, a fault).
+/// failed in it is the outcome, whatever the work made of the failure (an answer, a fault), and so is a look at what is not
+/// loaded of a state that nobody loaded for it.
 pub(crate) fn sound<T>(reads: &osis_store::Reads, r: Result<T>) -> Result<T> {
-    reads.sound().map_err(Error::from).and(r)
+    let missed = osis_crdt::unasked().then_some(Error::Corrupt("a part of a state not loaded was taken for one not there"));
+    reads.sound().map_err(Error::from).and(missed.map_or(Ok(()), Err)).and(r)
 }
 
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring

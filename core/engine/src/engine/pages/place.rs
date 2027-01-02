@@ -5,14 +5,13 @@
 //! depths, and a dot → block map in chunks by dot) in the aspect's placement table
 //! (its rows: `rows`).
 //! A session reads the top and chunk list once, then the blocks and chunks an operation misses
-//! (`SeqPlace::from_top`, `fill`): a join follows the placement attached to the sequence held in
-//! part (`ensure_touch` loads what a dry run of it misses first), an op by index resolves through
-//! it (`attach_ops`, `absorb`), a read by index reads its blocks (`seq_range`); `write_touched`
+//! (`SeqPlace::from_top`, `fill`, `placed`): a join follows the placement attached to the sequence held in
+//! part (`follow` loads what a dry run of it misses first), an op or a read by index resolves through it; `write_touched`
 //! writes what the join changed (`SeqPlace::diff`). A join or write it cannot follow (a reset, a
 //! strip, a rebuild fallback, a miss) removes the top (`invalidate_placement`), and the
 //! transaction laying it out anew at its end from the whole sequence (`unplaced`,
 //! `rebuild_placement`); a read by index finding none or a damaged one reads the sequence whole
-//! (`Ranged::Damaged`) and leaves the layout to the next transaction writing the state. So it is
+//! and leaves the layout to the next transaction writing the state. So it is
 //! exact whenever present, and a read never writes. Rebuildable: the unit tag names its
 //! rules.
 
@@ -20,8 +19,7 @@ mod rows;
 
 use super::*;
 use rows::{block_row, chunk_row, chunks_row, parse_block, parse_chunk, parse_top, stretch_rows, top_row};
-use osis_crdt::{PlaceDiff, PlaceMisses};
-use std::ops::Range as Span;
+use osis_crdt::PlaceDiff;
 
 /// A paged sequence's stored placement, as far as this session knows it.
 #[derive(Clone, Debug, Default)]
@@ -92,7 +90,7 @@ pub(super) fn held(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut Page
             }
             Ok(())
         })?;
-        p = ok.then(|| parse_top(&top, &stretches, &chunks)).flatten().and_then(|t| SeqPlace::from_top(&t));
+        p = ok.then(|| parse_top(&top, &stretches, &chunks)).flatten().and_then(|t| SeqPlace::from_top(&t, set.id));
         if p.is_some() {
             set.stretches = stretches;
         }
@@ -102,11 +100,11 @@ pub(super) fn held(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut Page
 }
 
 /// Loads into `p` the blocks and chunks `m` names; `false` if a row is missing or damaged.
-fn fill_place(txn: &mut Transaction<'_>, pt: Table, set: &PageSet, p: &mut SeqPlace, blocks: &[usize], chunks: &[Option<Dot>]) -> Result<bool> {
+fn fill_place<'a>(txn: &mut Transaction<'_>, pt: Table, set: &PageSet, p: &mut SeqPlace, blocks: impl IntoIterator<Item = usize>, chunks: impl IntoIterator<Item = &'a Option<Dot>>) -> Result<bool> {
     for b in blocks {
         let _s = osis_base::costs::span("placement block load");
-        let Some(rows) = txn.table_get(pt, &place_key(set, 1, *b as u64))?.as_deref().and_then(parse_block) else { return Ok(false) };
-        if !p.fill(*b, rows) {
+        let Some(rows) = txn.table_get(pt, &place_key(set, 1, b as u64))?.as_deref().and_then(parse_block) else { return Ok(false) };
+        if !p.fill(b, rows) {
             return Ok(false);
         }
     }
@@ -119,37 +117,38 @@ fn fill_place(txn: &mut Transaction<'_>, pt: Table, set: &PageSet, p: &mut SeqPl
     Ok(true)
 }
 
-/// The dot ranges of `set`'s loaded pages.
-fn cover_of(set: &PageSet) -> Vec<(Option<Dot>, Option<Dot>)> {
-    set.loaded.values().cloned().collect()
-}
-
 /// Notes `p` as `set`'s stored placement and attaches it.
 fn hold(f: &mut Fragment, set: &mut PageSet, p: SeqPlace) {
     set.place = Place::Held(p.clone());
     attach(f, set, Some(p));
 }
 
-/// Attaches `p` to the sequence of `set` in `f`, its cover the pages loaded.
+/// Attaches `p` to the sequence of `set` in `f` (`None`: none).
 pub(super) fn attach(f: &mut Fragment, set: &PageSet, p: Option<SeqPlace>) {
-    if let Some(p) = &p {
-        p.cover(cover_of(set));
-    }
     if let Some(s) = f.at_steps_mut(&set.path) {
         s.set_seq_place(p);
     }
 }
 
-/// Loads what `p` missed (blocks, chunks, the pages of records); `Ok(false)`: give up (a row
-/// damaged, or every record looked at).
-#[allow(clippy::too_many_arguments)]
-fn absorb_into(txn: &mut Transaction<'_>, t: Table, pt: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, p: &mut SeqPlace, m: &PlaceMisses) -> Result<bool> {
-    if m.all || !fill_place(txn, pt, set, p, &m.blocks, &m.chunks)? {
+/// Attaches the stored placement of `set` where `m` missed it, and loads the rows of it that `m` names. `false`: every record
+/// is needed instead (none is stored, a row is damaged, or the sequence went on without the one attached).
+pub(super) fn placed(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, f: &mut Fragment, m: &Missed) -> Result<bool> {
+    if !m.place && m.blocks.is_empty() && m.chunks.is_empty() {
+        return Ok(true);
+    }
+    if m.place && f.at_steps(&set.path).is_some_and(|s| s.seq_place_cached().is_some()) {
+        // counted: how often an operation on the pages loaded gives up and loads whole
+        drop(osis_base::costs::span("paged op whole: whole pass"));
         return Ok(false);
     }
-    for (a, b) in &m.recs {
-        ensure_span(txn, t, set, bound, f, a, b)?;
+    let Some(mut p) = held(txn, tid, ak, set)? else { return Ok(false) };
+    let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? else { return Ok(false) };
+    if !fill_place(txn, pt, set, &mut p, m.blocks.iter().copied(), &m.chunks)? {
+        set.lose_place();
+        attach(f, set, None);
+        return Ok(false);
     }
+    hold(f, set, p);
     Ok(true)
 }
 
@@ -249,7 +248,7 @@ pub(super) fn place_whole(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
     };
     let (bs, cs) = p.stubs();
     let ok = match txn.table(tid, ak, PLACE_TABLE)? {
-        Some(pt) => fill_place(txn, pt, set, &mut p, &bs, &cs)?,
+        Some(pt) => fill_place(txn, pt, set, &mut p, bs, &cs)?,
         None => false,
     };
     if !ok || !p.complete() {
@@ -264,177 +263,26 @@ pub(super) fn place_whole(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &m
     Ok(())
 }
 
-/// Prepares the ops `ops` on paged sequences (by index, an edit, anything inside an element at
-/// an index) to run on the pages loaded: loads the pages along their paths and attaches each
-/// sequence's stored placement; the caller runs them and loads what they missed (`absorb`)
-/// until nothing is. `false`: not that kind (another op, a sequence not paged, loaded whole or
-/// without a placement): load whole.
-pub(crate) fn attach_ops(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, ops: &[osis_crdt::PathOp]) -> Result<bool> {
-    use osis_crdt::Op;
-    let t = table(txn, tid, ak)?;
-    for op in ops {
-        // ops by index; an edit (resolved around its change when the read there matches its
-        // base); anything inside an element at an index (never paged apart from its sequence)
-        let k = op.path.iter().position(|s| matches!(s, PathSeg::Index(_)));
-        if k.is_none() && !matches!(&op.op, Op::Insert { .. } | Op::Delete { .. } | Op::Move { .. } | Op::Edit { new: Value::Str(_) | Value::List(_), .. }) {
-            return Ok(false);
-        }
-        let at = walk(txn, tid, ak, t, idx, f, op.path.get(..k.unwrap_or(op.path.len())).unwrap_or_default())?;
-        let [p] = at.as_slice() else { return Ok(false) };
-        let Some(set) = idx.sets.get_mut(p).filter(|s| is_seq(s) && !s.whole) else { return Ok(false) };
-        if let Some(PathSeg::Index(i)) = k.and_then(|k| op.path.get(k)) {
-            // the element loaded up front: a large value's lookup (`chunk_ops`) finds it held
-            if !step_index(txn, tid, ak, t, set, &mut idx.bound, f, p, *i..i.saturating_add(1))? {
-                return Ok(false);
-            }
-            continue;
-        }
-        let Some(pl) = held(txn, tid, ak, set)? else { return Ok(false) };
-        // the skeleton holds no sequence without a reset or `W`: its first page restores it
-        if f.at_steps(p).is_none() {
-            ensure_present(txn, t, set, &mut idx.bound, f)?;
-        }
-        attach(f, set, Some(pl));
-    }
-    Ok(true)
-}
-
 /// The work bound of paged runs (notes/engine-paged.md): their work, the latest's apart. Runs
 /// go on while those before the latest stay within `budget`, so all of them cost at most
 /// `budget` plus two runs (the one passing it and the latest), each at most the run on the whole
 /// state.
 #[derive(Default)]
-pub struct Runs {
+pub(super) struct Runs {
     before: usize,
     latest: usize,
 }
 
 impl Runs {
     /// Charges a new run `work`; the latest so far joins those before.
-    fn next(&mut self, work: usize) {
+    pub(super) fn next(&mut self, work: usize) {
         self.before += std::mem::replace(&mut self.latest, work);
     }
 
     /// Whether the runs before the latest passed `budget` (go whole).
-    fn past(&self, budget: usize) -> bool {
+    pub(super) fn past(&self, budget: usize) -> bool {
         self.before > budget
     }
-}
-
-/// Loads what the placements attached to the paged sequences missed since the last call,
-/// charging the run's work to `runs` (its follows' and plans', at least one per sequence that
-/// missed).
-/// `Some(true)`: something was (run again), `Some(false)`: nothing, `None`: give up (load whole):
-/// the runs so far looked at every record, or the runs before this one passed about one whole
-/// pass of the paged sequences in work (a run stops at its first miss, so ops touching many
-/// places take as many runs; a count of runs is no bound). The latest run's work is not
-/// counted: going whole runs the op again, at about that cost, after a whole pass.
-pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, runs: &mut Runs) -> Result<Option<bool>> {
-    let t = table(txn, tid, ak)?;
-    let mut any = false;
-    let budget: usize = idx.sets.values().filter(|s| is_seq(s) && !s.whole).filter_map(|s| s.stored().map(|p| p.len().max(1024))).sum();
-    runs.next(0);
-    for set in idx.sets.values_mut().filter(|s| is_seq(s) && !s.whole) {
-        let Some(mut p) = set.stored().cloned() else { continue };
-        let m = p.misses();
-        if !m.any() {
-            continue;
-        }
-        any = true;
-        runs.latest += m.work.max(1);
-        if runs.past(budget) {
-            let _s = osis_base::costs::span("paged op whole: runs");
-            return Ok(None);
-        }
-        if m.all {
-            // counted: how often an op on the pages loaded gives up and loads whole
-            let _s = osis_base::costs::span(if m.whole { "paged op whole: whole pass" } else { "paged op whole: every record" });
-            return Ok(None);
-        }
-        let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? else { return Ok(None) };
-        if !absorb_into(txn, t, pt, set, &mut idx.bound, f, &mut p, &m)? {
-            return Ok(None);
-        }
-        hold(f, set, p);
-    }
-    Ok(Some(any))
-}
-
-/// What a read of a paged sequence's elements by index found (`seq_range`).
-pub enum Ranged {
-    /// The sequence's path; the elements' dots, in order, with the pages holding them loaded;
-    /// the sequence's visible length.
-    Read(Vec<Step>, Vec<Dot>, usize),
-    /// The path does not lead to one paged sequence (read as usual).
-    Unpaged,
-    /// The sequence's placement is missing or damaged: read whole (the next transaction writing
-    /// the state lays it out anew, `PageSet::relay`).
-    Damaged,
-}
-
-/// The visible elements `r` (by index, clamped) of the paged sequence at `path` (op path
-/// segments) through its placement: the top, the blocks holding them and the pages holding
-/// their records, nothing else of the sequence.
-pub fn seq_range(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, path: &[PathSeg], r: Span<usize>) -> Result<Ranged> {
-    let t = table(txn, tid, ak)?;
-    let at = walk(txn, tid, ak, t, idx, f, path)?;
-    let [p] = at.as_slice() else { return Ok(Ranged::Unpaged) };
-    let Some(set) = idx.sets.get_mut(p).filter(|s| is_seq(s)) else { return Ok(Ranged::Unpaged) };
-    let Some(pl) = held(txn, tid, ak, set)? else { return Ok(Ranged::Damaged) };
-    let total = pl.shown();
-    match load_range(txn, tid, ak, t, set, &mut idx.bound, f, pl, r)? {
-        Some(dots) => Ok(Ranged::Read(p.clone(), dots, total)),
-        None => Ok(Ranged::Damaged),
-    }
-}
-
-/// The visible elements `r` (by index, clamped) of the paged sequence `set` through its stored
-/// placement `pl`: loads the blocks holding them and the pages holding their records; `None`
-/// if a row is missing or damaged (then the placement is noted missing).
-#[allow(clippy::too_many_arguments)]
-fn load_range(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, pl: SeqPlace, r: Span<usize>) -> Result<Option<Vec<Dot>>> {
-    let Some(dots) = load_rows(txn, tid, ak, set, pl, r)? else { return Ok(None) };
-    for d in &dots {
-        ensure_dot(txn, t, set, bound, f, d)?;
-    }
-    Ok(Some(dots))
-}
-
-/// `load_range`'s rows only: the blocks holding the visible elements `r`, their dots in order.
-fn load_rows(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet, mut pl: SeqPlace, r: Span<usize>) -> Result<Option<Vec<Dot>>> {
-    let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? else { return Ok(None) };
-    let total = pl.shown();
-    // a reversed range is empty
-    let lo = r.start.min(total);
-    let hi = r.end.min(total).max(lo);
-    pl.visible(lo..hi);
-    let m = pl.misses();
-    let whole = !m.any() || fill_place(txn, pt, set, &mut pl, &m.blocks, &m.chunks)?;
-    let dots = pl.visible(lo..hi);
-    if !whole || pl.misses().any() || dots.len() != hi - lo {
-        set.lose_place();
-        return Ok(None);
-    }
-    set.place = Place::Held(pl);
-    Ok(Some(dots))
-}
-
-/// For a step at an index into the paged sequence `set`: loads the block and page holding the
-/// visible element there (`r`) through the stored placement and attaches it, so what reads or
-/// writes inside the element resolves on the pages loaded. `false`: no placement (load the sequence
-/// whole).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn step_index(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, p: &[Step], r: Span<usize>) -> Result<bool> {
-    let Some(pl) = held(txn, tid, ak, set)? else { return Ok(false) };
-    if load_range(txn, tid, ak, t, set, bound, f, pl, r)?.is_none() {
-        return Ok(false);
-    }
-    if f.at_steps(p).is_none() {
-        ensure_present(txn, t, set, bound, f)?;
-    }
-    let Some(pl) = set.stored().cloned() else { return Ok(false) };
-    attach(f, set, Some(pl));
-    Ok(true)
 }
 
 /// The paged sequences whose placement is to be laid out anew (`PageSet::relay`).
@@ -453,37 +301,6 @@ pub fn rebuild_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
         Some(c @ Fragment::Seq(_)) => write_placement(txn, tid, ak, set, c, Shred::No),
         _ => Ok(()),
     }
-}
-
-/// Loads what following the join of `d` into the paged sequence `set` needs into its stored
-/// placement and the pages, and attaches the placement (none if missing).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn prefetch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut PageSet, bound: &mut Bound, f: &mut Fragment, d: &Fragment) -> Result<()> {
-    let Some(mut pl) = held(txn, tid, ak, set)? else { return Ok(()) };
-    let Some(pt) = txn.table(tid, ak, PLACE_TABLE)? else { return Ok(()) };
-    let _s = osis_base::costs::span("placement prefetch");
-    let at = set.path.clone();
-    // a dry run stops at its first miss, so a delta touching many places takes as many runs;
-    // each costs its plans and follow work, the runs before the latest about one whole pass's at
-    // most (the join repeats the latest's), then the join drops the placement (laid out anew, a
-    // whole pass)
-    let budget = pl.len().max(1024);
-    let mut runs = Runs::default();
-    loop {
-        pl.cover(cover_of(set));
-        let Some(s) = f.at_steps(&at) else { break };
-        s.dry_follow(d, &pl);
-        let m = pl.misses();
-        runs.next(m.work);
-        if !m.any() || runs.past(budget) {
-            break;
-        }
-        if !absorb_into(txn, t, pt, set, bound, f, &mut pl, &m)? {
-            break;
-        }
-    }
-    hold(f, set, pl);
-    Ok(())
 }
 
 #[cfg(test)]

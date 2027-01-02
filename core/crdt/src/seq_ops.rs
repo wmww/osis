@@ -322,10 +322,11 @@ pub(crate) fn undo(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, before: Opti
     let moved: std::collections::BTreeSet<&Dot> = undone.elems().iter().filter(|(d, e)| e.pos.iter().any(|p| p.0.dot != **d)).map(|(d, _)| d).collect();
     let stood = before.filter(|_| !moved.is_empty()).map(|b| crate::linearize::chosen(b.elems(), &moved)).unwrap_or_default();
     let mut reinsert: Vec<(Dot, Fragment, Value)> = Vec::new();
+    let (cur_at, before_at) = (cur.map(Seq::covered), before.map(Seq::covered));
     for (dot, el) in &expand(undone.elems().clone()) {
-        let now = cur.and_then(|c| c.elems().elem(dot));
+        let now = cur_at.as_ref().and_then(|c| c.elem(dot));
         let now = now.as_deref();
-        let pre = before.and_then(|b| b.elems().elem(dot));
+        let pre = before_at.as_ref().and_then(|b| b.elem(dot));
         let pre = pre.as_deref();
         if el.created.is_some() && made(dot) {
             // insert: text delete flag, list element reset

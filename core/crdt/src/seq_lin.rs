@@ -26,7 +26,7 @@
 //! moves nothing; only visibility changes. A write over part of a range record, or a new anchor
 //! inside one, cuts the row where a whole pass cuts the node (`cut_row`).
 //!
-//! A placement may be held in part (`Partial`, `seq_place::SeqPlace`: a node keeps the rows and
+//! A placement may be held in part (`recs::asking`, `seq_place::SeqPlace`: a node keeps the rows and
 //! the dot map in its store): blocks and dot-map chunks are stubs (counts, least depth, first
 //! dot) until loaded, and record lookups outside the pages loaded are misses. Whatever needs a
 //! stub's rows, a stub chunk's entries or a missing record notes a miss and fails (a follow
@@ -57,14 +57,15 @@
 
 use crate::linearize::{Placed, place_idx};
 use crate::seq::{Anchor, PosW, SeqElem, is_creation, is_visible, sib_key};
+use crate::recs::{Of, misses};
 use crate::seq_place::{PlaceBlock, PlaceDiff, PlaceRow, PlaceTop};
 use crate::seq_span::{Elems, Recs, nth, piece};
 use crate::stamp::{Dot, Stamp};
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Rows per block: about √n (at most this), growing with the placement; a block splits in two
 /// above twice that.
@@ -86,117 +87,6 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn probe() -> (usize, usize) {
     PROBE.with(|p| p.replace((0, 0)))
-}
-
-/// What a placement held in part is missing (a node keeps the rows and the dot map in its
-/// store and loads them as needed, notes/engine-paged.md Paged state): the blocks and dot-map chunks
-/// looked at whose rows are not loaded, and the record lookups outside the pages loaded
-/// (`cover`). Whatever misses fails (a follow returns `false`, an op's result is void); the
-/// caller loads what was missed and runs it again. Shared by the copies of one placement.
-#[derive(Debug, Default)]
-pub(crate) struct Partial(Mutex<Missed>);
-
-#[derive(Debug, Default, Clone)]
-pub(crate) struct Missed {
-    pub blocks: BTreeSet<usize>,
-    /// Dot-map chunks by first dot (`None`: the first chunk).
-    pub chunks: BTreeSet<Option<Dot>>,
-    /// Record lookups outside the cover: the dot range looked at.
-    pub recs: Vec<(Dot, Dot)>,
-    /// Every record was looked at.
-    pub all: bool,
-    /// `all` came from a whole pass (a follow or placement failing for a reason other than a
-    /// miss), not a look at every record.
-    pub whole: bool,
-    /// Misses so far.
-    pub count: usize,
-    /// Work units charged by follows.
-    pub work: usize,
-    /// Dot ranges whose records are loaded, sorted and merged (`None`: unbounded).
-    cover: Vec<(Option<Dot>, Option<Dot>)>,
-}
-
-impl Partial {
-    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Missed) -> T) -> T {
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        f(&mut g)
-    }
-    fn block(&self, b: usize) {
-        self.with(|m| {
-            m.count += 1;
-            m.blocks.insert(b);
-        })
-    }
-    fn chunk(&self, lo: Option<&Dot>) {
-        self.with(|m| {
-            m.count += 1;
-            m.chunks.insert(lo.cloned());
-        })
-    }
-    /// Notes a look at every record.
-    pub(crate) fn all(&self) {
-        self.with(|m| {
-            m.count += 1;
-            m.all = true;
-        })
-    }
-    /// Notes a whole pass over the records held: void; a look at every record unless blocks,
-    /// chunks or records were missed (loading those may let the next run follow instead).
-    pub(crate) fn whole_pass(&self) {
-        self.with(|m| {
-            m.count += 1;
-            if m.blocks.is_empty() && m.chunks.is_empty() && m.recs.is_empty() {
-                m.all = true;
-                m.whole = true;
-            }
-        })
-    }
-    pub(crate) fn count(&self) -> usize {
-        self.with(|m| m.count)
-    }
-    /// Whether the records of `a..=b` are loaded; else notes a miss.
-    pub(crate) fn covers(&self, a: &Dot, b: &Dot) -> bool {
-        self.with(|m| {
-            let i = m.cover.partition_point(|(lo, _)| lo.as_ref().is_none_or(|lo| lo <= a));
-            let ok = i.checked_sub(1).and_then(|i| m.cover.get(i)).is_some_and(|(_, hi)| hi.as_ref().is_none_or(|hi| b < hi));
-            if !ok {
-                m.count += 1;
-                m.recs.push((a.clone(), b.clone()));
-            }
-            ok
-        })
-    }
-    /// Sets the dot ranges whose records are loaded (`[lo, hi)`, `None` unbounded).
-    pub(crate) fn set_cover(&self, mut ranges: Vec<(Option<Dot>, Option<Dot>)>) {
-        // an unbounded `lo` (`None`) first
-        ranges.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut out: Vec<(Option<Dot>, Option<Dot>)> = Vec::with_capacity(ranges.len());
-        for (lo, hi) in ranges {
-            if let Some(l) = out.last_mut() {
-                // overlapping or touching the last range (sorted: only the first `lo` is `None`)
-                let touches = match (&l.1, &lo) {
-                    (Some(h), Some(lo)) => lo <= h,
-                    _ => true,
-                };
-                if touches {
-                    l.1 = match (l.1.take(), hi) {
-                        (Some(h), Some(x)) => Some(if x > h { x } else { h }),
-                        _ => None,
-                    };
-                    continue;
-                }
-            }
-            out.push((lo, hi));
-        }
-        self.with(|m| m.cover = out);
-    }
-    /// What was missed since the last call (cleared; the cover stays).
-    pub(crate) fn take(&self) -> Missed {
-        self.with(|m| {
-            let keep = Missed { count: m.count, cover: std::mem::take(&mut m.cover), ..Missed::default() };
-            std::mem::replace(m, keep)
-        })
-    }
 }
 
 /// One placed node.
@@ -243,7 +133,7 @@ struct Block {
     shown: usize,
     /// Least row depth (unshifted).
     min: i64,
-    /// Rows held elsewhere (a node's store, `Partial`): how many; `rows` is empty until loaded.
+    /// Rows held elsewhere (a node's store, `recs::asking`): how many; `rows` is empty until loaded.
     stub: Option<usize>,
 }
 
@@ -283,7 +173,7 @@ pub(crate) struct Placement {
     /// Rows per block (about √n, raised as rows are added).
     cap: usize,
     /// Set when blocks may be stubs (held in a node's store).
-    part: Option<Arc<Partial>>,
+    part: Option<Of>,
 }
 
 impl PartialEq for Placement {
@@ -355,8 +245,8 @@ impl Placement {
     fn held(&self, b: usize) -> bool {
         match self.blocks.get(b) {
             Some(x) if x.stub.is_some() => {
-                if let Some(p) = &self.part {
-                    p.block(b);
+                if let Some(p) = self.part {
+                    p.miss(|m| _ = m.blocks.insert(b));
                 }
                 false
             }
@@ -835,14 +725,14 @@ struct DotMap {
     chunks: Vec<MapChunk>,
     len: usize,
     /// Set when chunks may be stubs (held in a node's store).
-    part: Option<Arc<Partial>>,
+    part: Option<Of>,
 }
 
 #[derive(Clone, Debug)]
 struct MapChunk {
     /// The first entry's dot when the chunk was made (`None`: the first chunk).
     lo: Option<Dot>,
-    /// The entries; `None` for a stub (held elsewhere, `Partial`).
+    /// The entries; `None` for a stub (held elsewhere, `recs::asking`).
     e: Option<Arc<Vec<(Dot, usize)>>>,
 }
 
@@ -874,9 +764,9 @@ impl DotMap {
     fn held(&self, k: usize) -> Option<&Arc<Vec<(Dot, usize)>>> {
         let c = self.chunks.get(k)?;
         if c.e.is_none()
-            && let Some(p) = &self.part
+            && let Some(p) = self.part
         {
-            p.chunk(c.lo.as_ref());
+            p.miss(|m| _ = m.chunks.insert(c.lo.clone()));
         }
         c.e.as_ref()
     }
@@ -934,7 +824,7 @@ pub(crate) struct Lin {
     /// copies and follows keep it.
     origin: u64,
     /// Set while blocks or chunks may be stubs; shared with `p` and `at`.
-    part: Option<Arc<Partial>>,
+    part: Option<Of>,
     /// At or above every position write's stamp (`None`: unknown): a run or move stamped above
     /// it and above the rest of its delta places right after its anchor without looking at the
     /// anchor's children's records (`slot`; a node's own commits, §2.2, §8).
@@ -1030,14 +920,14 @@ impl Lin {
     }
 
     /// A placement whose blocks and chunks are all stubs, from its top; `None` if inconsistent.
-    pub(crate) fn from_top(t: &PlaceTop) -> Option<Lin> {
+    pub(crate) fn from_top(t: &PlaceTop, id: u32) -> Option<Lin> {
         let n = t.blocks.len();
         // arena ids stay below the blocks a placement held at once
         let arena = t.blocks.iter().map(|b| b.id).max().map_or(0, |m| m + 1);
         if arena > 4 * n + 64 || t.blocks.iter().any(|b| b.shown > b.len) || t.chunks.windows(2).any(|w| matches!(w, [a, b] if a >= b)) || t.cap == 0 {
             return None;
         }
-        let part = Arc::new(Partial::default());
+        let part = Of(id);
         let mut blocks: Vec<Arc<Block>> = (0..arena).map(|_| Arc::new(Block::default())).collect();
         let mut shift = vec![0i64; arena];
         let mut used = vec![false; arena];
@@ -1052,9 +942,9 @@ impl Lin {
         let order: Vec<usize> = t.blocks.iter().map(|b| b.id).collect();
         let len = t.blocks.iter().map(|b| b.len).fold(0usize, usize::saturating_add);
         let shown = t.blocks.iter().map(|b| b.shown).fold(0usize, usize::saturating_add);
-        let p = Placement { blocks, shift, free, order, len, shown, cap: t.cap.min(BLOCK), part: Some(part.clone()) };
+        let p = Placement { blocks, shift, free, order, len, shown, cap: t.cap.min(BLOCK), part: Some(part) };
         let chunks = std::iter::once(None).chain(t.chunks.iter().cloned().map(Some)).map(|lo| MapChunk { lo, e: None }).collect();
-        let at = DotMap { chunks, len: t.map_len, part: Some(part.clone()) };
+        let at = DotMap { chunks, len: t.map_len, part: Some(part) };
         Some(Lin { p, waiting: t.waiting.iter().cloned().collect(), cyc: t.cyc.iter().cloned().collect(), at, origin: next_origin(), part: Some(part), newest: t.newest.clone() })
     }
 
@@ -1110,8 +1000,8 @@ impl Lin {
     }
 
     /// The handle a partial placement notes its misses in.
-    pub(crate) fn partial(&self) -> Option<&Arc<Partial>> {
-        self.part.as_ref()
+    pub(crate) fn partial(&self) -> Option<Of> {
+        self.part
     }
 
     /// Sets the visible chars of a text's loaded rows from its records (the stored form keeps
@@ -1295,17 +1185,17 @@ impl Lin {
     /// Follows a joined delta by its records' plans, in dot order; `false`: rebuild. New
     /// elements are spliced in as runs where they place, moved elements' subtrees are cut out
     /// and put in where they now place, flag and content writes flip visibility.
-    /// A placement held in part fails where it misses rows, chunks or records (`Partial`).
+    /// A placement held in part fails where it misses rows, chunks or records (`recs::asking`).
     pub(crate) fn follow(&mut self, elems: &dyn Recs, text: bool, plans: Vec<(Dot, Plan)>) -> bool {
         let mut work = 0;
-        let before = self.part.as_ref().map(|p| p.count());
+        let before = misses();
         let ok = self.follow_in(elems, text, plans, &mut work);
-        if let Some(p) = &self.part {
-            p.with(|m| m.work += work);
+        if let Some(p) = self.part {
+            p.worked(work);
         }
         #[cfg(test)]
         PROBE.with(|p| p.set((p.get().0 + work, p.get().1)));
-        ok && self.part.as_ref().map(|p| p.count()) == before
+        ok && misses() == before
     }
 
     /// `follow`, charging the rows and blocks it looks at to `work`.
@@ -1414,8 +1304,8 @@ impl Lin {
         // held in part: the rows the placements and flips below look up by dot (and a moved
         // subtree's end), looked up before anything changes, so one cheap run misses them all instead of
         // a run per miss repeating every placement before it (a row cut notes its miss and goes on)
-        if let Some(p) = &self.part {
-            let before = p.count();
+        if self.part.is_some() {
+            let before = misses();
             for x in runs.iter().filter_map(|r| r.0.as_ref()).chain(flags.iter().map(|f| &f.0)) {
                 self.row_of(x);
             }
@@ -1433,7 +1323,7 @@ impl Lin {
                     self.row_of(x);
                 }
             }
-            if p.count() != before {
+            if misses() != before {
                 return false;
             }
         }
@@ -1538,9 +1428,9 @@ impl Lin {
     /// are in its row (where the row splits once something anchors at `x`), `Some(None)` if
     /// not placed; `None` if a row or chunk looked at is not loaded (a miss noted).
     fn placed(&self, x: &Dot) -> Option<Option<Option<Dot>>> {
-        let before = self.part.as_ref().map(|p| p.count());
+        let before = misses();
         let Some((b, o)) = self.row_of(x) else {
-            return (self.part.as_ref().map(|p| p.count()) == before).then_some(None);
+            return (misses() == before).then_some(None);
         };
         let r = self.p.block(b).get(o)?;
         Some(Some(inside(&r.dot, r.span, x)))

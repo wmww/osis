@@ -190,7 +190,7 @@ fn created_and_removed_is_omitted() {
     b.apply(&PathOp { path: vec![], op: Op::Remove(Value::Int(2)) }, &view).unwrap();
     let (d, range) = b.finish().unwrap();
     let Fragment::Set(s) = &d else { panic!("set") };
-    assert_eq!(s.elems.len(), 1);
+    assert_eq!(s.elems.loaded().len(), 1);
     // both creations consumed counters (§2.3)
     assert_eq!(range, CounterRange { lo: 1, hi: 3 });
     let mut st = Fragment::default();
@@ -485,7 +485,7 @@ fn map_put_new() {
         assert_eq!(st.read(), Some(one(v)));
     }
     let Fragment::Map(m) = &st else { panic!("map") };
-    assert_eq!(m.entries.len(), 3);
+    assert_eq!(m.entries.loaded().len(), 3);
     let rm = build(&st, Writer::new(ts(4 << 16), a, 4), &[PathOp { path: vec![], op: Op::Remove(Value::Int(0)) }], &view).unwrap().0;
     assert!(!put_only(&rm, &|_| true));
 }

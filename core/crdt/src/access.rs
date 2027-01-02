@@ -20,8 +20,7 @@ impl Map {
 
     /// Every record of key `k`, live or removed (O(log n + their number)): its dot and its reset.
     pub fn records(&self, k: &Value) -> Vec<(&Dot, Option<&Stamp>)> {
-        let Some(ids) = self.keys.get(k) else { return Vec::new() };
-        ids.iter().filter_map(|id| Some((&id.dot, self.entries.get(id)?.reset.as_ref()))).collect()
+        self.of_key(k).filter_map(|id| Some((&id.dot, self.entries.get(id)?.reset.as_ref()))).collect()
     }
 }
 
@@ -159,17 +158,17 @@ impl Fragment {
         let reg = |r: &crate::fragment::Register| opt_stamp(&r.reset) + r.write.as_ref().map_or(0, |w| STAMP + value_bytes(&w.value));
         match self {
             Fragment::Register(r) => reg(r),
-            Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(crate::fragment::Set { meta, elems }) => meta_bytes(meta) + tree(elems) + elems.values().map(|e| opt_stamp(&e.reset) + on_heap(&e.frag)).sum::<usize>(),
+            Fragment::Bag(Bag { meta, elems, .. }) | Fragment::Set(crate::fragment::Set { meta, elems }) => meta_bytes(meta) + tree(elems.loaded()) + elems.loaded().values().map(|e| opt_stamp(&e.reset) + on_heap(&e.frag)).sum::<usize>(),
             Fragment::Struct(Struct { meta, fields }) => meta_bytes(meta) + tree(fields) + fields.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Enum(Enum { meta, case, payloads }) => meta_bytes(meta) + case.as_ref().map_or(0, |_| STAMP) + tree(payloads) + payloads.values().map(Fragment::approx_bytes).sum::<usize>(),
             Fragment::Map(m) => {
                 let index = tree(&m.keys) + m.keys.iter().map(|(k, ds)| value_bytes(k) + nodes(ds.len(), size_of::<Eid>()) + ds.iter().filter_map(Eid::key).map(value_bytes).sum::<usize>()).sum::<usize>();
-                meta_bytes(&m.meta) + tree(&m.entries) + index + m.entries.iter().map(|(id, e)| opt_stamp(&e.reset) + opt_stamp(&e.created) + id.key().map_or(0, value_bytes) + on_heap(&e.frag)).sum::<usize>()
+                meta_bytes(&m.meta) + tree(m.entries.loaded()) + index + m.entries.loaded().iter().map(|(id, e)| opt_stamp(&e.reset) + opt_stamp(&e.created) + id.key().map_or(0, value_bytes) + on_heap(&e.frag)).sum::<usize>()
             }
             Fragment::Seq(s) => {
                 meta_bytes(&s.meta)
-                    + tree(s.elems())
-                    + s.elems()
+                    + tree(s.loaded())
+                    + s.loaded()
                         .values()
                         .map(|e| {
                             let content = match &e.content {

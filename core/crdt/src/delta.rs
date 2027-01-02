@@ -2,6 +2,7 @@
 //! against the state plus the delta's earlier ops; a later op overrides an earlier one at the
 //! same register; an element created and removed in the delta is omitted.
 
+use crate::recs::Recs;
 use crate::error::Error;
 use crate::fragment::{Bag, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, Set, Struct};
 use crate::ops::{PathOp, PathSeg, Writer, edits, joined, key_state, leaf};
@@ -185,7 +186,7 @@ impl<'s> DeltaBuilder<'s> {
         if let Some(Seen { at, index, frag }) = &self.seen {
             let (s_at, _) = at_point(Some(self.state), at, *index, false);
             let (n_at, e) = at_point(Some(&next), at, *index, true);
-            debug_assert!(joined(s_at, n_at, e.as_ref()).unwrap_or_default() == *frag, "delta view differs from state + net effect");
+            debug_assert!(crate::recs::of_loaded(|| joined(s_at, n_at, e.as_ref()).unwrap_or_default() == *frag), "delta view differs from state + net effect");
         }
         self.acc = Some(next);
         Ok(())
@@ -346,7 +347,7 @@ fn resolve<V: View>(w: &mut Writer, s: Option<&Fragment>, a: Option<&Fragment>, 
                     })?;
                     let Some(en) = en else { return Ok(None) };
                     *w = w2;
-                    Some(Fragment::Map(Map::new(Meta::default(), BTreeMap::from([en]))))
+                    Some(Fragment::Map(Map::new(Meta::default(), [en].into())))
                 }
             }
         }
@@ -374,18 +375,9 @@ struct KeyAt<'s> {
 /// The stored key that the writer's view shows as `k`, where that may be another: one holding a struct is shown with
 /// the fields the writer's type has. Of several, the one a typed read shows, which is the last.
 fn shown_key<V: View>(s: Option<&Fragment>, a: Option<&Fragment>, e: Option<&Stamp>, k: &Value, view: &V) -> Option<Value> {
-    fn holds_struct(v: &Value) -> bool {
-        match v {
-            Value::Map(_) | Value::Link(_) => true,
-            Value::List(x) => x.iter().any(holds_struct),
-            Value::Set(x) => x.iter().any(holds_struct),
-            Value::Enum(_, Some(p)) => holds_struct(p),
-            _ => false,
-        }
-    }
-    let kview = view.key().filter(|_| holds_struct(k))?;
-    let keys = [s, a].into_iter().flatten().filter_map(|f| if let Fragment::Map(m) = f { Some(m) } else { None }).flat_map(|m| m.keys.keys());
-    let shown: std::collections::BTreeSet<&Value> = keys.map(|x| &**x).filter(|x| kview.project(x).is_some_and(|p| *p == *k)).collect();
+    let kview = view.key().filter(|v| !crate::ops::itself_alone(v, k))?;
+    let keys = [s, a].into_iter().flatten().filter_map(|f| if let Fragment::Map(m) = f { Some(m) } else { None }).flat_map(Map::every_key);
+    let shown: std::collections::BTreeSet<&Value> = keys.filter(|x| kview.project(x).is_some_and(|p| *p == *k)).collect();
     shown.into_iter().rev().find(|x| key_lookup(s, a, e, x).is_some()).cloned()
 }
 
@@ -405,11 +397,11 @@ fn key_lookup<'s>(s: Option<&'s Fragment>, a: Option<&Fragment>, e: Option<&Stam
     if e.is_none()
         && let Some(m) = sm
         && let [id] = m.live_ids(k).as_slice()
-        && am.is_none_or(|a| !a.keys.contains_key(k) && a.of_dot(&id.dot).next().is_none())
+        && am.is_none_or(|a| a.of_key(k).next().is_none() && a.of_dot(&id.dot).next().is_none())
     {
         return Some(KeyAt { ids: vec![(*id).clone()], read: m.record_frag(id).map(Cow::Borrowed), map: Cow::Borrowed(m) });
     }
-    let dots: std::collections::BTreeSet<&Dot> = [sm, am].into_iter().flatten().filter_map(|m| m.keys.get(k)).flatten().map(|id| &id.dot).collect();
+    let dots: std::collections::BTreeSet<&Dot> = [sm, am].into_iter().flatten().flat_map(|m| m.of_key(k)).map(|id| &id.dot).collect();
     if dots.is_empty() {
         return None;
     }
@@ -467,7 +459,7 @@ pub(crate) fn overlay(acc: Fragment, d: Fragment, w: &Writer) -> Fragment {
                 if de.reset.is_some() && id.key.is_none() {
                     // a keyless removal resets every record of its dot: the delta's earlier
                     // writes there go (same stamp), all of them if the delta created the dot
-                    let same: Vec<Eid> = entries.range(Eid::erased(id.dot.clone())..).take_while(|(x, _)| x.dot == id.dot).map(|(x, _)| x.clone()).collect();
+                    let same: Vec<Eid> = entries.of_dot(&id.dot).map(|(x, _)| x.clone()).collect();
                     for x in same {
                         if w.made(&id.dot) {
                             omitted |= entries.remove(&x).is_some();
@@ -502,9 +494,9 @@ pub(crate) fn overlay(acc: Fragment, d: Fragment, w: &Writer) -> Fragment {
 }
 
 /// A later reset drops the delta's earlier content below it (same commit, same stamp).
-fn start<K: Ord, T>(a: Meta, items: BTreeMap<K, T>, b: Meta) -> (Meta, BTreeMap<K, T>) {
+fn start<T: Default>(a: Meta, items: T, b: Meta) -> (Meta, T) {
     if b.reset.is_some() {
-        return (Meta { reset: b.reset, w: b.w }, BTreeMap::new());
+        return (Meta { reset: b.reset, w: b.w }, T::default());
     }
     (Meta { reset: a.reset, w: b.w.or(a.w) }, items)
 }
@@ -518,7 +510,7 @@ fn overlay_opt(a: Option<Box<Fragment>>, b: Option<Box<Fragment>>, reset: bool, 
     }
 }
 
-fn overlay_elems(am: Meta, ae: BTreeMap<Dot, Elem>, bm: Meta, be: BTreeMap<Dot, Elem>, w: &Writer) -> (Meta, BTreeMap<Dot, Elem>) {
+fn overlay_elems(am: Meta, ae: Recs<Dot, Elem>, bm: Meta, be: Recs<Dot, Elem>, w: &Writer) -> (Meta, Recs<Dot, Elem>) {
     let (mut meta, mut elems) = start(am, ae, bm);
     let mut omitted = false;
     for (dot, de) in be {

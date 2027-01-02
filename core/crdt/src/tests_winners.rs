@@ -95,7 +95,7 @@ fn walk(f: &Fragment, path: &mut Vec<Place>, out: &mut Vec<Raw>) {
         walk(f, path, out);
         path.pop();
     };
-    let elems = |es: &BTreeMap<Dot, Elem>, path: &mut Vec<Place>, out: &mut Vec<Raw>| {
+    let elems = |es: &crate::recs::Recs<Dot, Elem>, path: &mut Vec<Place>, out: &mut Vec<Raw>| {
         for (d, e) in es {
             path.push(Place::Elem(d.clone()));
             e.reset.iter().for_each(|s| put(out, path, Kind::Reset, s));
@@ -583,7 +583,7 @@ fn elem_at(s: &Stamp, v: Value) -> Elem {
 fn killed(st: &Fragment, y: &Fragment) -> Vec<(Won, Option<Ts>)> {
     crate::tests_model::reach_holds_the_change(st, &joined(st, y), y);
     let at = st.reach(y);
-    let at_after = joined(&at, y);
+    let at_after = crate::testutil::joined(&at, y);
     let mut before = at.winners();
     before.extend(y.winners());
     let mut by = held_of([&at, y, &at_after]);
@@ -1029,7 +1029,7 @@ fn a_deleted_embedded_char_is_still_its_register_write() {
 fn keyed_resets_are_keyed_records_resets_alone() {
     use crate::fragment::{Eid, Entry, Map};
     let d = Dot::new(x(), 1);
-    let tomb = |key: Option<Value>| Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d.clone(), key), Entry::tomb(&Stamp::new(ts(4), x(), 2)))])));
+    let tomb = |key: Option<Value>| Fragment::Map(Map::new(Meta::default(), BTreeMap::from([(Eid::new(d.clone(), key), Entry::tomb(&Stamp::new(ts(4), x(), 2)))]).into()));
     assert!(tomb(Some(s_("k"))).keyed_resets());
     assert!(!tomb(None).keyed_resets());
 }

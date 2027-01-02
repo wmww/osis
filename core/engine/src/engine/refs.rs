@@ -2,7 +2,7 @@
 //! times what is held holds such a reference (spec/data-model.md §8). Local and rebuildable (`write_all`).
 //!
 //! Two things write it, each what it alone knows: a change of a state (`Side::Now`: `note` what a join moves at its reach,
-//! `Effect`; `resync` with a state written whole), and a held body coming to count or ceasing to (`bodies`).
+//! `atomic::Effect`; `resync` with a state written whole), and a held body coming to count or ceasing to (`bodies`).
 
 pub(crate) mod bodies;
 
@@ -357,7 +357,7 @@ fn note_rows(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak, d: Delta) -> Re
 fn stored(tx: &mut Tx<'_>, side: Side, source: &Tid, ak: &Ak) -> Result<Delta> {
     let from = tx.txn.index(FROM)?;
     let pre = from_prefix(side, source, ak);
-    let end = [pre.as_slice(), &[0xff; 17]].concat();
+    let end = [pre.as_slice(), &[0xff; osis_base::format::TID_LEN + 2]].concat();
     let mut out = Delta::default();
     scan_table(&mut tx.txn, from, &pre, Some(&end), |k, v| {
         let bad = || Error::Corrupt("reference row");
@@ -385,7 +385,7 @@ pub(crate) fn resync(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, f: Option<&Fragment
 fn rows_to(txn: &mut osis_store::Transaction<'_>, side: Side, target: &Tid) -> Result<Vec<(Tid, Ak, RefKind)>> {
     let to = txn.index(TO)?;
     let pre = to_prefix(side, target, None);
-    let end = [pre.as_slice(), &[0xff; 16]].concat();
+    let end = [pre.as_slice(), &[0xff; osis_base::format::TID_LEN + 2]].concat();
     let mut out = Vec::new();
     scan_table(txn, to, &pre, Some(&end), |k, _| {
         out.push(parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?);

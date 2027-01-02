@@ -23,6 +23,26 @@ pub struct Tx<'a> {
     pub(crate) held_pages: std::collections::BTreeMap<(Tid, Ak), (Option<osis_store::Table>, osis_crdt::PageCache)>,
 }
 
+/// What `asks` gives of the cached state of `(tid, ak)` (empty for none; `Tx::load_lazy`), what it asks for loaded
+/// (`pages::ask`).
+pub(crate) fn ask<R>(core: &mut Core, txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, asks: impl Fn(&Core, &Fragment) -> R) -> Result<R> {
+    let k = (*tid, ak.clone());
+    // (taken out of the cache meanwhile)
+    let mut f = core.states.get_mut(&k).and_then(Option::take);
+    let mut idx = core.pages.remove(&k);
+    let out = match (&mut f, &mut idx) {
+        (Some(f), Some(idx)) if !idx.whole() => pages::ask(txn, tid, ak, idx, f, |f| asks(core, f)),
+        (f, _) => Ok(asks(core, f.as_ref().unwrap_or(&Fragment::default()))),
+    };
+    if f.is_some() {
+        core.states.insert(k.clone(), f);
+    }
+    if let Some(idx) = idx {
+        core.pages.insert(k, idx);
+    }
+    out
+}
+
 impl Tx<'_> {
     /// Makes this a memory transaction: every new row in the store's memory overlay.
     pub fn set_memory(&mut self) {
@@ -197,11 +217,8 @@ impl Tx<'_> {
     /// index; nothing for an unpaged state.
     fn with_pages<T>(&mut self, tid: &Tid, ak: &Ak, g: impl FnOnce(&mut Transaction<'_>, &mut pages::StatePages, &mut Fragment) -> Result<T>) -> Result<Option<T>> {
         let k = (*tid, ak.clone());
-        let Some(idx) = self.core.pages.get_mut(&k) else { return Ok(None) };
-        let Some(mut f) = self.core.states.get_mut(&k).and_then(Option::take) else { return Ok(None) };
-        let r = g(&mut self.txn, idx, &mut f);
-        self.core.states.insert(k, Some(f));
-        r.map(Some)
+        let (Some(idx), Some(Some(f))) = (self.core.pages.get_mut(&k), self.core.states.get_mut(&k)) else { return Ok(None) };
+        g(&mut self.txn, idx, f).map(Some)
     }
 
     /// Loads the whole state of `(tid, ak)` into the cache.
@@ -215,88 +232,19 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Loads what ops at `paths` (positions, and whether below each) read and write
-    /// (`pages::ensure_path`).
-    fn ensure_at<'p>(&mut self, tid: &Tid, ak: &Ak, paths: impl IntoIterator<Item = (&'p [osis_crdt::PathSeg], bool)>) -> Result<()> {
+    /// What `asks` gives of the state of `(tid, ak)` (empty for none), what it asks for loaded (`pages::ask`).
+    pub(crate) fn ask<R>(&mut self, tid: &Tid, ak: &Ak, asks: impl Fn(&Fragment) -> R) -> Result<R> {
         self.load_lazy(tid, ak)?;
-        if !self.held_in_part(tid, ak) {
-            return Ok(());
-        }
-        let ok = self.with_pages(tid, ak, |txn, idx, f| {
-            for (p, below) in paths {
-                if !pages::ensure_path(txn, tid, ak, idx, f, p, below)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })?;
-        if ok == Some(false) {
-            self.load(tid, ak)?;
-        }
-        Ok(())
+        ask(self.core, &mut self.txn, tid, ak, |_, f| asks(f))
     }
 
-    /// Loads what `ops` on `(tid, ak)` read: the `paths` they address (`pages::op_paths`), else
-    /// (ops by index into paged sequences) the pages they attach to through the stored
-    /// placements (`pages::attach_ops`), else, or where `whole`, the whole state. Whether they
-    /// attached (`run_attached`).
-    pub(crate) fn load_for_ops(&mut self, tid: &Tid, ak: &Ak, paths: Option<Vec<pages::OpPath>>, ops: &[osis_crdt::PathOp], whole: bool) -> Result<bool> {
-        if let Some(paths) = paths {
-            self.ensure_at(tid, ak, paths.iter().map(|p| (p.path.as_slice(), p.below)))?;
-            return Ok(false);
+    /// Before a join in place of a delta with this touch: what the placements of the sequences it writes in need to follow it
+    /// (`pages::follow`; `None`: everything).
+    pub(crate) fn follow(&mut self, tid: &Tid, ak: &Ak, touch: &pages::Touch) -> Result<()> {
+        match touch {
+            Some(t) => self.with_pages(tid, ak, |txn, idx, f| pages::follow(txn, tid, ak, idx, f, t)).map(drop),
+            None => self.load(tid, ak),
         }
-        self.load_lazy(tid, ak)?;
-        if !whole && self.held_in_part(tid, ak) && self.with_pages(tid, ak, |txn, idx, f| pages::attach_ops(txn, tid, ak, idx, f, ops))? == Some(true) {
-            return Ok(true);
-        }
-        self.load(tid, ak)?;
-        Ok(false)
-    }
-
-    /// `run` on the state of `(tid, ak)` as loaded; if the ops `attached` (`load_for_ops`), run
-    /// again while it missed rows, chunks or pages (what it missed loaded, `pages::absorb`) until
-    /// the runs before the latest pass about one whole pass in work, then on the whole state.
-    pub(crate) fn run_attached<R>(&mut self, tid: &Tid, ak: &Ak, attached: bool, run: impl Fn(&Tx<'_>) -> R) -> Result<R> {
-        let mut out = run(self);
-        if !attached {
-            return Ok(out);
-        }
-        let mut runs = pages::Runs::default();
-        loop {
-            match self.with_pages(tid, ak, |txn, idx, f| pages::absorb(txn, tid, ak, idx, f, &mut runs))?.flatten() {
-                Some(false) => break,
-                Some(true) => out = run(self),
-                None => {
-                    self.load(tid, ak)?;
-                    out = run(self);
-                    break;
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// Loads what joining a delta with this touch reads and rewrites (`pages::ensure_touch`;
-    /// `None`: everything).
-    pub fn ensure_touch(&mut self, tid: &Tid, ak: &Ak, touch: &pages::Touch) -> Result<()> {
-        self.load_lazy(tid, ak)?;
-        if !self.held_in_part(tid, ak) {
-            return Ok(());
-        }
-        if let Some(t) = touch
-            && self.with_pages(tid, ak, |txn, idx, f| pages::ensure_touch(txn, tid, ak, idx, f, t))? == Some(true)
-        {
-            return Ok(());
-        }
-        self.load(tid, ak)
-    }
-
-    /// Loads what is read with what a join of `d` changes, or taking it out (`pages::ensure_read_with`), after `ensure_touch`.
-    pub(crate) fn ensure_read_with(&mut self, tid: &Tid, ak: &Ak, d: &Fragment, removing: bool) -> Result<()> {
-        if self.held_in_part(tid, ak) {
-            self.with_pages(tid, ak, |txn, idx, f| pages::ensure_read_with(txn, tid, ak, idx, f, d, removing))?;
-        }
-        Ok(())
     }
 
     /// A joined state `st` of `(tid, ak)` as it is cached: `None` exactly when the whole state
@@ -305,7 +253,7 @@ impl Tx<'_> {
     /// holding only paged content, its creation elsewhere), and an emptied first page stays (rare: an
     /// un-merge emptying all that is loaded).
     pub fn kept(&mut self, tid: &Tid, ak: &Ak, mut st: osis_crdt::Fragment) -> Result<Option<osis_crdt::Fragment>> {
-        if st.is_empty()
+        if st.nothing_loaded()
             && let Some(idx) = self.core.pages.get_mut(&(*tid, ak.clone()))
         {
             pages::load_all(&mut self.txn, tid, ak, idx, &mut st)?;
@@ -368,41 +316,20 @@ impl Tx<'_> {
         self.core.states.get(&(*tid, ak.clone())).and_then(Option::as_ref)
     }
 
-    /// The part of the state of `(tid, ak)` a join of `f` meets: a paged state's skeleton and
-    /// the pages holding `f`'s dots (`pages::touch_of`; all of them where `f` may reset a paged
-    /// collection), dropped from the cache again (`evict_pages`), so reading a delta against
-    /// the state a piece at a time holds about one page of it. `None`: the state is empty.
-    pub fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        self.load_touched(tid, ak, f)?;
-        drop(osis_base::costs::span("state copied whole"));
-        let out = self.cached(tid, ak).cloned();
-        self.evict_pages(tid, ak);
-        Ok(out)
-    }
-
     /// The state of `(tid, ak)` at `f`'s positions (`Fragment::part_at`: what a join of `f` meets,
-    /// the resets on its paths included), loading only the pages `f` touches: O(f), not a copy of
+    /// the resets on its paths included), loading only the pages that hold them: O(f), not a copy of
     /// the state.
     pub fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        self.load_touched(tid, ak, f)?;
-        let out = self.cached(tid, ak).map(|s| s.part_at(f));
+        let out = self.state_part_kept(tid, ak, f);
         self.evict_pages(tid, ak);
-        Ok(out)
+        out
     }
 
     /// `state_part_at`, the pages read left cached: for a caller reading many pieces of one
     /// state in turn, which evicts them once after (`evict_pages`).
-    #[cfg(debug_assertions)]
     pub(crate) fn state_part_kept(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
-        self.load_touched(tid, ak, f)?;
-        Ok(self.cached(tid, ak).map(|s| s.part_at(f)))
-    }
-
-    /// Loads the state of `(tid, ak)` with the pages a join of `f` meets (`pages::touch_of`).
-    fn load_touched(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<()> {
-        self.load_lazy(tid, ak)?;
-        let touch = pages::touch_of(f, self.core.pages.get(&(*tid, ak.clone())));
-        self.ensure_touch(tid, ak, &touch)
+        let part = self.ask(tid, ak, |st| st.part_at(f).or_missed())?;
+        Ok(self.cached(tid, ak).is_some().then_some(part))
     }
 
     /// The pieces of the state of `(tid, ak)`: an unpaged or wholly loaded state is one piece, a paged one its

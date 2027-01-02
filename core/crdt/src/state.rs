@@ -4,6 +4,7 @@
 //! content only where a reset rises, so a small delta costs only the elements it touches. Its
 //! result equals the union of writes followed by a whole-state prune (§4.1, §4.2).
 
+use crate::recs::Recs;
 use crate::changes::Changes;
 use crate::lifecycle::Keep;
 use crate::fragment::{Bag, BagKind, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
@@ -202,11 +203,11 @@ fn prune_elem(el: &mut Elem, e: Option<&Stamp>, ch: &mut Changes) -> bool {
     el.holds()
 }
 
-fn prune_elems(elems: &mut BTreeMap<Dot, Elem>, e: Option<&Stamp>, ch: &mut Changes) {
+fn prune_elems(elems: &mut Recs<Dot, Elem>, e: Option<&Stamp>, ch: &mut Changes) {
     elems.retain(|_, el| prune_elem(el, e, ch));
 }
 
-fn join_elems(s: &mut BTreeMap<Dot, Elem>, d: BTreeMap<Dot, Elem>, e: Option<&Stamp>, ch: &mut Changes) {
+fn join_elems(s: &mut Recs<Dot, Elem>, d: Recs<Dot, Elem>, e: Option<&Stamp>, ch: &mut Changes) {
     for (dot, mut de) in d {
         match s.get_mut(&dot) {
             Some(se) => {
@@ -232,7 +233,7 @@ fn join_elems(s: &mut BTreeMap<Dot, Elem>, d: BTreeMap<Dot, Elem>, e: Option<&St
 }
 
 /// Joins a set or bag (its reset, `W` and elements) under the parent's effective reset.
-fn join_coll(meta: &mut Meta, elems: &mut BTreeMap<Dot, Elem>, dm: Meta, de: BTreeMap<Dot, Elem>, e_parent: Option<&Stamp>, ch: &mut Changes) {
+fn join_coll(meta: &mut Meta, elems: &mut Recs<Dot, Elem>, dm: Meta, de: Recs<Dot, Elem>, e_parent: Option<&Stamp>, ch: &mut Changes) {
     let (e, raised) = join_meta(meta, dm, e_parent, ch);
     if raised {
         prune_elems(elems, e.as_ref(), ch);
@@ -242,7 +243,7 @@ fn join_coll(meta: &mut Meta, elems: &mut BTreeMap<Dot, Elem>, dm: Meta, de: BTr
 
 /// Prunes the records of one dot under `e` and every reset of theirs (§5.6): they are one entry. Then settles them
 /// (`settle_dot`), but of a union under way (`Changes::raw`). Records left with no write go.
-fn prune_dot(recs: &mut Recs, e: Option<&Stamp>, ch: &mut Changes) {
+fn prune_dot(recs: &mut DotRecs, e: Option<&Stamp>, ch: &mut Changes) {
     for (_, en) in recs.iter_mut() {
         prune_write(&mut en.reset, e, ch);
     }
@@ -353,13 +354,13 @@ fn settle(f: &mut Fragment) {
 }
 
 /// The records of one map dot, in `Eid` order.
-type Recs = Vec<(Eid, Entry)>;
+type DotRecs = Vec<(Eid, Entry)>;
 
 /// Calls `f` with the records of each dot of `m`, in turn.
-fn each_dot(m: &mut Map, f: &mut dyn FnMut(&mut Recs)) {
+fn each_dot(m: &mut Map, f: &mut dyn FnMut(&mut DotRecs)) {
     let mut out = BTreeMap::new();
-    let mut run = Recs::new();
-    for (id, en) in std::mem::take(&mut m.entries) {
+    let mut run = DotRecs::new();
+    for (id, en) in m.entries.take() {
         if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
             f(&mut run);
             out.extend(run.drain(..));
@@ -368,7 +369,7 @@ fn each_dot(m: &mut Map, f: &mut dyn FnMut(&mut Recs)) {
     }
     f(&mut run);
     out.extend(run);
-    m.entries = out;
+    m.entries.put(out);
 }
 
 /// Prunes every record of a map under `e` (§4.2, §5.6).
@@ -379,7 +380,7 @@ fn prune_entries(m: &mut Map, e: Option<&Stamp>, ch: &mut Changes) {
 /// Joins records `d` into the map under `e`, a dot at a time (§5.6): each record's reset, content and creation under the
 /// greatest reset of the dot, then the dot's records are settled together. What is there already is pruned only
 /// where that reset rises.
-fn join_entries(m: &mut Map, d: BTreeMap<Eid, Entry>, e: Option<&Stamp>, ch: &mut Changes) {
+fn join_entries(m: &mut Map, d: Recs<Eid, Entry>, e: Option<&Stamp>, ch: &mut Changes) {
     let mut it = d.into_iter().peekable();
     while let Some((id, de)) = it.next() {
         let dot = id.dot.clone();
@@ -390,7 +391,7 @@ fn join_entries(m: &mut Map, d: BTreeMap<Eid, Entry>, e: Option<&Stamp>, ch: &mu
             incoming.extend(it.next());
         }
         let ids: Vec<Eid> = m.of_dot(&dot).map(|(x, _)| x.clone()).collect();
-        let mut recs: BTreeMap<Eid, Entry> = ids.into_iter().filter_map(|x| m.entries.remove_entry(&x)).collect();
+        let mut recs: BTreeMap<Eid, Entry> = ids.into_iter().filter_map(|x| m.entries.remove(&x).map(|en| (x, en))).collect();
         let was = recs.values().fold(None, |m, en| max_opt(m, en.reset.clone()));
         let r = incoming.iter().fold(was.clone(), |m, (_, en)| max_opt(m, en.reset.clone()));
         let ee = max_opt(e.cloned(), r.clone());
@@ -416,7 +417,7 @@ fn join_entries(m: &mut Map, d: BTreeMap<Eid, Entry>, e: Option<&Stamp>, ch: &mu
         if quick.is_changed() {
             ch.touch();
         }
-        let mut recs: Recs = recs.into_iter().collect();
+        let mut recs: DotRecs = recs.into_iter().collect();
         if !ch.raw {
             settle_dot(&mut recs, several, ee, ch);
         }
@@ -465,7 +466,7 @@ fn below_embedding(f: &Fragment, r: &Register) -> bool {
 pub(crate) fn embed(r: &Register, target: Encoding) -> Option<Fragment> {
     let mut f = match target {
         Encoding::Counter | Encoding::Max | Encoding::Min => {
-            let mut elems = BTreeMap::new();
+            let mut elems = Recs::default();
             if let Some(w) = &r.write {
                 let reg = Register { reset: None, write: Some(w.clone()) };
                 elems.insert(w.stamp.dot.clone(), Elem::of_frag(Fragment::Register(reg)));
@@ -842,14 +843,14 @@ impl Fragment {
     fn inner_any(&self) -> bool {
         let slot = |m: &SlotRef| m.present() || m.reset().is_some();
         let child = |f: &Fragment| slot(&SlotRef::Frag(f));
-        let elems_any = |elems: &BTreeMap<Dot, Elem>| elems.values().any(|e| e.reset.is_some() || e.frag.as_deref().is_some_and(child));
+        let elems_any = |elems: &Recs<Dot, Elem>| elems.find(|_, e| e.reset.is_some() || e.frag.as_deref().is_some_and(child)).is_some();
         match self {
             Fragment::Register(r) => r.write.is_some(),
             Fragment::Slots(_) => self.slots().iter().any(slot),
             Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems_any(elems),
             Fragment::Struct(s) => s.fields.values().any(child),
             Fragment::Enum(s) => s.case.is_some() || s.payloads.values().any(child),
-            Fragment::Map(m) => m.entries.values().any(|e| e.reset.is_some() || e.created.is_some() || e.frag.as_deref().is_some_and(child)),
+            Fragment::Map(m) => m.entries.find(|_, e| e.reset.is_some() || e.created.is_some() || e.frag.as_deref().is_some_and(child)).is_some(),
             Fragment::Seq(s) => seq::has_written(s),
         }
     }
@@ -859,7 +860,7 @@ impl Fragment {
     pub(crate) fn inner_max(&self, valued: bool) -> Option<Stamp> {
         let slot = |m: &SlotRef| if valued { max_opt(m.written(), m.reset()) } else { m.all_max() };
         let child = |f: &Fragment| slot(&SlotRef::Frag(f));
-        let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(m, e.reset.clone()), e.frag.as_deref().and_then(child)));
+        let elems_max = |elems: &Recs<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(m, e.reset.clone()), e.frag.as_deref().and_then(child)));
         match self {
             Fragment::Register(r) => r.write.as_ref().map(|w| w.stamp.clone()),
             Fragment::Slots(_) => self.slots().iter().fold(None, |x, m| max_opt(x, slot(m))),
@@ -893,7 +894,7 @@ impl Fragment {
             Fragment::Struct(s) => s.fields.values().all(Fragment::is_empty),
             Fragment::Enum(s) => s.case.is_none() && s.payloads.values().all(Fragment::is_empty),
             Fragment::Map(m) => m.entries.is_empty(),
-            Fragment::Seq(s) => !seq::has_records(s) && seq::inner_max(s, false).is_none(),
+            Fragment::Seq(s) => s.held_in_part().is_none() && !seq::has_records(s) && seq::inner_max(s, false).is_none(),
             Fragment::Slots(_) => return self.slots().iter().all(SlotRef::is_empty),
         };
         no_children && self.meta().is_none_or(|m| m.reset.is_none() && m.w.is_none())

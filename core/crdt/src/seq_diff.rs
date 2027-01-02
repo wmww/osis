@@ -431,15 +431,15 @@ fn window<T: PartialEq>(s: &Seq, vis: &crate::seq::Vis, base: &[T], mid: &Range<
 /// sides is edited in place when it is the one unmatched element of its gap on each side.
 pub(crate) fn edit<V: View>(w: &mut Writer, s: &Seq, view: &V, base: &Value, new: &Value) -> Result<Option<Seq>, Error> {
     let vis = visible(s);
-    let part = vis.0.partial().cloned();
+    let part = s.held_in_part();
     // the read did not match base near the change: void on a sequence held in part (a miss, or
     // a look at every record), else matched whole (`Err`)
     let settle = |found: Window| -> Result<Option<Rebase>, ()> {
         match (found, &part) {
             (Window::Here(r), _) => Ok(Some(r)),
             (Window::Missed, Some(_)) => Ok(None),
-            (Window::Differs, Some(p)) => {
-                p.all();
+            (Window::Differs, Some(_)) => {
+                s.every();
                 Ok(None)
             }
             (_, None) => Err(()),

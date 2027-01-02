@@ -1,6 +1,7 @@
 //! Expiry (gone writes, spec/crdt.md §4.7) and un-merge (§4.6): removing writes by origin
 //! dot, and whether that may be done in place.
 
+use crate::recs::Recs;
 use crate::changes::Changes;
 use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Slots, Struct};
 use crate::error::Error;
@@ -84,7 +85,7 @@ impl Fragment {
                 }
             }
         }
-        fn elems(es: &mut BTreeMap<Dot, Elem>, ts: &[&BTreeMap<Dot, Elem>], keep: Keep) {
+        fn elems(es: &mut Recs<Dot, Elem>, ts: &[&Recs<Dot, Elem>], keep: Keep) {
             es.retain(|d, el| {
                 let ts: Vec<&Elem> = ts.iter().filter_map(|t| t.get(d)).collect();
                 if !stays(keep, el.reset.as_ref(), ts.iter().map(|t| t.reset.clone())) {
@@ -257,7 +258,7 @@ impl Fragment {
                 // live records of one dot under several keys: prune puts each write in one
                 // record (§5.6)
                 (!entries.is_empty()).then(|| {
-                    let mut out = Fragment::Map(Map::new(Meta::default(), entries));
+                    let mut out = Fragment::Map(Map::new(Meta::default(), entries.into()));
                     out.prune(None, &mut Changes::new());
                     out
                 })
@@ -379,7 +380,7 @@ fn remove_reg_writes(r: &mut Register, pred: &dyn Fn(&Dot) -> bool) {
     }
 }
 
-fn remove_writes_elems(elems: &mut BTreeMap<Dot, Elem>, pred: &dyn Fn(&Dot) -> bool) {
+fn remove_writes_elems(elems: &mut Recs<Dot, Elem>, pred: &dyn Fn(&Dot) -> bool) {
     elems.retain(|_, el| {
         if el.reset.as_ref().is_some_and(|r| pred(r.dot.origin())) {
             el.reset = None;

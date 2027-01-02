@@ -485,6 +485,27 @@ fn what_hides_another_lets_go_of_its_references() {
     hides(0, hiding().into_iter().skip(1).step_by(2));
 }
 
+// spec/crdt.md §5.5, spec/data-model.md §8: of two equal elements on two pages, which read as one, one ends: what they name is
+// referred to still.
+#[test]
+fn an_element_ends_and_its_equal_stays() {
+    let w = |who: Who, op| {
+        let mut w = who.write(ON[0], None, vec![], op);
+        w.says_each(|p| p.to = Some("x".into()));
+        w
+    };
+    let adds = |who: Who| w(who, Op::Add(Value::Strong(NOBODY)));
+    hides(0, [vec![w(A, Op::Set(Value::Set([s("a"), s("b")].into()))), apart(B), adds(B).expiring(HOUR), adds(C), meet(), wait(2 * HOUR)]].into_iter());
+}
+
+// spec/sync-store.md §1: a large value below two levels of pages is held by the state that reads it.
+#[test]
+fn a_large_value_below_two_levels_of_pages() {
+    let wide = |k: &str, v: Value| Value::Map((0..30).map(|i| (s(&format!("filler {i:012}")), Value::Int(0))).chain([(s(k), v)]).collect());
+    let large = wide("j", wide("k", Value::Bytes(vec![7; 200_000])));
+    hides(24, [vec![B.write(ON[0], None, vec![], Op::Set(large)), B.restarts()]].into_iter());
+}
+
 // spec/crdt.md §4.1: a false copy too large for its commit comes in pages of its own, and reads as any.
 #[test]
 fn a_false_copy_in_pages_of_its_own() {

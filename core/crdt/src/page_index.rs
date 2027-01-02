@@ -293,7 +293,7 @@ mod tests {
             let elems: BTreeMap<Dot, Elem> = (1..60).map(|c| (Dot::new(own.clone(), c), made(c as i64))).chain((1..60).map(|c| (Dot::new(other.clone(), c), Elem::tomb(&stamp)))).collect();
             let cx = crate::DeltaCtx { ts: at, own, range: CounterRange { lo: 1, hi: 60 }, kind: crate::DeltaKind::Writer };
             let mut pages = crate::MemoryPages::with_params(params);
-            let d = crate::Delta { nonce: [0; 16], fragment: Fragment::Set(Set::new(Default::default(), elems.clone())) };
+            let d = crate::Delta { nonce: [0; 16], fragment: Fragment::Set(Set::new(Default::default(), elems.clone().into())) };
             let bytes = crate::encode_delta(&d, &cx, Some(&mut pages)).unwrap();
             let mut ix = PageIndex::default();
             crate::stream_delta(&bytes, &cx, &mut Interner::new(), Some(&mut pages), &mut |p| {

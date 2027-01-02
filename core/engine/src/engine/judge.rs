@@ -69,9 +69,6 @@ impl Reads for Judge<'_, '_> {
         settled(self.rows, tid, ak)?.map_or(Ok(0), |mut h| h.alive(c))
     }
     fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> Result<Option<osis_crdt::Fragment>> {
-        Ok(self.state_loaded(tid, ak, Some(f))?.map(|st| st.part_at(f)))
-    }
-    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> Result<Option<osis_crdt::Fragment>> {
         self.state_loaded(tid, ak, Some(f))
     }
     fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<osis_crdt::Fragment>> {
@@ -113,18 +110,13 @@ impl<'j, 'a> Judge<'j, 'a> {
             }
             state::Stored::Paged(b) => {
                 let (mut st, mut idx) = pages::open(b, &self.st.key_salt)?;
-                let touched = match f.and_then(|f| pages::touch_of(f, Some(&idx))) {
-                    Some(mut t) => {
-                        // what a join's placement follow needs: no read
-                        t.seqs.clear();
-                        pages::ensure_touch(self.rows, tid, ak, &mut idx, &mut st, &t)?
+                match f {
+                    Some(f) => pages::ask(self.rows, tid, ak, &mut idx, &mut st, |st| st.part_at(f).or_missed())?,
+                    None => {
+                        pages::load_all(self.rows, tid, ak, &mut idx, &mut st)?;
+                        st
                     }
-                    None => false,
-                };
-                if !touched {
-                    pages::load_all(self.rows, tid, ak, &mut idx, &mut st)?;
                 }
-                st
             }
         }))
     }
@@ -167,56 +159,13 @@ impl<'j, 'a> Judge<'j, 'a> {
         Ok(())
     }
 
-    /// `o` with what reads at `path` (op path segments) read loaded: the position and all below
-    /// it (`pages::ensure_path`), else every page.
-    pub(crate) fn ensure_path(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, path: &[osis_crdt::PathSeg], bound: &mut super::pages::Bound) -> Result<()> {
-        let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) else { return Ok(()) };
+    /// What `asks` gives of `o`, what it asks for loaded (`pages::ask`) within `bound`.
+    pub(crate) fn ask<R>(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, bound: &mut super::pages::Bound, asks: impl Fn(&osis_crdt::Fragment) -> R) -> Result<R> {
+        let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) else { return Ok(asks(&o.f)) };
         idx.bound = bound.take();
-        let r = super::pages::ensure_path(self.rows, tid, ak, idx, &mut o.f, path, true);
+        let r = super::pages::ask(self.rows, tid, ak, idx, &mut o.f, asks);
         *bound = idx.bound.take();
-        if !r? {
-            self.whole(tid, ak, o, bound)?;
-        }
-        Ok(())
-    }
-
-    /// The visible elements `r` (by index, clamped) of the sequence at `path` in `o`: a paged one
-    /// through its placement (`pages::seq_range`), loading only the pages holding them; else, or
-    /// where the placement is missing or names what its pages lack, from the whole sequence.
-    /// `None` if absent or not a sequence.
-    pub(crate) fn read_range(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, path: &[osis_crdt::PathSeg], r: std::ops::Range<usize>) -> Result<Option<osis_base::Value>> {
-        use super::pages;
-        if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole())
-            && let pages::Ranged::Read(p, dots, total) = pages::seq_range(self.rows, tid, ak, idx, &mut o.f, path, r.clone())?
-            && total > 0
-            && let Some(v) = o.f.at_steps(&p).and_then(|s| s.read_elems(&dots))
-        {
-            return Ok(Some(v));
-        }
-        let mut bound = None;
-        self.ensure_path(tid, ak, o, path, &mut bound)?;
-        Ok(o.f.at(path).filter(osis_crdt::Fragment::present).and_then(|s| s.read_elems(&s.visible_range(r)?)))
-    }
-
-    /// Whether `o` is present (`Fragment::present`): its pieces up to the first
-    /// present one (`osis_crdt::each_piece`; a state is present iff a write in it survives, and
-    /// each piece holds what prunes its writes).
-    pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened) -> Result<bool> {
-        if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
-            let skeleton = o.f.reduced(idx.paths());
-            let mut present = false;
-            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx)?;
-            let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, &mut |f| {
-                present = f.present();
-                present
-            });
-            if let Some(e) = w.take_err() {
-                return Err(e);
-            }
-            r?;
-            return Ok(present);
-        }
-        Ok(o.f.present())
+        r
     }
 
     /// The AKs of `t` with a state stored (an aspect unit), in key order.

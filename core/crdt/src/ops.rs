@@ -1,6 +1,7 @@
 //! Local ops producing deltas (spec/crdt.md §2.3, §4.5, §5, §9): the counter allocator,
 //! creation, replace, the structural diff with a `View`, path ops and value-to-value diff.
 
+use crate::recs::Recs;
 use crate::changes::Changes;
 use crate::error::Error;
 use crate::fragment::{Bag, BagKind, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Struct, live_elems};
@@ -234,7 +235,7 @@ pub(crate) fn set_elem(w: &mut Writer, v: Value) -> (Dot, Elem) {
 
 fn contribution(w: &mut Writer, kind: BagKind, v: Value) -> Fragment {
     let d = w.fresh().dot;
-    let elems = BTreeMap::from([(d, Elem::of_frag(reg(w, v)))]);
+    let elems = Recs::from([(d, Elem::of_frag(reg(w, v)))]);
     Fragment::Bag(Bag { kind, meta: Meta::default(), elems })
 }
 
@@ -291,7 +292,7 @@ pub fn create<V: View>(w: &mut Writer, view: &V, v: &Value) -> Result<Fragment, 
                 let vv = view.entry(k).ok_or(Error::Mismatch("map without value type"))?;
                 entries.extend(new_entry(w, k.clone(), |w| create(w, &vv, val).map(Some))?);
             }
-            Fragment::Map(Map::new(meta, entries))
+            Fragment::Map(Map::new(meta, entries.into()))
         }
         (Encoding::List | Encoding::Text, v) => Fragment::Seq(seq::create(w, enc == Encoding::Text, view, v)?),
         _ => return Err(Error::Mismatch("value does not fit the encoding")),
@@ -373,6 +374,29 @@ pub(crate) fn live_entries(m: &Map) -> BTreeMap<&Value, Vec<&Eid>> {
     out
 }
 
+/// Whether the writer's `view` shows no key or element but `v` itself as `v`: one holding a struct is shown with the fields
+/// the writer's type has, so another may look like it, and a large one may hold one. Then it is looked up, and no other looked at.
+pub(crate) fn itself_alone<V: View>(view: &V, v: &Value) -> bool {
+    fn holds_struct(v: &Value) -> bool {
+        match v {
+            Value::Map(_) | Value::Link(_) => true,
+            Value::List(x) => x.iter().any(holds_struct),
+            Value::Set(x) => x.iter().any(holds_struct),
+            Value::Enum(_, Some(p)) => holds_struct(p),
+            _ => false,
+        }
+    }
+    (!holds_struct(v) || matches!(v, Value::Link(_))) && view.project(v).is_some_and(|p| matches!(p, std::borrow::Cow::Borrowed(_)))
+}
+
+/// The live elements of a set that the writer's `view` of them shows as `v`.
+fn shown_elems<'s, V: View>(s: &'s Set, view: &V, v: &Value) -> Vec<&'s Dot> {
+    match itself_alone(view, v) {
+        true => s.of_value(v).collect(),
+        false => live_elems(&s.elems).filter(|(_, _, x)| projected(view, x).as_ref() == Some(v)).map(|(d, ..)| d).collect(),
+    }
+}
+
 /// What a key reads as: the join of its live records' reads (§5.6).
 pub(crate) fn key_state(m: &Map, ids: &[&Eid]) -> Option<Fragment> {
     let mut out: Option<Fragment> = None;
@@ -439,7 +463,7 @@ fn route(d: &Fragment, recs: &[Option<&Fragment>]) -> Vec<Option<Fragment>> {
                 let to = into(&|r| matches!(r, Fragment::Set(x) if x.elems.contains_key(dot)));
                 out.iter_mut().zip(to).filter(|(_, t)| *t).for_each(|(o, _)| drop(o.insert(dot.clone(), el.clone())));
             }
-            out.into_iter().map(|elems| Fragment::Set(Set::new(s.meta.clone(), elems))).collect()
+            out.into_iter().map(|elems| Fragment::Set(Set::new(s.meta.clone(), elems.into()))).collect()
         }
         Fragment::Bag(b) => {
             let mut out = vec![BTreeMap::new(); n];
@@ -447,7 +471,7 @@ fn route(d: &Fragment, recs: &[Option<&Fragment>]) -> Vec<Option<Fragment>> {
                 let to = into(&|r| matches!(r, Fragment::Bag(x) if x.elems.contains_key(dot)));
                 out.iter_mut().zip(to).filter(|(_, t)| *t).for_each(|(o, _)| drop(o.insert(dot.clone(), el.clone())));
             }
-            out.into_iter().map(|elems| Fragment::Bag(Bag { kind: b.kind, meta: b.meta.clone(), elems })).collect()
+            out.into_iter().map(|elems| Fragment::Bag(Bag { kind: b.kind, meta: b.meta.clone(), elems: elems.into() })).collect()
         }
         Fragment::Map(x) => {
             let mut out = vec![BTreeMap::new(); n];
@@ -455,7 +479,7 @@ fn route(d: &Fragment, recs: &[Option<&Fragment>]) -> Vec<Option<Fragment>> {
                 let to = into(&|r| matches!(r, Fragment::Map(y) if y.of_dot(&id.dot).next().is_some()));
                 out.iter_mut().zip(to).filter(|(_, t)| *t).for_each(|(o, _)| drop(o.insert(id.clone(), en.clone())));
             }
-            out.into_iter().map(|entries| Fragment::Map(Map::new(x.meta.clone(), entries))).collect()
+            out.into_iter().map(|entries| Fragment::Map(Map::new(x.meta.clone(), entries.into()))).collect()
         }
         Fragment::Seq(s) => {
             let mut out = vec![crate::seq_span::Elems::new(); n];
@@ -608,7 +632,7 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
                     elems.insert(d, e);
                 }
             }
-            Fragment::Set(Set::new(Meta::default(), elems))
+            Fragment::Set(Set::new(Meta::default(), elems.into()))
         }
         (Encoding::Map, Fragment::Map(m), Value::Map(kv)) => {
             let kview = view.key().ok_or(Error::Mismatch("map without key type"))?;
@@ -664,7 +688,7 @@ pub fn diff<V: View>(w: &mut Writer, st: Option<&Fragment>, view: &V, v: &Value)
                     entries.extend(new_entry(w, k.clone(), |w| create(w, &vview, val).map(Some))?);
                 }
             }
-            Fragment::Map(Map::new(Meta::default(), entries))
+            Fragment::Map(Map::new(Meta::default(), entries.into()))
         }
         _ => return Err(Error::Mismatch("value does not fit the encoding")),
     };
@@ -705,13 +729,13 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
             edits(cur, Encoding::Set)?;
             let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
             if let Some(Fragment::Set(s)) = present_slot(cur, Encoding::Set).as_deref()
-                && let Some((d, ..)) = live_elems(&s.elems).find(|(d, _, x)| !w.ends(d) && projected(&ev, x).as_ref() == Some(v))
+                && let Some(d) = shown_elems(s, &ev, v).into_iter().find(|d| !w.ends(d))
             {
                 w.keep_dot(d);
                 return Ok(None);
             }
             let elems = BTreeMap::from([set_elem(w, v.clone())]);
-            Ok(Some(Fragment::Set(Set::new(Meta::default(), elems))))
+            Ok(Some(Fragment::Set(Set::new(Meta::default(), elems.into()))))
         }
         Op::Remove(x) => {
             let r = w.delta_stamp();
@@ -721,18 +745,17 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
             match (enc, slot.as_deref()) {
                 (Some(Encoding::Set), Some(Fragment::Set(s))) => {
                     let ev = view.element().ok_or(Error::Mismatch("set without element type"))?;
-                    let elems: BTreeMap<Dot, Elem> = live_elems(&s.elems).filter(|(_, _, v)| projected(&ev, v).as_ref() == Some(x)).map(|(d, _, _)| (d.clone(), Elem::tomb(&r))).collect();
-                    Ok((!elems.is_empty()).then(|| Fragment::Set(Set::new(Meta::default(), elems))))
+                    let elems: BTreeMap<Dot, Elem> = shown_elems(s, &ev, x).into_iter().map(|d| (d.clone(), Elem::tomb(&r))).collect();
+                    Ok((!elems.is_empty()).then(|| Fragment::Set(Set::new(Meta::default(), elems.into()))))
                 }
                 (Some(Encoding::Map), Some(Fragment::Map(m))) => {
                     let kv = view.key().ok_or(Error::Mismatch("map without key type"))?;
-                    let entries: BTreeMap<Eid, Entry> = live_entries(m)
-                        .into_iter()
-                        .filter(|(k, _)| projected(&kv, k).as_ref() == Some(x))
-                        .flat_map(|(_, ids)| ids)
-                        .map(|id| (w.removal(id), Entry::tomb(&r)))
-                        .collect();
-                    Ok((!entries.is_empty()).then(|| Fragment::Map(Map::new(Meta::default(), entries))))
+                    let ids = match itself_alone(&kv, x) {
+                        true => m.live_ids(x),
+                        false => live_entries(m).into_iter().filter(|(k, _)| projected(&kv, k).as_ref() == Some(x)).flat_map(|(_, ids)| ids).collect(),
+                    };
+                    let entries: BTreeMap<Eid, Entry> = ids.into_iter().map(|id| (w.removal(id), Entry::tomb(&r))).collect();
+                    Ok((!entries.is_empty()).then(|| Fragment::Map(Map::new(Meta::default(), entries.into()))))
                 }
                 (Some(Encoding::Set | Encoding::Map), None) => Ok(None),
                 _ => Err(Error::Mismatch("remove needs a set or map")),
@@ -851,9 +874,11 @@ pub(crate) fn joined(a: Option<&Fragment>, b: Option<&Fragment>, e: Option<&Stam
     let mut out = a.cloned();
     #[cfg(debug_assertions)]
     if let (Some(x), None) = (&out, e) {
-        let mut p = x.clone();
-        p.prune(None, &mut Changes::new());
-        debug_assert!(p == *x, "joined: state not pruned");
+        crate::recs::of_loaded(|| {
+            let mut p = x.clone();
+            p.prune(None, &mut Changes::new());
+            debug_assert!(p == *x, "joined: state not pruned");
+        });
     }
     if let (Some(x), Some(_)) = (&mut out, e) {
         x.prune(e, &mut ch);

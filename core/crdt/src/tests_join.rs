@@ -101,7 +101,7 @@ mod direct {
             let mut s = Fragment::default();
             for k in order {
                 let (d, e) = b.elems.iter().nth(k).unwrap();
-                s.join(Fragment::Bag(Bag { kind: BagKind::Counter, meta: Meta::default(), elems: BTreeMap::from([(d.clone(), e.clone())]) }));
+                s.join(Fragment::Bag(Bag { kind: BagKind::Counter, meta: Meta::default(), elems: BTreeMap::from([(d.clone(), e.clone())]).into() }));
             }
             assert_eq!(bits(s.read()), bits(Some(f(0.0))), "joined in order {order:?}");
         }

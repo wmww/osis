@@ -286,8 +286,8 @@ fn prune_page(f: &Fragment, e: Option<&Stamp>, carry: &mut Vec<(Eid, Entry)>) ->
             *carry = run;
             Ok(())
         }
-        Fragment::Bag(b) => b.elems.iter().try_for_each(|(d, x)| one(Fragment::Bag(Bag { kind: b.kind, meta: Meta::default(), elems: BTreeMap::from([(d.clone(), x.clone())]) }))),
-        Fragment::Set(x) => x.elems.iter().try_for_each(|(d, el)| one(Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d.clone(), el.clone())]))))),
+        Fragment::Bag(b) => b.elems.iter().try_for_each(|(d, x)| one(Fragment::Bag(Bag { kind: b.kind, meta: Meta::default(), elems: [(d.clone(), x.clone())].into() }))),
+        Fragment::Set(x) => x.elems.iter().try_for_each(|(d, el)| one(Fragment::Set(Set::new(Meta::default(), BTreeMap::from([(d.clone(), el.clone())]).into())))),
         Fragment::Seq(q) => q.elems().iter().try_for_each(|(d, el)| one(Fragment::Seq(Seq::new(q.text, Meta::default(), BTreeMap::from([(d.clone(), el.clone())]))))),
         Fragment::Struct(Struct { fields, .. }) | Fragment::Enum(Enum { payloads: fields, .. }) => fields.values().try_for_each(|x| prune_stable(x, e).map(drop)),
         Fragment::Register(_) | Fragment::Slots(_) => prune_stable(f, e).map(drop),

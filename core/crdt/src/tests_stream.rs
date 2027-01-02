@@ -338,7 +338,7 @@ fn map_dot_prunes_across_pages() {
             let x = Dot::new(node.clone(), n + 1);
             entries.insert(Eid::erased(x.clone()), Entry { reset: Some(st(reset_t, 1)), frag: None, created: None });
             entries.insert(Eid::new(x.clone(), Some(Value::Str("k".into()))), Entry { reset: None, frag: Some(reg(st(5, n + 1))), created: Some(st(5, n + 1)) });
-            let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment: Fragment::Map(Map::new(Meta::default(), entries)), frontiers: Frontiers::default() };
+            let s = Snapshot { absorbed: Default::default(), facts: Default::default(), nonce: [0; 16], fragment: Fragment::Map(Map::new(Meta::default(), entries.into())), frontiers: Frontiers::default() };
             let mut pages = Blobs::new(TINY);
             let bytes = encode_snapshot(&s, &snap_cx(), Some(&mut pages)).unwrap();
             let streamed = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), Some(&mut pages.clone())).is_ok();

@@ -54,7 +54,7 @@ fn compare(what: &str, n: usize, ops: impl Fn(usize) -> Vec<(&'static str, Grows
             let writes = k.starts_with("store ") && !k.contains("read") || k.contains("write");
             let grows = if *grows != Grows::Rereads { *grows } else if writes { Grows::Flat } else { Grows::Linear };
             // small enough at n to lie in rows read anyway, at 10n in blobs and pages
-            if grows == Grows::Linear && x == 0 && ["store blob bytes read", "state page load", "state page write"].contains(&k) {
+            if grows == Grows::Linear && x == 0 && ["store blob bytes read", "state page load", "state page write", "state asked again"].contains(&k) {
                 continue;
             }
             // which pages of the store a write splits is chance: up to six more either way, whatever the size; and a
@@ -416,4 +416,46 @@ fn an_account_of_many_things() {
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });
+}
+
+#[test]
+#[ignore = "by hand: prints"]
+fn joins_cost_probe() {
+    let big = ak("t:any.0");
+    for n in [3usize, 100, 1000, 10_000] {
+        let (mut nodes, t) = sharing(1, false, false);
+        let all = |n: usize| Value::Map((0..n).map(|i| (s(&format!("k{i:06}")), s(&long(i)))).collect());
+        let mut m = Mutation::new();
+        m.op(t, &big, PathOp { path: vec![], op: Op::Set(Value::Map([(s("in"), all(n)), (s("x"), Value::Int(0))].into())) }).unwrap();
+        nodes[0].commit(m).unwrap();
+        tell(&mut nodes[..2]);
+        let inside = |i: usize| vec![PathSeg::Key(s("in")), entry(i)];
+        let ops: Vec<(&str, PathOp)> = vec![
+            ("set", PathOp { path: inside(n / 2), op: Op::Set(s("x")) }),
+            ("set again", PathOp { path: inside(n / 2), op: Op::Set(s("y")) }),
+            ("put", PathOp { path: inside(n / 3), op: Op::Put(s("x")) }),
+            ("remove", PathOp { path: inside(n / 3)[..1].to_vec(), op: Op::Remove(s(&format!("k{:06}", n / 4))) }),
+            ("replace", PathOp { path: inside(0)[..1].to_vec(), op: Op::Replace(all(2)) }),
+        ];
+        for (name, o) in ops {
+            let (_, made) = measured(&mut nodes[1], |p| {
+                let mut m = Mutation::new();
+                m.op(t, &big, o.clone()).unwrap();
+                p.clock.advance(1);
+                p.commit(m).unwrap().unwrap()
+            });
+            let pk = lacks_one(&mut nodes);
+            nodes[0].engine.forget_cached(&t, &big);
+            let (_, got) = measured(&mut nodes[0], |p| _ = p.receive(&pk).unwrap());
+            for (who, w) in [("write", made), ("receive", got)] {
+                let of = |k: &str| w.get(k).copied().unwrap_or(0);
+                println!("n {n:5} {name:9} {who:7}: pages read {} written {}, whole {}, refs read {}, runs {}, bytes {}, entries copied {}", of("state page load"), of("state page write"), of("paged state loaded whole"), of("refs: value read"), of("state asked again"), of("store bytes handed"), of("reach: records copied"));
+            }
+        }
+    }
+}
+
+fn lacks_one(nodes: &mut [Peer]) -> Package {
+    let [a, b] = nodes.get_disjoint_mut([1, 0]).unwrap();
+    lacks(a, b).pop().unwrap()
 }

@@ -59,7 +59,7 @@ pub use large::Trees;
 pub use write::Mutation;
 pub use tx::Tx;
 pub use stamped::State;
-pub(crate) use tx::{clear_table, scan_local_pages, scan_table};
+pub(crate) use tx::{ask, clear_table, scan_local_pages, scan_table};
 
 use crate::apply::Reason;
 use crate::error::{Error, Result};

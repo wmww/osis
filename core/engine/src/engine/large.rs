@@ -85,23 +85,28 @@ fn segs(l: &Large) -> Option<Vec<PathSeg>> {
     }).collect()
 }
 
-/// The root link the state holds at `prefix` + `l`'s path now.
-fn base_at(state: &Fragment, prefix: &[PathSeg], l: &Large) -> Option<Link> {
-    let path = [prefix.to_vec(), segs(l)?].concat();
-    match state.at(&path).filter(Fragment::present)?.read()? {
-        Value::Link(k) => Some(*k),
+/// The root link the state holds at `path`: a position of one value, so of a collection there nothing is asked for.
+fn link_at(state: &Fragment, path: &[PathSeg]) -> Option<Link> {
+    match state.at(path).filter(|f| matches!(f, Fragment::Register(_) | Fragment::Slots(_)))?.read()? {
+        Value::Link(l) => Some(*l),
         _ => None,
     }
 }
 
 /// `base`: the op's path and the aspect's state, when `v` replaces what the state holds there.
-fn chunk_value(v: &mut Value, schema: &Schema, ty: &Type, base: Option<(&[PathSeg], &Fragment)>, put: &mut Put<'_>) -> Result<()> {
+fn chunk_value(v: &mut Value, schema: &Schema, ty: &Type, mut base: Option<(&[PathSeg], &mut AskLinks<'_>)>, put: &mut Put<'_>) -> Result<()> {
     let mut ls = large_positions(schema, v, ty);
     // deepest first, a map key after the value at it: its path goes with it
     ls.sort_by_key(|l| (std::cmp::Reverse(l.path.0.len()), l.map_key));
     for l in &ls {
-        let b = base.and_then(|(p, f)| base_at(f, p, l));
-        chunk_one(v, l, b.as_ref(), put)?;
+        let held = match (&mut base, segs(l)) {
+            (Some((p, ask)), Some(at)) => {
+                let at = [p.to_vec(), at].concat();
+                ask(&|f| link_at(f, &at).map(Value::link).into_iter().collect())?
+            }
+            _ => Vec::new(),
+        };
+        chunk_one(v, l, held.iter().find_map(|x| if let Value::Link(l) = x { Some(&**l) } else { None }), put)?;
     }
     Ok(())
 }
@@ -119,13 +124,14 @@ fn schema_path(p: &[PathSeg]) -> Path {
     )
 }
 
+/// What `asks` gives of the state an op is on, what it asks for loaded.
+pub(crate) type AskLinks<'a> = dyn FnMut(&dyn Fn(&Fragment) -> Vec<Value>) -> Result<Vec<Value>> + 'a;
+
 /// The root links the state holds under `path`, by content hash.
-fn held_links(state: Option<&Fragment>, path: &[PathSeg]) -> HashMap<[u8; 32], Link> {
+fn held_links(ask: &mut AskLinks<'_>, path: &[PathSeg]) -> Result<HashMap<[u8; 32], Link>> {
     let mut out = Vec::new();
-    if let Some(v) = state.and_then(|f| f.at(path)).filter(|f| f.present()).and_then(|f| f.read()) {
-        links_in(&v, &mut out);
-    }
-    out.into_iter().map(|l| (l.hash, l)).collect()
+    ask(&|f| f.read_at(path).into_iter().collect())?.iter().for_each(|v| links_in(v, &mut out));
+    Ok(out.into_iter().map(|l| (l.hash, l)).collect())
 }
 
 /// The schema, type and whether it is a text, of what `path` of aspect `ak` holds (untyped:
@@ -170,7 +176,7 @@ pub(crate) fn map_links(v: &Value, f: &dyn Fn(&Link) -> Value) -> Value {
 /// `edit` chunks `new`'s items as an insert's, except that an item the list holds (by content
 /// hash) keeps its link, and `base`'s items become links by content hash (`hash`: the value's
 /// place without writing blobs) so they match the list's read.
-pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state: Option<&Fragment>, put: &mut Put<'_>, hash: &mut dyn FnMut(&Value) -> Result<Value>) -> Result<()> {
+pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, ask: &mut AskLinks<'_>, put: &mut Put<'_>, hash: &mut dyn FnMut(&Value) -> Result<Value>) -> Result<()> {
     let whole = edits_large(op, schema, ak);
     let PathOp { path, op } = op;
     // large map keys on the path: the link the state holds for the key, else a new tree
@@ -181,15 +187,12 @@ pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state
             continue;
         }
         let Value::Link(h) = hash(k)? else { continue };
-        let key_of = |f: &Fragment| match f {
-            Fragment::Map(m) => m.live(&Value::Link(h)).first().and_then(|(id, _)| id.key()).cloned(),
-            _ => None,
-        };
         // (`at` copies the position: the root is read in place)
-        let held = match before {
-            [] => state.and_then(key_of),
-            _ => state.and_then(|f| f.at(before)).as_ref().and_then(key_of),
+        let key_of = |f: &Fragment| match f {
+            Fragment::Map(m) => m.live(&Value::Link(h.clone())).first().and_then(|(id, _)| id.key()).cloned().into_iter().collect(),
+            _ => Vec::new(),
         };
+        let held = ask(&|f| if before.is_empty() { key_of(f) } else { f.at(before).as_ref().map(key_of).unwrap_or_default() })?.pop();
         *k = match held {
             Some(x) => x,
             None => put(k, None)?,
@@ -197,7 +200,7 @@ pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state
     }
     let (s, ty, text) = op_type(schema, ak, path);
     match op {
-        Op::Set(v) | Op::Replace(v) | Op::Put(v) => chunk_value(v, s, &ty, state.map(|f| (&path[..], f)), put),
+        Op::Set(v) | Op::Replace(v) | Op::Put(v) => chunk_value(v, s, &ty, Some((&path[..], ask)), put),
         // a set element or map key is chunked whole (spec/data-model.md §6); removal matches
         // the held link by content hash
         Op::Add(v) if atomic_large(v) => {
@@ -211,7 +214,7 @@ pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state
         Op::Add(v) => chunk_value(v, s, &ty, None, put),
         // a list's (a text's edit holds strings)
         Op::Edit { base, new } if whole => {
-            let held = held_links(state, path);
+            let held = held_links(ask, path)?;
             chunk_value(base, s, &ty, None, &mut |v, _| match hash(v)? {
                 Value::Link(l) => Ok(Value::link(held.get(&l.hash).copied().unwrap_or(*l))),
                 small => Ok(small),
@@ -269,10 +272,11 @@ pub(crate) fn lookup_form(v: &Value, dedup: &Secret32) -> Result<Value> {
 /// reused.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp], schema: Option<&Schema>, framing: &Framing, fresh: &BTreeSet<BlobId>) -> Result<Vec<BlobId>> {
-    // what the ops address is loaded (`commit_in`)
     tx.load_lazy(tid, ak)?;
-    let state = tx.core.states.get(&(*tid, ak.clone())).and_then(Option::as_ref);
-    let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+    let (core, txn) = (&mut *tx.core, &mut tx.txn);
+    let memory = txn.is_memory();
+    let mut ask = |asks: &dyn Fn(&Fragment) -> Vec<Value>| super::tx::ask(core, txn, tid, ak, |_, f| asks(f));
+    let mut blobs = TxBlobs::new(&mut tx.blobs, memory);
     let rng = &mut *tx.rng;
     let max = usize::try_from(MAX_REUSE).unwrap_or(usize::MAX);
     let mut written = Vec::new();
@@ -295,7 +299,7 @@ pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp],
     };
     let mut hash = |v: &Value| hashed(v, &framing.dedup);
     for op in ops {
-        chunk_op(op, schema, ak.as_str(), state, &mut put, &mut hash)?;
+        chunk_op(op, schema, ak.as_str(), &mut ask, &mut put, &mut hash)?;
     }
     Ok(written)
 }
@@ -701,7 +705,7 @@ impl Engine {
         for l in osis_schema::link_positions(sc, &v, &ty) {
             // set elements and map keys have no register position to write
             let Some(path) = segs(&l) else { continue };
-            let Some(link) = base_at(&state, &[], &l) else { continue };
+            let Some(link) = link_at(&state, &path) else { continue };
             let t = *tid;
             let hit = self.read(|tx| {
                 let Some(dedup) = tx.core.dedup(&t) else { return Ok(false) };

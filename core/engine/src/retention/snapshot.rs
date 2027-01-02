@@ -212,9 +212,9 @@ impl Outlived {
     }
 }
 
-/// `outlived`'s judging state at piece `f`: `Tx::state_part_at` (`part`) or `Tx::state_at`.
+/// `outlived`'s judging state at piece `f`: `Tx::state_part_at` (`part`) or whole.
 pub(crate) fn judged_state<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, f: &Fragment, by: Option<&Outlived>, part: bool) -> Result<Option<Fragment>> {
-    let st = if part { tx.state_part_at(tid, ak, f)? } else { tx.state_at(tid, ak, f)? };
+    let st = if part { tx.state_part_at(tid, ak, f)? } else { tx.state(tid, ak)? };
     Ok(st.map(|mut st| {
         if let Some(o) = by {
             o.at(&mut st);

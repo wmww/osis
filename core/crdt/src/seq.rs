@@ -9,7 +9,8 @@
 
 use crate::changes::Changes;
 use crate::fragment::{Encoding, Fragment, Meta, Register};
-use crate::seq_lin::{Lin, Partial, Plan};
+use crate::recs::{Of, Part};
+use crate::seq_lin::{Lin, Plan};
 use crate::seq_span::{Elems, Recs, chain_cut, cut_chains, elems_eq, last_of, nth, piece, split_at};
 use crate::stamp::{Dot, Source, SourceKind, Stamp, max_opt};
 use crate::state::prune_write;
@@ -105,10 +106,9 @@ pub struct Seq {
     /// use, kept up by joins that add elements, move them or change flags and content, dropped
     /// by any other change of `elems`. Not part of equality.
     lin: OnceLock<Arc<Lin>>,
-    /// Set while the records are held in part (a placement held in part attached, kept when the
-    /// placement is dropped): record lookups outside the pages loaded, and a whole pass over the
-    /// records, are misses (`seq_lin::Partial`). Not part of equality.
-    part: Option<Arc<Partial>>,
+    /// Set while the records are held in part: record lookups outside the pages loaded, and a whole pass over the
+    /// records, are misses (`recs::asking`). Not part of equality.
+    part: Option<Box<Part>>,
 }
 
 impl Clone for Seq {
@@ -141,16 +141,28 @@ impl Seq {
     pub fn encoding(&self) -> Encoding {
         if self.text { Encoding::Text } else { Encoding::List }
     }
-    /// The element records by dot.
+    /// Every element record, by dot: a miss unless all are loaded.
     pub(crate) fn elems(&self) -> &Elems {
+        self.every();
+        &self.elems
+    }
+    /// The records loaded: a miss unless those in `[lo, hi)` are.
+    pub(crate) fn within(&self, lo: Option<&Dot>, hi: Option<&Dot>) -> &Elems {
+        self.part.iter().for_each(|p| p.within(lo, hi));
+        &self.elems
+    }
+    /// Those loaded: for who keeps the pages.
+    pub(crate) fn loaded(&self) -> &Elems {
         &self.elems
     }
     /// The records for a change the placement cache does not follow (it is dropped).
     pub(crate) fn elems_mut(&mut self) -> &mut Elems {
+        self.every();
         self.lin.take();
         &mut self.elems
     }
     pub(crate) fn into_elems(self) -> Elems {
+        self.every();
         self.elems
     }
     /// Whether a record here holds an embedded char's creation (§7; of a delta, only a snapshot
@@ -165,10 +177,13 @@ impl Seq {
     pub(crate) fn footprint(&self, delta: &Seq) -> Seq {
         let mut keep = Elems::new();
         for (d, e) in &delta.elems {
+            let last = nth(d, e.span.saturating_sub(1));
+            if self.part.as_ref().is_some_and(|p| !p.span(d, &last)) {
+                continue;
+            }
             if let Some((k, r)) = crate::seq_span::find(&self.elems, d) {
                 keep.insert(k.clone(), r.clone());
             }
-            let last = nth(d, e.span.saturating_sub(1));
             for (k, r) in self.elems.range::<Dot, _>((std::ops::Bound::Excluded(d), std::ops::Bound::Included(&last))) {
                 keep.insert(k.clone(), r.clone());
             }
@@ -177,7 +192,11 @@ impl Seq {
     }
     /// A record by which the sequence is present whatever a join of `x` takes (`Fragment::witness`): one `x` writes nothing of.
     pub(crate) fn witness(&self, x: Option<&Seq>) -> Option<Seq> {
-        let (k, e) = self.elems.iter().find(|(k, e)| any_written(&[((*k).clone(), (*e).clone())].into(), self.text) && x.is_none_or(|x| !crate::seq_span::overlaps(&x.elems, k, e.span.max(1))))?;
+        let found = self.elems.iter().find(|(k, e)| any_written(&[((*k).clone(), (*e).clone())].into(), self.text) && x.is_none_or(|x| !crate::seq_span::overlaps(&x.elems, k, e.span.max(1))));
+        if let (None, Some(p)) = (&found, &self.part) {
+            p.of.miss(|m| m.more |= !m.any());
+        }
+        let (k, e) = found?;
         Some(Seq::new(self.text, Meta::default(), [(k.clone(), e.clone())].into()))
     }
     /// The placement (§6), cached from `LIN_MIN` records.
@@ -185,10 +204,10 @@ impl Seq {
         if let Some(l) = self.lin.get() {
             return l.clone();
         }
-        // over records held in part a whole pass is wrong: a miss (of every record unless what
-        // else was missed may let the next run follow instead)
+        // over records held in part a whole pass is wrong: a miss of the placement, unless what
+        // else was missed may let the next run follow instead
         if let Some(p) = &self.part {
-            p.whole_pass();
+            p.of.miss(|m| m.place |= !m.any());
         }
         let l = Arc::new(Lin::build(&self.elems, self.text));
         if self.elems.len() >= LIN_MIN {
@@ -203,17 +222,29 @@ impl Seq {
     /// Caches `l` as the placement (`None`: drops it).
     pub(crate) fn set_lin(&mut self, l: Option<Arc<Lin>>) {
         self.lin = OnceLock::new();
-        self.part = l.as_ref().and_then(|l| l.partial().cloned());
         if let Some(l) = l {
             let _ = self.lin.set(l);
         }
     }
-    /// The handle a placement held in part notes its misses in.
-    fn part(&self) -> Option<Arc<Partial>> {
-        self.part.clone()
+    /// Held in part from now on as the state's collection `id`, none of it loaded; or (`None`) whole.
+    pub(crate) fn set_part(&mut self, id: Option<u32>) {
+        self.part = id.map(|id| Box::new(Part::new(id)));
+    }
+    /// Whose misses are noted of it, if it is held in part, and what is loaded.
+    pub(crate) fn part_mut(&mut self) -> Option<&mut Part> {
+        self.part.as_deref_mut()
+    }
+    pub(crate) fn held_in_part(&self) -> Option<Of> {
+        self.part.as_ref().map(|p| p.of)
+    }
+    /// A miss unless every record is loaded.
+    pub(crate) fn every(&self) {
+        if let Some(p) = &self.part {
+            p.of.miss(|m| m.all = true);
+        }
     }
     /// The records, misses noted outside the pages loaded.
-    fn covered(&self) -> Covered<'_> {
+    pub(crate) fn covered(&self) -> Covered<'_> {
         Covered { elems: &self.elems, part: self.part.as_deref() }
     }
     /// Whether a record holds element `d` (a write of it), a miss noted outside the pages loaded.
@@ -222,7 +253,7 @@ impl Seq {
     }
     /// Whether the record lookup of `d` is outside the pages loaded (a miss noted).
     fn uncovered(&self, d: &Dot) -> bool {
-        self.part.as_ref().is_some_and(|p| !p.covers(d, d))
+        self.part.as_ref().is_some_and(|p| !p.span(d, d))
     }
     /// Whether a cached placement is held and equals a whole pass (tests).
     #[cfg(any(test, fuzzing))]
@@ -481,27 +512,27 @@ fn join_flag(se: &mut SeqElem, d: Option<(Stamp, bool)>, u: Option<char>, ch: &m
 }
 
 /// The records of a sequence whose placement is held in part: a lookup outside the pages
-/// loaded is a miss (`seq_lin::Partial`).
-struct Covered<'a> {
+/// loaded is a miss (`recs::asking`).
+pub(crate) struct Covered<'a> {
     elems: &'a Elems,
-    part: Option<&'a Partial>,
+    part: Option<&'a Part>,
 }
 
 impl Recs for Covered<'_> {
     fn find(&self, d: &Dot) -> Option<(&Dot, &SeqElem)> {
-        if self.part.is_some_and(|p| !p.covers(d, d)) {
+        if self.part.is_some_and(|p| !p.span(d, d)) {
             return None;
         }
         crate::seq_span::find(self.elems, d)
     }
     fn starting(&self, a: &Dot, b: &Dot) -> Option<Vec<(&Dot, &SeqElem)>> {
-        if self.part.is_some_and(|p| !p.covers(a, b)) {
+        if self.part.is_some_and(|p| !p.span(a, b)) {
             return None;
         }
         Some(self.elems.range(a..=b).collect())
     }
     fn get(&self, d: &Dot) -> Option<&SeqElem> {
-        if self.part.is_some_and(|p| !p.covers(d, d)) {
+        if self.part.is_some_and(|p| !p.span(d, d)) {
             return None;
         }
         self.elems.get(d)
@@ -512,14 +543,16 @@ impl Recs for Covered<'_> {
 /// where the state's records start (ranges of the state are first split at its bounds), so each
 /// piece meets one state record of its own span, or none.
 pub(crate) fn join_elems(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Changes) {
-    let part = s.part();
-    let part = part.as_deref();
+    d.every();
+    let held = s.part.take();
+    let part = held.as_deref();
     // how the cached placement follows each record, decided before that record joins
     let mut plans = s.lin.get().map(|_| Vec::with_capacity(d.elems.len()));
     // a plan failing on a placement held in part: the rest are still planned (and the plans then
     // dropped), so one run notes every record's misses, not a run per record
     let mut failed = false;
     for (dot, de) in d.elems {
+        part.iter().for_each(|p| _ = p.span(&dot, &nth(&dot, de.span.max(1) - 1)));
         let n = plans.as_ref().map_or(0, Vec::len);
         if let (Some(ps), Some(l)) = (plans.as_mut(), s.lin.get()) {
             let ok = l.plan(&Covered { elems: &s.elems, part }, &dot, &de, ps);
@@ -553,20 +586,21 @@ pub(crate) fn join_elems(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Change
     if !ok {
         s.lin.take();
     }
+    s.part = held;
 }
 
-/// Follows a copy of `lin` through joining `d` into a copy of the records of `s`: whether it
+/// Follows a copy of the placement of `s` through joining `d` into a copy of its records: whether it
 /// followed. A placement held in part notes its misses and its work, the plan of each of `d`'s
 /// records included.
-pub(crate) fn dry_follow(s: &Seq, d: &Seq, lin: Arc<Lin>) -> bool {
+pub(crate) fn dry_follow(s: &Seq, d: &Seq) -> bool {
+    let lin = s.lin();
     if d.text != s.text || d.meta.reset.is_some() {
         return false;
     }
     if let Some(p) = lin.partial() {
-        p.with(|m| m.work += d.elems.len().max(1));
+        p.worked(d.elems.len().max(1));
     }
     let mut t = s.clone();
-    t.set_lin(Some(lin));
     join_elems(&mut t, d.clone(), s.meta.reset.as_ref(), &mut Changes::new());
     t.lin.get().is_some()
 }
@@ -705,7 +739,7 @@ pub(crate) fn inner_max(s: &Seq, valued: bool) -> Option<Stamp> {
     if let Some(p) = &s.part
         && s.lin.get().is_none_or(|l| l.p.len() > 0)
     {
-        p.all();
+        p.of.miss(|m| m.all = true);
     }
     let mut m: Option<Stamp> = None;
     for (d, e) in &s.elems {
@@ -737,7 +771,7 @@ pub(crate) fn has_written(s: &Seq) -> bool {
     if s.lin.get().is_some_and(|l| l.p.shown() > 0) {
         return true;
     }
-    p.all();
+    p.of.miss(|m| m.more = true);
     false
 }
 
@@ -762,7 +796,7 @@ pub(crate) fn has_records(s: &Seq) -> bool {
     if let Some(l) = s.lin.get() {
         return l.p.len() > 0;
     }
-    p.all();
+    p.of.miss(|m| m.more = true);
     false
 }
 
@@ -961,7 +995,7 @@ pub(crate) fn fit_embedding(s: &mut Seq, r: &Register) -> bool {
     let Some(w) = &r.write else { return false };
     let Some(src) = Source::derived(w.stamp.dot.clone()) else { return false };
     let range = Dot::new(src.clone(), 0)..=Dot::new(src, u64::MAX);
-    if !s.text || s.elems.range(range.clone()).next().is_none() {
+    if !s.text || s.elems().range(range.clone()).next().is_none() {
         return false;
     }
     let emb = embed_text(r);

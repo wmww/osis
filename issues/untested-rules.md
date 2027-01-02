@@ -20,7 +20,7 @@ Keys, words, validity and snapshots wait for issues/design-pass.md:
 The rest:
 - `retention/freed.rs` `lost`: as a node loses read, a piece of a large value that something left of the thing still links is not released. At risk: the value in a copy it retains.
 - `retention/pending.rs` `stripped_joined`: a part whose purge fell while it waited is fetched again.
-- osis-crdt's `Fragment::read_needs`, which the engine's references rest on: another record of the key that the delta does not name (`joined_with_another` of what is held), and an element loaded below a key that names a reference (`ReadNeeds::Any`). Gone once notes/engine-paged-design.md is built.
+- osis-crdt's `View::context` (page_view.rs): what a page two levels down is read below, the outer page's part of it. Left out, no test fails: who reads a state so asks for its writes alone.
 - `closure/mod.rs` `judge`: only a thing held read reaches by its strongs. Without it a thing may stay that nothing read here holds; only one pending on a fork tells the difference.
 - `retention/bounds.rs` `copied_in`: a header forgotten while a snapshot with a false copy of its writes stays has that copy placed again.
 - Caches damaged on disk and rebuilt at an open; a fault at a step's own end, outside any unit's work.

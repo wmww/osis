@@ -193,8 +193,7 @@ impl View {
         self.read(|j| {
             let mut bound = max.map(super::pages::Budget::new);
             let Some(mut o) = j.open(tid, ak, &mut bound)? else { return Ok(None) };
-            j.ensure_path(tid, ak, &mut o, &path, &mut bound)?;
-            Ok(o.f.read_at(&path))
+            j.ask(tid, ak, &mut o, &mut bound, |f| f.read_at(&path))
         })
     }
 
@@ -207,7 +206,11 @@ impl View {
         let path = super::read::lookup_path(&self.of.st, tid, path)?;
         self.read(|j| {
             let Some(mut o) = j.open(tid, ak, &mut None)? else { return Ok(None) };
-            j.read_range(tid, ak, &mut o, &path, r)
+            j.ask(tid, ak, &mut o, &mut None, |f| {
+                let s = f.at(&path)?;
+                let dots = s.visible_range(r.clone())?;
+                (!dots.is_empty() || s.present()).then(|| s.read_elems(&dots)).flatten()
+            })
         })
     }
 
@@ -446,8 +449,8 @@ impl Engine {
 /// Whether the state of `(tid, ak)` is present, whatever its size: what is held of it is one body as it came, or a skeleton and a
 /// page at a time (notes/decode-bounds.md).
 fn present(j: &mut Judge<'_, '_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let Some(o) = j.open(tid, ak, &mut None)? else { return Ok(false) };
-    j.present(tid, ak, &o)
+    let Some(mut o) = j.open(tid, ak, &mut None)? else { return Ok(false) };
+    j.ask(tid, ak, &mut o, &mut None, Fragment::present)
 }
 
 const _: fn() = || {

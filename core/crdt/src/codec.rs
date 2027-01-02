@@ -5,6 +5,7 @@
 //! collection holds is sorted and distinct (`Order`), and nothing is carried that its own
 //! pruning drops (`prune_stable`).
 
+use crate::recs::Recs;
 use crate::error::Error;
 use crate::fragment::{Bag, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots};
 use crate::page::{PageError, PageParams, PageSink, PageSource, Paged};
@@ -310,7 +311,7 @@ fn each_page(cx: &mut Enc, f: &Fragment, each: &mut dyn FnMut(&mut Enc, &Fragmen
 fn encode_elems(cx: &mut Enc, out: &mut Vec<u8>, f: &Fragment) -> Result<(), Error> {
     let mut p = Pager::of(cx, false);
     each_page(cx, f, &mut |cx, f| {
-        let elems: &BTreeMap<Dot, Elem> = match f {
+        let elems: &Recs<Dot, Elem> = match f {
             Fragment::Bag(b) => &b.elems,
             Fragment::Set(s) => &s.elems,
             _ => return Err(Error::Mismatch("elements of a bag or set")),
@@ -844,7 +845,7 @@ fn decode_meta(cx: &mut Dec, r: Item, w: Item) -> Result<Meta, Error> {
 }
 
 /// Bag or set elements into `out`.
-fn decode_elem_items(cx: &mut Dec, items: List, out: &mut BTreeMap<Dot, Elem>, order: &mut Order) -> Result<(), Error> {
+fn decode_elem_items(cx: &mut Dec, items: List, out: &mut Recs<Dot, Elem>, order: &mut Order) -> Result<(), Error> {
     for e in items {
         let Some([d, r, f]) = as_array(e)?.tuple() else { return Err(Error::Malformed("element")) };
         let dot = cx.dot(d)?;

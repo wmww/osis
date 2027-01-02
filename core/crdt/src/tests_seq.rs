@@ -1125,7 +1125,7 @@ fn each_element_of_a_split_range_record_dies_at_its_own_delete() {
         let mut before = at.winners();
         before.extend(y.winners());
         let after = joined(&st, &y);
-        let won = joined(&at, &y).winners();
+        let won = crate::testutil::joined(&at, &y).winners();
         let dead = before.minus(&won);
         let mut by = crate::tests_winners::held_of_writes(&[&before, &won]);
         let item = Dot::new(source(&MSource::session(1, 0)), hit as u64 + 1);
@@ -1152,7 +1152,7 @@ fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
     let mut before = at.winners();
     before.extend(y.winners());
     let after = joined(&state, &y);
-    let dead = before.minus(&joined(&at, &y).winners());
+    let dead = before.minus(&crate::testutil::joined(&at, &y).winners());
     assert_eq!(dead.iter().map(|w| w.kind).collect::<Vec<_>>(), vec![crate::winners::Kind::Pos], "the move dies");
     let w = dead.first().unwrap();
     let mut winning = crate::tests_winners::held_of_writes(&[&before, &after.winners()]);

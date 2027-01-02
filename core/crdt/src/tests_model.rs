@@ -872,7 +872,7 @@ fn implied_creation_pos_decodes_back() {
         (Eid::new(d.clone(), Some(osis_base::Value::Int(0))), Entry { reset: None, frag: text(created), created: Some(st(5, &s1, 1)) }),
         (Eid::new(d, Some(osis_base::Value::Int(1))), Entry { reset: None, frag: text(moved), created: None }),
     ]);
-    let f = Fragment::Map(Map::new(Meta::default(), entries));
+    let f = Fragment::Map(Map::new(Meta::default(), entries.into()));
     let mut pruned = f.clone();
     pruned.prune(None, &mut crate::Changes::new());
     assert_eq!(pruned, f, "canonical");
