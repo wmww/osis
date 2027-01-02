@@ -28,7 +28,7 @@ fn fixed_lengths_and_unknown_cases() {
     let Value::Map(mut f) = CreationRecord::new(actor(1), [4; 32]).to_value() else { panic!() };
     f.insert(Value::Int(9), Value::Int(0));
     assert_eq!(CREATED.decode(&Value::Map(f)).unwrap_err().class(), ErrorClass::BadInput);
-    // Reader defaults: an keys.0 written with only some fields reads with none for the rest.
+    // Reader defaults: a keys.0 written with only some fields reads with none for the rest.
     let k = KEYS.decode(&Value::Map(osis_base::ValueMap::new())).unwrap();
     assert_eq!(k, Keys::default());
 }

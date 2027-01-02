@@ -40,7 +40,7 @@ pub fn is_content(ak: &str) -> bool {
 
 /// Whether `ak` is a core schema key by its form (`Ak::core`).
 pub fn is_core_key(ak: &str) -> bool {
-    osis_base::Ak::new(ak).is_ok_and(|a| a.core())
+    Ak::new(ak).is_ok_and(|a| a.core())
 }
 
 /// `created.0`: the creation record (spec/wire.md §3).
@@ -270,12 +270,7 @@ impl FromIterator<(Ak, RetentionEntry)> for RetentionSetting {
 /// What `retention^.0` value `v` sets (spec/history.md §3): `None` (no setting) if it does not
 /// read as the type (a key that is no AK among them) or is over the bounds.
 pub fn retention_setting(v: &Value) -> Option<RetentionSetting> {
-    RetentionSetting::from_value(v).ok().filter(setting_fits)
-}
-
-/// Whether `s` is within the bounds of one `retention^.0` delta.
-fn setting_fits(s: &RetentionSetting) -> bool {
-    s.rules.len() <= osis_base::format::MAX_RETENTION_ENTRIES
+    RetentionSetting::from_value(v).ok().filter(|s| s.rules.len() <= osis_base::format::MAX_RETENTION_ENTRIES)
 }
 
 codec_struct! {

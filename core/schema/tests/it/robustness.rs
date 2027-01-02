@@ -8,7 +8,6 @@ use osis_schema::*;
 use super::{app, err};
 use std::collections::{BTreeMap, BTreeSet};
 
-
 // spec/data-model.md §3: wrappers take int or float; a self-referential wrapper with a default
 // is an error, not unbounded recursion while typing the default.
 #[test]

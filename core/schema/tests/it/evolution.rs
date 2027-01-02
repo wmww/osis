@@ -18,7 +18,6 @@ aspect n:tree.0: tree;
 ephemeral signal n:sig+~0: int;
 ";
 
-
 /// Rules broken by version 2 of BASE with `from` replaced by `to`.
 fn rules(from: &str, to: &str) -> Vec<Rule> {
     assert!(BASE.contains(from), "{from}");

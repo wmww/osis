@@ -75,7 +75,7 @@ impl Type {
         Type::Named(n.to_string(), Vec::new())
     }
     /// `option<T>` = `enum { none 0, some 1 (T) }`.
-    pub fn option_body(t: Type) -> Type {
+    pub(crate) fn option_body(t: Type) -> Type {
         let mut cases = BTreeMap::new();
         cases.insert(0, Case { name: "none".into(), payload: None, doc: None });
         cases.insert(1, Case { name: "some".into(), payload: Some(t), doc: None });

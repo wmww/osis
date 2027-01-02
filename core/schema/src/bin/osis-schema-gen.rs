@@ -10,7 +10,7 @@ fn run() -> Result<(), Error> {
     let (mut input, mut output) = (None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "-o" => output = args.next(),
+            "-o" if output.is_none() => output = Some(args.next().ok_or_else(|| Error::Io("-o takes a file".into()))?),
             _ if input.is_none() && !a.starts_with('-') => input = Some(a),
             _ => return Err(Error::Io(format!("unexpected argument {a}"))),
         }
