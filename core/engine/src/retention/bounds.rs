@@ -436,6 +436,10 @@ fn tag(f: Form) -> [u8; 2] {
 
 /// What held valid body `x` of `(tid, ak)` gives the held writes in form `f`: its part read
 /// whole (a judgment walks it a fixed number of times, `winners_of`).
+///
+/// Invariant: a write ends with its own delta (spec/crdt.md §4.7), not with a snapshot carrying it, whose expiry, or want of one,
+/// is its writer's claim: else a copy kept too long dates what it replaced, which reads again, and history loses it. So what a
+/// snapshot gives changes with the headers held of what it carries (`copied_in`).
 fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Result<Option<(osis_crdt::Body, osis_crdt::BodyWrites)>> {
     let Some(xai) = held_part(tx.core, x, tid, ak) else { return Ok(None) };
     let Some((ts, snap)) = tx.core.ix.commits.get(x).map(|m| (m.view.ts, m.header.kind.is_compaction())) else { return Ok(None) };
@@ -443,7 +447,24 @@ fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Re
     drop(osis_base::costs::span("deaths: a body"));
     osis_base::costs::count("death walks", 1);
     let ends = tx.core.ix.commits.get(x).and_then(|m| m.header.ends(xai));
-    Ok(Some((osis_crdt::Body { c: *x, ts, snap, ends }, osis_crdt::BodyWrites::of(&frag, !f.1))))
+    let mut writes = osis_crdt::BodyWrites::of(&frag, !f.1);
+    if snap && expiring_held(tx.core, tid, ak) {
+        writes = writes.ending(|d| tx.core.write_expiry(tid, ak, d));
+    }
+    Ok(Some((osis_crdt::Body { c: *x, ts, snap, ends }, writes)))
+}
+
+/// The held snapshots of `(tid, ak)` that carry writes of a delta of changed commit `c` which ends otherwise than they do: what
+/// they give the held writes changes as its header comes or goes (`body_writes`).
+fn copied_in(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+    let Some(m) = core.ix.commits.get(c).or_else(|| core.ix.commits.was(c)) else { return Vec::new() };
+    let Some(ends) = m.aspect(tid, ak).map(|ai| m.header.ends(ai)) else { return Vec::new() };
+    let on = |s: &CommitId| core.ix.commits.get(s).and_then(|m| Some(m.header.ends(m.aspect(tid, ak)?)));
+    // (an honest snapshot ends with what it carries: none is looked for where none ends otherwise)
+    if core.held_snapshots(&(*tid, ak.clone())).all(|s| on(&s.1).is_none_or(|e| e == ends)) {
+        return Vec::new();
+    }
+    super::snapshot::carriers(core, c, &m.view).into_iter().map(|w| w.0).filter(|s| on(s).is_some_and(|e| e != ends)).collect()
 }
 
 /// Brings the held writes of value aspect `(tid, ak)` (`osis_crdt::Held`: every write its held
@@ -500,8 +521,9 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     }
     let (commits, rewritten): (BTreeSet<CommitId>, BTreeSet<CommitId>) = {
         let from = from.unwrap_or_default();
-        let re = tx.core.work.dating.rewritten_since(&k, from);
+        let mut re = tx.core.work.dating.rewritten_since(&k, from);
         let mut all = tx.core.ix.commits.changed_from(from.log, tid, ak);
+        re.extend(all.iter().flat_map(|c| copied_in(tx.core, c, tid, ak)));
         all.extend(re.iter().copied());
         (all, re)
     };
@@ -668,6 +690,14 @@ fn built_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, bodies: &[CommitId]) -> Result<
         h.update(&(b.len() as u64).to_be_bytes()).update(b);
     };
     field(&mut h, format!("{tid:?} {ak:?}").as_bytes());
+    if expiring_held(tx.core, tid, ak) {
+        // what a snapshot's copies end by
+        for c in bodies {
+            let ends = tx.core.ix.commits.get(c).and_then(|m| Some(m.header.ends(m.aspect(tid, ak)?)));
+            field(&mut h, &c.0);
+            field(&mut h, format!("{ends:?}").as_bytes());
+        }
+    }
     for c in bodies {
         let Some(f) = form(tx.core, c, tid, ak) else { continue };
         if let Some(ai) = held_part(tx.core, c, tid, ak) {

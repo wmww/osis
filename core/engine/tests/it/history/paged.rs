@@ -205,8 +205,7 @@ impl Story {
         }
         // many aspects at once, each a story of its own: what a commit costs is mostly the same whatever it writes
         let t = run.p.things[THING];
-        // (not where history is kept: issues/false-copy-dates-a-write.md)
-        let lied = (self.pick)(30) == 0 && !self.history;
+        let lied = (self.pick)(30) == 0;
         if let Some((v, n)) = named(self).and_then(|v| Some((v.clone(), run.p.values.get(&v)?))).filter(|(_, n)| lied && !n.on.1.ephemeral()) {
             let on = ON.into_iter().find(|a| *a == n.on.1.as_str()).unwrap();
             let PathOp { path, .. } = self.op(run.lp.peers[who as usize].engine.get_full(&t, &n.on.1).unwrap().as_ref());

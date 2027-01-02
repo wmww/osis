@@ -107,11 +107,16 @@ fn a_snapshot_claiming_all_to_come_hides_nothing() {
 }
 
 // spec/crdt.md §4.7, §4.8: a write ends with its own delta, also where a snapshot without an expiry carries a copy of it. So it
-// replaces nothing that lasts.
+// replaces nothing that lasts, whichever of the two a node has first (the last write, which ends, has what died kept from the
+// first commit on, where the newest comes first).
 #[test]
-#[ignore = "issues/false-copy-dates-a-write.md"]
-fn repro_a_lasting_copy_of_an_expiring_write_replaces_what_lasts() {
+fn a_lasting_copy_of_an_expiring_write_replaces_nothing_that_lasts() {
+    let set = |who: Who, n| who.write(LINKS, None, vec![], Op::Set(Value::Int(n)));
     let brief = C.write(LINKS, Some("brief"), vec![], Op::Set(Value::Int(1))).expiring(HOUR);
-    let copy = A.misquotes("brief", A.write(LINKS, None, vec![], Op::Set(Value::Int(1))));
-    check(&play(&[A.keeps(u64::MAX), A.write(LINKS, None, vec![], Op::Set(Value::Int(0))), brief, copy]), |_| {});
+    let copy = A.misquotes("brief", set(A, 1));
+    for last in [None, Some(set(B, 2).expiring(HOUR))] {
+        let steps: Vec<Step> = [A.keeps(u64::MAX), set(A, 0), brief.clone(), copy.clone()].into_iter().chain(last).collect();
+        // (debug builds date each body by the state too)
+        check(&play(&steps), |_| {});
+    }
 }

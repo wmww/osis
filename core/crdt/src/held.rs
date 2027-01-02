@@ -36,9 +36,10 @@
 //! and ten times that at 10,000, for each write to an aspect that keeps history: felt from some
 //! 100 commits of a text on. A join into the kept rows costs 0.1 to 0.4 ms at every size.
 //!
-//! Lifetimes (§4.8: only a superseder lasting at least as long counts). A write lasts as long as
-//! the longest body holding it (`End`: its expiry, `None` lasting); each body dates it at the
-//! body's own end (a body is judged as lasting as long as it does, spec/history.md §1). A
+//! Lifetimes (§4.8: only a superseder lasting at least as long counts). A body holds a write until
+//! the end of the write's own delta, where that is known (`BodyWrites::ending`), else its own, and
+//! dates it at that end (`End`: an expiry, `None` lasting; a body is judged as lasting as long as
+//! it does, spec/history.md §1). A write lasts as long as the longest of these. A
 //! point's writes lie by kind, then end, then stamp, and its tops keep each kind's greatest per
 //! end, so the walks above read a class of writes lasting long enough as they read a kind: a
 //! lasting write's death reads only lasting writes, whatever expiring ones lie between.
@@ -162,12 +163,20 @@ fn put_end(out: &mut Vec<u8>, e: End) {
 pub struct BodyWrites {
     held: Winners,
     wins: Winners,
+    /// The ends of the writes that end otherwise than the body, by their own dots.
+    ends: BTreeMap<Dot, End>,
 }
 
 impl BodyWrites {
     /// Of fragment `f`; `dates`: whether the body is dated by its winners (it holds its values).
     pub fn of(f: &Fragment, dates: bool) -> BodyWrites {
-        BodyWrites { held: f.held_writes(), wins: if dates { f.winners() } else { Winners::default() } }
+        BodyWrites { held: f.held_writes(), wins: if dates { f.winners() } else { Winners::default() }, ends: BTreeMap::new() }
+    }
+    /// Each write ending as `own` says its delta does, whichever body holds it (spec/crdt.md §4.7); where that is not known
+    /// (`None`), as the body does.
+    pub fn ending(mut self, own: impl Fn(&Dot) -> Option<End>) -> BodyWrites {
+        self.ends = self.held.iter().filter_map(|w| Some((w.stamp.dot.clone(), own(&w.stamp.dot)?))).collect();
+        self
     }
     /// Of a set of writes alone: no body winning them.
     #[cfg(test)]
@@ -776,8 +785,8 @@ struct At {
 /// bucket on its elements.
 #[derive(Default)]
 struct Own {
-    points: Vec<(Pos, Kind, Stamp, bool)>,
-    buckets: BTreeMap<Pos, Vec<(u64, Kind, Stamp, bool)>>,
+    points: Vec<(Pos, Kind, Stamp, InBody)>,
+    buckets: BTreeMap<Pos, Vec<(u64, Kind, Stamp, InBody)>>,
 }
 
 /// Bytes of a body's own writes per row (`L` rows): one row per write at 0; unbounded, a row
@@ -1393,10 +1402,11 @@ impl<R: Rows> Held<R> {
         let mut own = Own::default();
         for won in w.held.iter() {
             let pos = pos_of(&won.path);
-            let wins = w.wins.contains(&won);
+            let ends = w.ends.get(&won.stamp.dot).copied().unwrap_or(b.ends);
+            let held = InBody { body: Body { ends, ..*b }, wins: w.wins.contains(&won) };
             match item_of(&pos) {
-                Some((bucket, ctr)) => own.buckets.entry(bucket.to_vec()).or_default().push((ctr, won.kind, won.stamp, wins)),
-                None => own.points.push((pos, won.kind, won.stamp, wins)),
+                Some((bucket, ctr)) => own.buckets.entry(bucket.to_vec()).or_default().push((ctr, won.kind, won.stamp, held)),
+                None => own.points.push((pos, won.kind, won.stamp, held)),
             }
         }
         self.rows.put(&body_key(&b.c), tag)?;
@@ -1437,6 +1447,8 @@ impl<R: Rows> Held<R> {
     /// Body `b`, joined before, leaves: its writes are those its join kept.
     pub fn leave(&mut self, b: &Body) -> Result<(), R::Err> {
         let mut own = Own::default();
+        // (how it held them is not read)
+        let held = InBody { body: *b, wins: false };
         let from = own_key(&b.c, None);
         for (k, v) in self.rows.scan(&from, &end_of(&from), usize::MAX)? {
             let mut r = Rd(&v);
@@ -1450,11 +1462,11 @@ impl<R: Rows> Held<R> {
                 }
                 rec.u8()?;
                 if point {
-                    own.points.push((pos, kind_of(rec.u8()?)?, rec.stamp()?, false));
+                    own.points.push((pos, kind_of(rec.u8()?)?, rec.stamp()?, held));
                     rec.end()?;
                 } else {
                     let Some(d) = pos.last().and_then(Step::bucket) else { return Err(Corrupt("held writes: not a bucket").into()) };
-                    let cells = Bucket::decode(rec.0, &d.src)?.cells().map(|(ctr, k, _)| (ctr, k.0, k.1.clone(), false)).collect();
+                    let cells = Bucket::decode(rec.0, &d.src)?.cells().map(|(ctr, k, _)| (ctr, k.0, k.1.clone(), held)).collect();
                     own.buckets.insert(pos, cells);
                 }
             }
@@ -1528,14 +1540,14 @@ impl<R: Rows> Held<R> {
         // the kinds and ends whose greatest write left a position
         let mut recount: BTreeSet<(Pos, Kind, End)> = BTreeSet::new();
         let mut moved: BTreeSet<Moved> = BTreeSet::new();
-        for (pos, kind, stamp, wins) in own.points {
+        for (pos, kind, stamp, held) in own.points {
             let (was, old) = match self.point(&pos, kind, &stamp)? {
                 Some((e, c)) => (Some(e), Some(c)),
                 None => (None, None),
             };
             let mut new = old.clone().unwrap_or_default();
             if join {
-                new.add(InBody { body: *body, wins });
+                new.add(held);
             } else {
                 new.bodies.retain(|h| h.body.c != body.c);
             }
@@ -1592,11 +1604,11 @@ impl<R: Rows> Held<R> {
             let mut bucket = self.bucket(pos)?;
             let before = bucket.top().cloned();
             let mut changed = false;
-            for (ctr, kind, stamp, wins) in cells {
+            for (ctr, kind, stamp, held) in cells {
                 let old = bucket.get(*ctr, *kind, stamp).cloned();
                 let mut new = old.clone().unwrap_or_default();
                 if join {
-                    new.add(InBody { body: *body, wins: *wins });
+                    new.add(*held);
                 } else {
                     new.bodies.retain(|h| h.body.c != body.c);
                 }

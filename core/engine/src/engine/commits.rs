@@ -459,6 +459,10 @@ impl Commits {
         osis_base::costs::count("commits log entries read", self.touched.len() as u64);
         self.touched.keys().map(|c| (c, self.base.get(c).map(|m| &**m))).collect()
     }
+    /// Commit `c` as it was before the running transaction.
+    pub fn was(&self, c: &CommitId) -> Option<&Meta> {
+        self.base.get(c).map(|m| &**m)
+    }
     /// The commits the running transaction changed.
     pub fn logged(&self) -> Vec<CommitId> {
         self.touched.keys().copied().collect()
