@@ -14,4 +14,6 @@
 - **1 and 2**: a stored state held in part says so (`recs::Part`). What is cut from a state does not: `Fragment::reach`, `part_at`, `positions_at`, `Seq::footprint`, and `each_piece` give a plain `Fragment`, which answers "absent" for what was left out. Which of them may be asked what is kept right by comments. They are cut for a join alone, and `tests_model::reach_holds_the_change` holds them to it. Who goes around the mark: `of_loaded` and `loaded`.
 - **4**: `Fragment::remove_gone_at` is a shortcut for a join of all bodies, with its exceptions.
 
+- **2**: a page of what lies in an entry does not know the entry's other records (issues/a-false-copy-unsettled-in-pages.md).
+
 No mark ends the second assumption: a piece held in part still has to be read below its path from the root. Nor the fourth for `remove_gone_at`, where only a rebuild is exact.

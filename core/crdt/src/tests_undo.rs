@@ -259,7 +259,7 @@ fn a_value_of_another_shape_comes_back() {
             };
             let (undone, u, r) = back(&now, &before, &d, 2, range);
             assert_eq!(undone.read(), Some(was.clone()), "{ops:?}");
-            // (issues/redo-of-two-writes-at-a-key.md)
+            // (issues/undo-of-two-writes-at-a-key.md)
             if ops.len() == 1 {
                 assert_eq!(back(&undone, &now, &u, 3, r).0.read(), now.read(), "{ops:?} on {was:?}, redone");
             }

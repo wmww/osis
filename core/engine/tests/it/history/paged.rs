@@ -92,6 +92,20 @@ fn an_undo_at_a_key_put_by_two_at_once() {
     check(&play(&steps), |n| assert_eq!(n.value(THING, ON[0]), Some(Value::Map([(s("k"), Value::Int(2))].into()))));
 }
 
+// spec/history.md §14, spec/crdt.md §5.6: two put at a key at once, and one of the two ends. What replaces the value in one commit writes into
+// the lasting record and takes the other out; undone, the list reads as before.
+#[test]
+#[ignore = "issues/undo-of-two-writes-at-a-key.md"]
+fn an_undo_at_a_key_one_of_whose_records_ends() {
+    let case = |v: &str| Value::Enum(2, Some(Box::new(Value::List(vec![s(v)]))));
+    let at = |who: Who, name, op| who.write(ON[0], Some(name), vec![key("k")], op);
+    let over = B.write(ON[0], Some("over"), vec![], Op::Set(Value::Map([(s("k"), Value::Enum(0, None))].into())));
+    let before = vec![A.keeps(u64::MAX), at(B, "one", Op::Put(Value::Enum(1, None))), at(C, "two", Op::Put(case("x"))).expiring(DAY)];
+    let was = std::cell::RefCell::new(None);
+    check(&play(&before), |n| *was.borrow_mut() = n.value(THING, ON[0]));
+    check(&play(&[before, vec![over, B.undoes("over")]].concat()), |n| assert_eq!(n.value(THING, ON[0]), *was.borrow()));
+}
+
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
 #[test]
 fn a_false_copy_in_a_fill() {
