@@ -26,7 +26,7 @@ When a later revoke takes away the request's role, the purge falls, and the body
 
 What users can see of this:
 - A delete by someone later revoked, which the revoker had not received, is undone.
-- One that a third party with the role had received in time stands on its vouch (notes/vouches.md), as a message does.
+- One that a third party with the role had received in time stands on its vouch (notes/permissions.md, When a role ends), as a message does.
 - Until it is revoked, an admin key can delete for good anything it reaches.
 
 How the engine does it: notes/engine-retention.md. What changes with vision's Purge: issues/purge-history-expiry.md.

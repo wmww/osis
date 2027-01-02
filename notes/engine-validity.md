@@ -1,7 +1,7 @@
 # Engine: validity
 > Summary: How the engine keeps every delta's validity a function of the held commits: judging again, one rebuild path, what snapshots vouch for, bodies whose cover fell, and the reads that can still differ when data was dropped.
 
-**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/revoking.md.
+**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/permissions.md, When a role ends.
 
 - **Hidden** is a third verdict of a part, beside valid and invalid (spec/actors.md §4.3): in no state and no cover, but never dropped for it, as a word may still come. So what a node had stays, whatever becomes of its author's keys.
 - **Re-judging**: a verdict table keyed by held commit (`apply::validity::Table`). The role walk reports the commits whose verdict moved, so a lowering costs nothing per delta it does not reach. Validity never depends on a thing's history setting.

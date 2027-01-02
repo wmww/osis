@@ -551,7 +551,7 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 }
 
 /// Writes all this node owes of keys, then what that makes it owe: successions of actors, seals of their seeds, rotations, then
-/// seals and history (notes/engine-roles.md, Writing). What fails is that thing's alone
+/// seals and history (notes/perm.md, Writing). What fails is that thing's alone
 /// and tried again at the next input's end, and so is what does not come to rest: nothing anyone writes has a node
 /// rotate a thing without end, or stops what it owes of another.
 ///

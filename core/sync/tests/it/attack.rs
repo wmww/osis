@@ -1,5 +1,5 @@
 //! What a hostile outsider, contact or store learns through the product's own steps (spec/sync-opens.md Properties, What a stranger
-//! learns; notes/studies/actor-keys.md, What is wanted 1). Nodes 0 and 1 are of the account A, whose actor is F; node 2 is a contact
+//! learns; notes/permissions.md, The ideas). Nodes 0 and 1 are of the account A, whose actor is F; node 2 is a contact
 //! that writes T with F.
 
 use crate::harness::*;

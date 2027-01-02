@@ -1,4 +1,4 @@
-//! Role flows (spec/permissions.md; notes/engine-roles.md, Writing): grants and revokes with what
+//! Role flows (spec/permissions.md; notes/perm.md, Writing): grants and revokes with what
 //! they write of keys, vouches, links. They build role commits with `Mutation` (`signed` for
 //! whom they are by, `list`, `unchecked` where the may-grant and self-revoke rules decide
 //! authority) and return the commits written. What they write of keys is `crate::keys`' to say.

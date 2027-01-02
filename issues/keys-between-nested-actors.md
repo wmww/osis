@@ -16,7 +16,7 @@ Ann and Olga, admins of X and of Y, put each other out of Y, neither having hear
 ## 2. Who is not behind H may go by whoever was first
 Ben is the only admin of X, and let H in before its keys changed. Mallory, put out of Y by everybody, makes a rival of H's keys from the old ones, or made it before she was put out. Ben hears hers first. Mallory opens all F's later keys, and Olga, who is in, none. A peer that picks what Ben sees can bring it about. Ben's node shows a fork of H's keys, and only his user ends it. Where both come at once, neither opens anything until he picks. Run: `who_is_not_behind_an_actor_seals_to_whoever_was_first_and_to_rivals_together`.
 
-Ben cannot tell: notes/studies/actor-keys.md, The root limit. Where H was let in after its keys changed, no rival from older ones gets a seed, as a grant is to keys (rule 6). Where somebody behind both H and F writes X, they set it right unasked; and an admin of X who can tell ends it for good by letting H in anew.
+Ben cannot tell: notes/impossible.md, Keys that have been replaced. Where H was let in after its keys changed, no rival from older ones gets a seed, as a grant is to keys (rule 6). Where somebody behind both H and F writes X, they set it right unasked; and an admin of X who can tell ends it for good by letting H in anew.
 
 ## 3. Made-up rivals are free to make
 Who is out can make rivals of F's keys from the old ones without end. Each costs those behind F one join, and changes no keys (`a_made_up_rival_changes_no_keys`). Nothing bounds how many: issues/resource-limits.md.

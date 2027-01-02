@@ -423,7 +423,7 @@ fn nothing_by_the_public_counts_once_it_is_revoked() {
     }
 }
 
-// notes/actors.md, The public: whoever acts by its role signs as it, and nobody can tell who. Node 1 writes two things as the public in one run, and node
+// notes/permissions.md, The public: whoever acts by its role signs as it, and nobody can tell who. Node 1 writes two things as the public in one run, and node
 // 3 one of them. Whether what stands in the clear for readers says which texts are by one hand
 #[test]
 fn what_one_writes_as_the_public_is_not_known_for_one_hands() {

@@ -3,13 +3,13 @@
 > Priority: critical
 > Tags: perm, keys, engine, security, spec
 
-An actor's keys are replaced by **successions**; a commit by a replaced key counts where a node had it in time or a **word** speaks for it; who leaves a thing signs a lowering of its own grant, with a list. Rules: spec/actors.md §2 to §5 and §8, spec/validity.md §1. Why they are so: notes/studies/succession-rules.md. The model: core/test/roles-model.
+An actor's keys are replaced by **successions**; a commit by a replaced key counts where a node had it in time or a **word** speaks for it; who leaves a thing signs a lowering of its own grant, with a list. Rules: spec/actors.md §2 to §5 and §8, spec/validity.md §1. Rules that were tried and fell: notes/impossible.md, Keys that have been replaced. The model: core/test/roles-model.
 
 ## Built
 All of spec/actors.md, spec/validity.md and spec/permissions.md, the closing of what one who left may let in by (spec/permissions.md §2.5) among it.
 
 ## Open
-A proposal that would answer 1 and 2 and replace both ideas at the end, with nothing built on it: notes/studies/whose-commit.md.
+The design that answers 1 and 2 and replaces these rules: issues/design-pass.md.
 1. **Named ahead** (critical). Mallory, still in, signs something and shows nobody, and has a word or a list say its name. Once Mallory is out it shows the thing, and that stands everywhere, with no fork: a grant of admin to itself among others. The word is asked whether it is its author's and whether a lowering struck it, but what it names is not asked about what took its author since.
    - engine `attack_fourth::a_word_said_ahead_lets_nobody_back_in`
    - osis-perm `attack_fourth`: `a_grant_named_ahead_falls_with_the_keys_of_who_named_it`, `what_nobody_had_falls_though_it_was_named_ahead` (content), `new_keys_named_ahead_take_nobody_along`
@@ -21,7 +21,7 @@ A proposal that would answer 1 and 2 and replace both ideas at the end, with not
 3. **Lost with who left**: an admin revokes all others, replaces the keys of the thing's actor and leaves by a list that does not name that revoke. The others are back, and nobody in holds the key of an end: 3 of 20,000 honest runs. Where who made the latest rival is gone for good, the others wait for it until a key is due otherwise.
 4. **Two controls that show nothing**: osis-perm's `honest::controls` reads the same with `sides` or `least` of `Rules` off. `live` at full size was not run on these rules.
 5. **Cost**: a commit by each of n keys, where the keys' line and an open fork of them are both long, still costs n² small steps to judge (`counts::many_successions_cost_what_they_weigh` says which). Opening them costs n log n.
-6. **An answer gives a revoked admin its role back**, where its writer had not heard of the revoke and does not name it. That is what a revoke of an admin by somebody unaware does too, with no keys changed (notes/studies/whose-commit.md, What stays wrong): a known loss, not a fault of answers.
+6. **An answer gives a revoked admin its role back**, where its writer had not heard of the revoke and does not name it. That is what a revoke of an admin by somebody unaware does too, with no keys changed (notes/studies/what-stands.md, What users lose): a known loss, not a fault of answers.
 
 ## Thought out, not built
 **For 1, split `roles` from `content` in lists and vouches, and pend on missing `roles`** (reusing `spec/commits.md §2`'s waiting rule for `basis`):

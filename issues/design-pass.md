@@ -56,11 +56,8 @@ This defines the target design for the `osis-perm` and wire format rebuild. Noth
 
 ## Shown or argued impossible
 Read before looking for a rule that keeps all wishes at once:
-- `notes/actors.md`, Where the faults come from, and What no rule can give.
-- `notes/convergence-design.md`, What cannot all hold: four sets of promises.
+- notes/impossible.md: where it all comes from, what no rule can give, and each rule that was tried, with the smallest story against it.
 - `notes/studies/revoke-reach.md`: the three wishes on cancelling replaced data.
-- `git show 9513334515`, What cannot be had: a backdated hostile succession and an honest one look identical to newcomers.
-- `git show 1bd433a115:notes/studies/whose-commit.md`, Attacked: letting arrival time alone make commits count permanently (or until an optional answer) breaks convergence outside forks.
 - `notes/studies/what-stands.md` and `notes/studies/vouching.md`: what of grants/vouches on one thing is proved, and the rules turned down.
 
 ## Deferred (backlog)

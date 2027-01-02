@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, spec, perm, keys
 
-Why such grants are as they are: notes/history-less-grant.md.
+Why such grants are as they are: notes/keys.md, Grants without history.
 
 F is the actor of A, N is granted A without history, and F reads D. N gets the seed of F's current key for read, which opens the seals D's keys had to it, and so D's whole history; where D's key derives from F's, it is that very key, and everything under it since F's keys were last replaced. Only F's earlier keys are kept from N, and not even these where they are written again under A's new key (`Behind::earlier`). That is against "one granted without history reads no commit written before" (spec/keys.md, Properties), read as said of what A's actor reads.
 

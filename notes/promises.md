@@ -57,7 +57,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Permissions (spec/permissions.md, Properties)
 - [who-holds-roles] **A thing never depends on who its actors are**: holds.
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
-- [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
+- [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork.
 - [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
 - [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: broken, simplify-successions (beside a fork, an end of an actor's keys left open to one revoked). (Indirect revocation waiting on downstream rotations is expected by `vision/permissions.md`, Indirect revocation; issues/revoked-party-reads-until-actors-rotate.md.)
 

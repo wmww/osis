@@ -16,8 +16,8 @@ fn a_paired_node_pairs_another() {
     assert_eq!(w.engine(n).settings_thing().unwrap(), w.node(1).account.map(|a| a.thing), "the third node acts for the account");
 }
 
-// spec/keys.md §8, §10, §11, notes/history-less-grant.md (What
-// a newcomer gets): node 0 writes t twice, then grants node 1's account read without
+// spec/keys.md §8, §10, §11, notes/keys.md (Grants
+// without history): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
 #[test]

@@ -1,4 +1,4 @@
-//! What the engine gives perm (notes/engine-roles.md), and perm over it. `Held`: the creation records and the grant writes of
+//! What the engine gives perm (notes/perm.md, The engine), and perm over it. `Held`: the creation records and the grant writes of
 //! the held role commits, by commit and by thing, persistent (a mark is a clone, `Held::restore`),
 //! remembering what moved since perm last took it (`take_moves`). `Perms`: `osis_perm::Perm` over them.
 //!

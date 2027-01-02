@@ -7,9 +7,9 @@ Independent of any osis crate and written from spec/actors.md, spec/validity.md 
 - `case.rs`: acts and words that uphold and strike each other, settled by reasons and then loop by loop (spec/validity.md §1.4, §1.5). It knows nothing of grants or keys.
 - `worlds.rs`: random worlds of anybody's commits at any date.
 - `tests/dated.rs`: what a succession takes by its date (spec/actors.md §4.2): one revoked who replaces its own keys, and an honest succession beside what the old keys made up, of an actor that may only add others too; and what whoever has a link's text does to others as the link. Taking out the act of the date fails the first in a third of the worlds.
-- `tests/public.rs`: what strangers do to a thing by each role of the public, and what a revoke leaves of it (notes/actors.md, The public).
+- `tests/public.rs`: what strangers do to a thing by each role of the public, and what a revoke leaves of it (notes/permissions.md, The public).
 - `tests/sides.rs`: what may be on some side (spec/validity.md §5.3) is never less than a side gives, over all the sides of random worlds; and how often it is more. By hand, past the default worlds: issues/a-chosen-side-outside-the-open-reading.md.
-- `tests/names.rs`: which sets of keys a node goes by. `tests/attack.rs`: small stories by hand, each rule beside its absence (`Off`). `tests/settle.rs`, by hand: people behind actors, honest, and beside somebody who makes things up. Why the rules are so: notes/studies/succession-rules.md.
+- `tests/names.rs`: which sets of keys a node goes by. `tests/attack.rs`: small stories by hand, each rule beside its absence (`Off`). `tests/settle.rs`, by hand: people behind actors, honest, and beside somebody who makes things up. Rules that were tried and fell: notes/impossible.md.
 
 ## Not modelled
 - Snapshots and copies, limits, clocks ahead, the bytes of anything.
