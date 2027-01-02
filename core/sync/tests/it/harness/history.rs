@@ -209,7 +209,7 @@ fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Role>) -> Resu
         let on = |x: &osis_base::Weak| chain || x.0 == t;
         [N::LostAccess, N::OwnWriteInvalid].contains(&k.kind) && k.things.iter().any(on)
     });
-    let new = g.map(|g| grant(g));
+    let new = g.map(grant);
     w.write(i, |e| e.lower(&t, &Lowering { actor, new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
