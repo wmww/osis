@@ -1,9 +1,9 @@
 //! Links (spec/wire.md §10, spec/links.md §1 Link): the canonical layout, caps and the text
 //! form `osis://link/` + unpadded base64url. A link's peers are dial hints (`DialHint`).
 
-use osis_base::base64url;
-use crate::cbor::{get_bytes, get_tid, get_uint, tid};
 use crate::Error;
+use crate::cbor::{get_bytes, get_tid, get_uint, tid};
+use osis_base::base64url;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::MAX_URL_BYTES;
 use osis_base::{ActorKind, ActorRecord, ActingKeySet, Tid, Time, Value};
@@ -44,9 +44,9 @@ impl DialHint {
 
 const MAX_PEERS: usize = 4;
 const MAX_URLS: usize = 4;
-const FORMAT: i64 = 1;
-/// A locator's format (spec/wire.md §10).
-const PUBLIC_FORMAT: i64 = 2;
+/// A share link's format, and a locator's (spec/wire.md §10).
+const SHARE: u64 = 1;
+const LOCATOR: u64 = 2;
 const LINK_PREFIX: &str = "osis://link/";
 /// Far above the largest layout the caps allow.
 const LIMITS: Limits = Limits::new(8, 16 * 1024);
@@ -96,16 +96,16 @@ fn check_url(u: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// A link's format: 1 a share link, 2 a locator (spec/wire.md §10).
+/// A link's format, `SHARE` or `LOCATOR`.
 fn format_of(v: &Value) -> Result<u64, Error> {
     match get_uint(v, "format")? {
-        n @ (1 | 2) => Ok(n),
+        n @ (SHARE | LOCATOR) => Ok(n),
         n => Err(Error::UnknownVersion(n)),
     }
 }
 
 /// `[peer*]`, checked against the caps (spec/wire.md §10).
-pub fn peers_value(peers: &[DialHint]) -> Result<Value, Error> {
+fn peers_value(peers: &[DialHint]) -> Result<Value, Error> {
     if peers.len() > MAX_PEERS {
         return Err(Error::Malformed("more than 4 peers"));
     }
@@ -121,7 +121,7 @@ pub fn peers_value(peers: &[DialHint]) -> Result<Value, Error> {
 }
 
 /// Peers from `[peer*]`, checked against the caps (spec/wire.md §10).
-pub fn peers_from(peers: &[Value]) -> Result<Vec<DialHint>, Error> {
+fn peers_from(peers: &[Value]) -> Result<Vec<DialHint>, Error> {
     if peers.len() > MAX_PEERS {
         return Err(Error::Malformed("more than 4 peers"));
     }
@@ -163,7 +163,7 @@ impl Link {
     pub fn from_value(v: &Value) -> Result<Link, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
         match format_of(items.first().ok_or(Error::Malformed("link"))?)? {
-            1 => Ok(Link::Share(ShareLink::from_value(v)?)),
+            SHARE => Ok(Link::Share(ShareLink::from_value(v)?)),
             _ => Ok(Link::Locator(Locator::from_value(v)?)),
         }
     }
@@ -185,13 +185,13 @@ pub struct Locator {
 
 impl Locator {
     pub fn to_value(&self) -> Result<Value, Error> {
-        Ok(Value::List(vec![Value::Int(PUBLIC_FORMAT), tid(&self.target), peers_value(&self.peers)?, Value::Bool(self.public)]))
+        Ok(Value::List(vec![Value::uint(LOCATOR), tid(&self.target), peers_value(&self.peers)?, Value::Bool(self.public)]))
     }
 
     pub fn from_value(v: &Value) -> Result<Locator, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
         let [f, target, Value::List(peers), Value::Bool(public)] = items.as_slice() else { return Err(Error::Malformed("link")) };
-        if format_of(f)? != 2 {
+        if format_of(f)? != LOCATOR {
             return Err(Error::Malformed("not a locator"));
         }
         Ok(Locator { target: get_tid(target, "link target")?, peers: peers_from(peers)?, public: *public })
@@ -216,7 +216,7 @@ impl ShareLink {
     pub fn to_value(&self) -> Result<Value, Error> {
         let until = self.until.map(|t| i64::try_from(t.0).map(Value::Int)).transpose().map_err(|_| Error::Malformed("link until"))?;
         Ok(Value::List(vec![
-            Value::Int(FORMAT),
+            Value::uint(SHARE),
             Value::bytes(self.seed.expose()),
             tid(&self.target),
             peers_value(&self.peers)?,
@@ -228,7 +228,7 @@ impl ShareLink {
     pub fn from_value(v: &Value) -> Result<ShareLink, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("link")) };
         let (f, rest) = items.split_first().ok_or(Error::Malformed("link"))?;
-        if format_of(f)? != 1 {
+        if format_of(f)? != SHARE {
             return Err(Error::Malformed("not a share link"));
         }
         let [seed, target, Value::List(peers), Value::List(until), Value::Bool(single_use)] = rest else { return Err(Error::Malformed("link")) };

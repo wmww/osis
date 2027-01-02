@@ -2,7 +2,7 @@
 //! the prefix-versus-header agreement check (spec/commits.md §4) and unit wraps (spec/crypto.md §4).
 
 use crate::Error;
-use osis_base::format::{BLOB_FRAMING_VERSION, MAX_BLOB, PREFIX_FIXED_LEN};
+use osis_base::format::{BLOB_FRAMING_VERSION, PREFIX_FIXED_LEN};
 use osis_base::{BlobId, Time};
 use osis_crypto::{CryptoRng, Secret32, decrypt_blob};
 
@@ -30,7 +30,6 @@ impl Class {
             Some(osis_commit::EphClass::Relay) => Class::Relay,
         }
     }
-
 }
 
 /// The clear prefix of a blob: salt, optional expiry, class.
@@ -109,18 +108,6 @@ impl Prefix {
     }
 }
 
-/// A blob as a node that cannot read it sees it: its prefix, or none for an unknown framing version (spec/wire.md
-/// §5: stored and relayed as a blob with no expiry). Checks `MAX_BLOB`.
-pub fn clear_prefix(blob: &[u8]) -> Result<Option<Prefix>, Error> {
-    check_size(blob)?;
-    match Prefix::parse(blob) {
-        Ok(p) if blob.len() >= PREFIX_FIXED_LEN + MIN_CIPHERTEXT => Ok(Some(p)),
-        Ok(_) => Err(Error::Malformed("blob shorter than prefix and tag")),
-        Err(Error::UnknownFraming(_)) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
 /// The prefix salt of a blob whose bytes begin with `head` (at least `SALT_END` of them), or none
 /// for a short head or an unknown framing version.
 pub fn prefix_salt(head: &[u8]) -> Option<[u8; 16]> {
@@ -129,17 +116,6 @@ pub fn prefix_salt(head: &[u8]) -> Option<[u8; 16]> {
 
 /// Where a blob's prefix salt ends: its first `SALT_END` bytes give `prefix_salt`.
 pub const SALT_END: usize = 17;
-
-/// Smallest ciphertext: one padded byte plus the 16-byte tag.
-const MIN_CIPHERTEXT: usize = 17;
-
-/// `Malformed` above `MAX_BLOB` (spec/wire.md §12).
-pub fn check_size(blob: &[u8]) -> Result<(), Error> {
-    if blob.len() > MAX_BLOB {
-        return Err(Error::Malformed("blob above MAX_BLOB"));
-    }
-    Ok(())
-}
 
 /// Encrypts `plaintext` behind `prefix` under a fresh key (spec/crypto.md §4). Returns the blob
 /// key and the blob; `TooLarge` above `MAX_BLOB`.
@@ -213,6 +189,7 @@ pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &Bl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use osis_base::format::MAX_BLOB;
     use osis_crypto::SeededRng;
     use proptest::prelude::*;
 
@@ -249,14 +226,7 @@ mod tests {
         assert!(Prefix::parse(&b).is_err());
         b[0] = 2;
         assert_eq!(Prefix::parse(&b), Err(Error::UnknownFraming(2)));
-        assert_eq!(clear_prefix(&b), Ok(None));
         assert!(Prefix::new([0; 16], Some(Time(0))).is_err());
-        // at most MAX_BLOB bytes
-        let mut big = Prefix::new([0; 16], None).unwrap().to_bytes();
-        big.resize(MAX_BLOB, 0);
-        assert!(clear_prefix(&big).unwrap().is_some());
-        big.push(0);
-        assert_eq!(clear_prefix(&big), Err(Error::Malformed("blob above MAX_BLOB")));
     }
 
     // spec/crypto.md §4, spec/wire.md §5: a framed blob opens with its key; the prefix is
@@ -268,13 +238,11 @@ mod tests {
         let (k, blob) = frame(&p, b"chunk", &mut rng).unwrap();
         assert_eq!(open(&blob, &k).unwrap(), (p, b"chunk".to_vec()));
         assert_eq!(blob_id(&blob).0, osis_base::hash::hash(&blob));
-        assert_eq!(clear_prefix(&blob), Ok(Some(p)));
         let mut t = blob.clone();
         t[20] ^= 1;
         assert!(open(&t, &k).is_err());
         assert!(matches!(frame(&p, &vec![0; MAX_BLOB], &mut rng), Err(Error::TooLarge(_))));
-        assert!(clear_prefix(&vec![1; MAX_BLOB + 1]).is_err());
-        assert!(clear_prefix(&p.to_bytes()).is_err());
+        assert!(open(&p.to_bytes(), &k).is_err(), "no ciphertext");
     }
 
     // spec/commits.md §4: a commit blob's prefix agrees with its header by expiry and class only.

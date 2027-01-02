@@ -3,13 +3,12 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use osis_blob::{Prefix, clear_prefix};
+use osis_blob::Prefix;
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(p) = Prefix::parse(data) {
         assert!(data.starts_with(&p.to_bytes()));
     }
-    let _ = clear_prefix(data);
     if let Ok(p) = osis_crypto::unpad(data) {
         assert_eq!(osis_crypto::pad(p), data);
     }
