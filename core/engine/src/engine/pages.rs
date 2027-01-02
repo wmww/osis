@@ -9,13 +9,10 @@
 //! asks for (`ask`), or all of them (`load_all`) where the whole state is needed.
 
 mod place;
-mod reset;
 mod stored;
 
 use place::{Place, Runs, invalidate_placement, place_whole, placed, write_place, write_placement};
 pub use place::{rebuild_placement, unplaced};
-pub use reset::Reset;
-pub(crate) use reset::{join_reset, joins_by_page};
 pub use stored::StoredPages;
 use super::state::{decode, encode};
 use super::{clear_table, scan_table};
@@ -162,18 +159,14 @@ impl StatePages {
     pub fn note_changes(&self, f: &mut Fragment) {
         self.sets.keys().for_each(|p| f.note_changes(p));
     }
-    /// Whether joining `delta` may reset or hide a paged collection, or write it in another encoding: that is joined a page at a time
-    /// (`join_reset`), and what it covers is not told by its positions.
+    /// Whether joining `delta` may reset or hide a paged collection, or write it in another encoding: what it covers is not told by
+    /// its positions.
     pub fn reached_over(&self, delta: &Fragment) -> bool {
         delta.reaches_over(&self.paths) || self.sets.iter().any(|(p, set)| delta.at_steps(p).is_some_and(|d| d.encoding() != set.enc))
     }
     /// Notes the records `delta` writes in as changed in `f`; whether it writes outside the paged collections' too.
     pub fn note_as_changed(&self, f: &mut Fragment, delta: &Fragment) -> bool {
-        for p in self.sets.keys() {
-            if let (Some(c), Some(d)) = (f.at_steps_mut(p), delta.at_steps(p)) {
-                c.note_as_changed(d);
-            }
-        }
+        self.sets.keys().for_each(|p| f.note_as_changed(p, delta));
         !delta.reduced(&self.paths).nothing_loaded()
     }
     /// Whether every page is loaded into `f`.
@@ -418,6 +411,19 @@ pub fn load_all(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePa
 /// Whether a collection is paged inside another's elements (its path runs through pages).
 fn nested(idx: &StatePages) -> bool {
     idx.sets.keys().any(|p| idx.sets.keys().any(|q| q.len() < p.len() && p.starts_with(q)))
+}
+
+/// Whether `over` joins a page at a time (`osis_crdt::Joined`) into the paged state of reduced
+/// skeleton `s` read without the writes `pre` names: it pages no sequence and no collection inside
+/// another's elements, and every paged collection keeps its encoding.
+pub(crate) fn joins_by_page(idx: &StatePages, s: &Fragment, over: &Fragment, pre: &dyn Fn(&Dot) -> bool) -> bool {
+    if nested(idx) || idx.sets.values().any(is_seq) || !idx.sets.keys().all(|p| over.steps_through(p)) {
+        return false;
+    }
+    let mut j = s.clone();
+    j.remove_gone(pre);
+    j.join(over.clone());
+    idx.sets.iter().all(|(p, set)| j.at_steps(p).is_none_or(|x| x.encoding() == set.enc))
 }
 
 /// Loads the page of `set` holding `d` (the last row at or below it).
@@ -728,13 +734,14 @@ fn relink_prev(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, key: &[u8
 }
 
 /// Rewrites the loaded pages of one collection holding `dots`: splits a page grown past twice
-/// `PAGE_BYTES`, drops an emptied one. `Ok(false)`: an element alone outgrew a page, or a dot's
-/// page is not loaded (write whole).
+/// `PAGE_BYTES`, drops an emptied one. `Ok(false)`: an element alone outgrew a page, a dot's
+/// page is not loaded, or a sequence's record reaches past the page it begins in (where what the next page began with is gone), so
+/// that who loads that one alone would not find it (write whole).
 #[allow(clippy::too_many_arguments)]
 fn rewrite_set(txn: &mut Transaction<'_>, t: Table, kt: Table, set: &mut PageSet, c: &Fragment, nested: &Paths, dots: &BTreeSet<Dot>, shred: Shred) -> Result<bool> {
     let mut dirty: BTreeMap<Vec<u8>, Range> = BTreeMap::new();
     for d in dots {
-        let Some((k, r)) = set.loaded_page(d) else { return Ok(false) };
+        let Some((k, r)) = set.loaded_page(d).filter(|(_, r)| r.1.as_ref().is_none_or(|hi| c.elem_end(d) < *hi)) else { return Ok(false) };
         dirty.insert(k.clone(), r.clone());
     }
     index_keys(txn, kt, set, c, &mut dots.iter(), false)?;
@@ -867,6 +874,10 @@ pub fn evict(idx: &mut StatePages, f: &mut Fragment) {
     *f = f.reduced(&idx.paths);
     idx.unload(f);
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod tests_any;
 
 #[cfg(test)]
 mod tests {

@@ -161,8 +161,7 @@ fn entry(i: usize) -> PathSeg {
     PathSeg::Key(s(&format!("k{i:06}")))
 }
 
-// spec/crdt.md §8, §5.5, §5.6: a change inside a huge value costs the change, whatever is loaded; what writes
-// the value whole holds a page of it at a time.
+// spec/crdt.md §8, §5.5, §5.6: a change inside a huge value costs the change.
 #[test]
 fn inside_a_huge_value() {
     let big = BIG.name();

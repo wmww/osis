@@ -20,16 +20,18 @@ The two failed reads are the first kind one layer down (issues/core-structure.md
 - **A miss nobody asked for is an error**: a look at a state held in part outside `asking` stops a debug build, and fails the transaction or read it happened in (`run::sound`), as a failed read of the store does. So a caller that forgets to ask gets no answer, never a wrong one.
 - **The state alone says what of it is loaded**, and whether that is all (`Fragment::held_whole`). It is found from the pages: each holds the range of its elements, and they are the whole where those reach from start to end (`Part::reaches`). A read that failed midway, and whoever forgets a page, leave it held in part.
 - **A page is put in, never joined** (`Fragment::put_page`): it is the state's own, as stored. A join settles what the records of one dot hold, so loading the pages of one record would move what another holds, and with it the mark of what is not loaded.
-- **A page is written because it changed**: a collection in pages notes each record that changes, where it changes (`recs::Noted`), and a join tells whether anything outside those did (`Changes::is_changed_outside`). Nothing says beforehand what a join will change. A copy notes nothing, so a collection that a copy took the place of is written whole; a state laid out anew starts over (`Fragment::note_nothing`).
+- **A page is written because it changed**: the records of a collection are changed through `recs::Noting` alone, which notes them while they are kept in pages, and a join tells whether anything outside those did (`Changes::is_changed_outside`). Nothing says beforehand what a join will change. A copy notes nothing, so a collection that a copy took the place of is written whole; so is one that a reset or another pass over all of it changes. A state laid out anew starts over (`Fragment::note_nothing`).
+- **Writes are taken out where the body that held them holds them** (`Fragment::remove_gone_at`): nothing else of the state is looked at. A pass over all that is loaded would settle entries with others of their dot while what they hold is not loaded, and drop it.
+- **A page holds the records of its range whole**: where what a page began with is gone, a sequence's range record can come to reach from the page before into it. Who loads the later page alone would not find it, so the state is laid out anew (`pages::rewrite_set`).
 - **Nothing made of a part is kept as of the whole**: a placement laid out over the records loaded is for the run that is void.
 - **What is loaded belongs to the copy that holds it**, and what was missed to the run under way. Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again.
 
 **Where it does not reach**, as the pages and not the operation are the subject:
-- who keeps the pages says so by name (`of_loaded`, `loaded`): a page joined in, a skeleton cut out, sizes, and the writes of a gone delta taken out, which lie on the pages asked for.
-- who changes records past `Recs` and `Seq`, or a stamp outside them without `Changes::touch`, writes nothing back. A debug build compares all that is loaded with what is stored after each write (`pages::check_written`), in every test and story.
+- who keeps the pages says so by name (`of_loaded`, `loaded`): a page put in, a skeleton cut out, sizes.
+- who changes a record on the way to what lies below it (`Noting::passing`), or a stamp outside the records without `Changes::touch`, writes nothing back. A debug build compares all that is loaded with what is stored after each write (`pages::check_written`), in every test and story.
 - a covered body is shredded where its writes lie, which its positions tell (`StatePages::note_as_changed`): those pages are written again though nothing in them changed.
 - whether a collection is empty, so that it goes (`Fragment::is_empty`): one held in part is not, until all of it is loaded. Whether it reads as there is asked as all else is.
-- a reset and a snapshot go a page at a time over the stored pages, each read below the path from the state's root (`Fragment::spine`, `page_view`). What reads together over pages is found by the index (`reset::read_together`).
+- a snapshot goes a page at a time over the stored pages, each read below the path from the state's root (`Fragment::spine`, `page_view`).
 
 ## Cost
 No byte stored more and no wire change. In memory one pointer per collection, and one branch at a lookup. An operation on a state held in part runs once more for each step it could not know of: an entry set or read by its key runs twice, one on a chain of keys as often as the chain is long, up to the bound (notes/engine-paged.md, The work bound).
@@ -37,6 +39,7 @@ No byte stored more and no wire change. In memory one pointer per collection, an
 `Fragment::reach`, where a join looks, goes into an entry that no other record of its key or dot is read with, and takes it whole elsewhere. It takes along one more write by which the entry is present, or its key would seem to come or go with the change.
 
 ## Rejected
+- **A reset joined a page at a time**, so that the value it replaces is never held whole. It was a second join, with its own count of references, for maps and sets outside others' elements alone. A map of 1.9 MB stored was replaced with 0.9 MB of heap in place of 42, but takes 45 to be made or laid out anew (Whole rewrites in notes/engine-paged.md), so a node that holds it has room for it.
 - **Every value in pages, a small one being one page.** It leaves the fault: a second page not loaded is as silent as before. It also costs small values most, in bytes, without the tables' own overhead:
 
   | value | bytes kept whole | in one page | of that, indexes |

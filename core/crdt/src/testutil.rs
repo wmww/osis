@@ -498,7 +498,7 @@ impl Pager {
             // loaded whole: a text's chars set (`fill_chars`), as a node does
             f.fill_chars(&mut p);
         }
-        f.set_seq_place(Some(p));
+        f.set_seq_place(&[], Some(p));
         f
     }
     /// `f` on the part held, loading what it missed and running it again until it misses nothing.

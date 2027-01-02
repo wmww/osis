@@ -190,10 +190,10 @@ impl Fragment {
             _ => None,
         }
     }
-    /// Caches `p` as the placement of the sequence here (`None`: drops it). A text's visible
+    /// Caches `p` as the placement of the sequence at `path` (`None`: drops it). A text's visible
     /// chars come from `fill_chars`.
-    pub fn set_seq_place(&mut self, p: Option<SeqPlace>) {
-        if let Fragment::Seq(s) = self {
+    pub fn set_seq_place(&mut self, path: &[crate::Step], p: Option<SeqPlace>) {
+        if let Some(Fragment::Seq(s)) = self.at_steps_mut(path) {
             s.set_lin(p.map(|p| p.0));
         }
     }

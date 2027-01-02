@@ -4,8 +4,7 @@
 //!
 //! Each page is read without the writes `pre` names, then joined below the skeleton's and
 //! `over`'s spines along its path with `over`'s elements in its range (`Fragment::spine`: all a
-//! join's pruning there depends on), as a paged state joins a reset a page at a time (osis-engine
-//! `pages::join_reset`): elements are independent per dot, and a position is pruned by the resets
+//! join's pruning there depends on): elements are independent per dot, and a position is pruned by the resets
 //! on its path alone (§4.2). So the pages so read are the pages of `(stored − pre) ⊔ over`,
 //! whose skeleton is `Joined::new`'s. Not for a collection paged inside another's elements, a
 //! paged sequence (its range records may straddle a page's bounds), or `over` holding another

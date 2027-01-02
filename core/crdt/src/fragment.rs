@@ -269,7 +269,7 @@ impl Set {
     /// by copy order, §4.1): equal values read once (§5.5), so these are what a join of `d` moves the
     /// references read of.
     fn at(&self, d: &Set, refs: bool) -> Set {
-        let mut keep: Recs<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
+        let mut keep: BTreeMap<Dot, Elem> = d.elems.keys().filter_map(|k| Some((k.clone(), self.elems.get(k)?.clone()))).collect();
         if refs {
             let named: BTreeSet<Value> = d.elems.iter().flat_map(|(k, e)| [Some(e), keep.get(k)].into_iter().flatten().filter_map(Elem::reference)).cloned().collect();
             if !named.is_empty() {
@@ -281,7 +281,7 @@ impl Set {
                 }
             }
         }
-        Set::new(self.meta.clone(), keep)
+        Set::new(self.meta.clone(), keep.into())
     }
 
     /// The live elements of value `v`.

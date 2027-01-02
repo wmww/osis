@@ -3,7 +3,7 @@
 
 use crate::recs::Recs;
 use crate::changes::Changes;
-use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Slots, Struct};
+use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
 use crate::error::Error;
 use crate::paging::Step;
 use crate::seq::{self, Seq, SeqContent, SeqElem};
@@ -21,6 +21,94 @@ impl Fragment {
     pub fn remove_gone(&mut self, gone: &dyn Fn(&Dot) -> bool) {
         self.remove_writes(gone);
         self.prune(None, &mut Changes::new());
+    }
+
+    /// `remove_gone` from a state, where the body `at` that held those writes holds them: nothing else of it is looked at, so of a
+    /// state held in part what `reach_out` of `at` asks for is enough. What it changed.
+    pub fn remove_gone_at(&mut self, at: &Fragment, gone: &dyn Fn(&Dot) -> bool) -> Changes {
+        let mut ch = Changes::new();
+        self.gone_at(at, gone, &mut ch);
+        ch
+    }
+
+    fn gone_at(&mut self, at: &Fragment, gone: &dyn Fn(&Dot) -> bool, ch: &mut Changes) {
+        if self.encoding() != at.encoding() || matches!(self, Fragment::Register(_) | Fragment::Slots(_)) {
+            self.remove_gone(gone);
+            return ch.touch();
+        }
+        let go = |s: &mut Option<Stamp>, ch: &mut Changes| {
+            if s.take_if(|s| gone(s.dot.origin())).is_some() {
+                ch.touch();
+            }
+        };
+        if let Some(m) = self.meta_mut() {
+            go(&mut m.reset, ch);
+            go(&mut m.w, ch);
+        }
+        let children = |s: &mut BTreeMap<u64, Fragment>, d: &BTreeMap<u64, Fragment>, ch: &mut Changes| {
+            for (k, x) in d {
+                if let Some(f) = s.get_mut(k) {
+                    f.gone_at(x, gone, ch);
+                    if f.is_empty() {
+                        s.remove(k);
+                    }
+                }
+            }
+        };
+        match (self, at) {
+            (Fragment::Struct(s), Fragment::Struct(d)) => children(&mut s.fields, &d.fields, ch),
+            (Fragment::Enum(s), Fragment::Enum(d)) => {
+                if s.case.take_if(|c| gone(c.stamp.dot.origin())).is_some() {
+                    ch.touch();
+                }
+                children(&mut s.payloads, &d.payloads, ch);
+            }
+            (Fragment::Set(Set { elems: s, .. }), Fragment::Set(Set { elems: d, .. })) | (Fragment::Bag(Bag { elems: s, .. }), Fragment::Bag(Bag { elems: d, .. })) => ch.of_records(s.noting().on(), |ch| {
+                for k in d.keys() {
+                    if let Some(e) = s.get_mut(k) {
+                        ch.touch();
+                        remove_writes_elem(e, gone);
+                        if !e.holds() {
+                            s.remove(k);
+                        }
+                    }
+                }
+            }),
+            (Fragment::Map(s), Fragment::Map(d)) => ch.of_records(s.entries.noting().on(), |ch| {
+                let dots: std::collections::BTreeSet<&Dot> = d.entries.keys().map(|id| &id.dot).collect();
+                for dot in dots {
+                    let ids: Vec<Eid> = s.of_dot(dot).map(|(id, _)| id.clone()).collect();
+                    // (several are one entry, and were loaded whole)
+                    let alone = ids.len() == 1 && d.of_dot(dot).count() == 1;
+                    let mut recs: Vec<(Eid, Entry)> = ids.into_iter().filter_map(|id| s.entries.remove(&id).map(|e| (id, e))).collect();
+                    for (id, e) in &mut recs {
+                        match d.entries.get(id) {
+                            Some(x) if alone => {
+                                go(&mut e.reset, ch);
+                                go(&mut e.created, ch);
+                                if let (Some(f), Some(x)) = (&mut e.frag, &x.frag) {
+                                    f.gone_at(x, gone, ch);
+                                }
+                                e.frag.take_if(|f| f.is_empty());
+                            }
+                            _ => {
+                                e.remove_writes(dot, gone);
+                                ch.touch();
+                            }
+                        }
+                    }
+                    if !alone {
+                        crate::state::prune_dot(&mut recs, None, ch);
+                    }
+                    s.entries.extend(recs.into_iter().filter(|(_, e)| e.holds()));
+                }
+            }),
+            (Fragment::Seq(s), Fragment::Seq(d)) => ch.of_records(s.noting().on(), |ch| {
+                ch.touch();
+                seq::remove_gone_at(s, d, gone);
+            }),
+            _ => {}
+        }
     }
 
     /// Holds every sequence at any depth as maximal range records (`seq_span::coalesce`): a
@@ -382,17 +470,21 @@ fn remove_reg_writes(r: &mut Register, pred: &dyn Fn(&Dot) -> bool) {
 
 fn remove_writes_elems(elems: &mut Recs<Dot, Elem>, pred: &dyn Fn(&Dot) -> bool) {
     elems.retain(|_, el| {
-        if el.reset.as_ref().is_some_and(|r| pred(r.dot.origin())) {
-            el.reset = None;
-        }
-        if let Some(f) = &mut el.frag {
-            f.remove_writes(pred);
-            if f.is_empty() {
-                el.frag = None;
-            }
-        }
+        remove_writes_elem(el, pred);
         el.holds()
     });
+}
+
+fn remove_writes_elem(el: &mut Elem, pred: &dyn Fn(&Dot) -> bool) {
+    if el.reset.as_ref().is_some_and(|r| pred(r.dot.origin())) {
+        el.reset = None;
+    }
+    if let Some(f) = &mut el.frag {
+        f.remove_writes(pred);
+        if f.is_empty() {
+            el.frag = None;
+        }
+    }
 }
 
 /// The embedding of register `r` into slot encoding `enc`, pruned (§7); `None` for the register.

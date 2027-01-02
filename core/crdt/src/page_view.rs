@@ -221,7 +221,7 @@ pub(crate) fn graft(f: &mut Fragment, rel: &[Step], leaf: Fragment) {
         (Step::Field(id), Fragment::Struct(x)) => x.fields.entry(*id).or_default(),
         (Step::Case(id), Fragment::Enum(x)) => x.payloads.entry(*id).or_default(),
         (Step::Entry(id), Fragment::Map(m)) => {
-            m.entries.loaded_mut().entry(id.clone()).or_default().frag.get_or_insert_with(Box::default)
+            m.entries.noting_mut().passing().entry(id.clone()).or_default().frag.get_or_insert_with(Box::default)
         }
         _ => return,
     };

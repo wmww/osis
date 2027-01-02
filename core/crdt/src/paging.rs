@@ -4,7 +4,7 @@
 //! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
 use crate::fragment::{Bag, Eid, Encoding, Fragment, Map, Meta, Set, Struct};
-use crate::recs::{DotRange, Noted};
+use crate::recs::DotRange;
 use crate::seq::Seq;
 use crate::state::SlotRef;
 use crate::stamp::{Dot, Stamp};
@@ -56,6 +56,14 @@ impl Fragment {
         }
     }
 
+    /// The last dot of root element record `d`: past it in a sequence's range record alone.
+    pub fn elem_end(&self, d: &Dot) -> Dot {
+        match self {
+            Fragment::Seq(s) => crate::seq_span::nth(d, s.loaded().get(d).map_or(1, |e| e.span) - 1),
+            _ => d.clone(),
+        }
+    }
+
     /// What a paged map or set's index finds element `d` by: the keys of a
     /// map's records of `d` holding content (a tombstone's key finds nothing live), the value of a
     /// set element. Empty for a key-erased element
@@ -84,16 +92,6 @@ impl Fragment {
             Fragment::Seq(x) => Fragment::Seq(Seq::new(x.text, m(&x.meta), r.map(|(lo, hi)| sub(x.within(lo, hi), lo, hi)).unwrap_or_default())),
             _ => return None,
         })
-    }
-
-    /// Whether the entry of each entry step of `path` is read with no other: no other record here has its dot or key (§5.6).
-    pub fn apart(&self, path: &[Step]) -> bool {
-        let Some((s, rest)) = path.split_first() else { return true };
-        let apart = match (s, self) {
-            (Step::Entry(id), Fragment::Map(m)) => m.of_dot(&id.dot).count() < 2 && id.key().is_none_or(|k| m.of_key(k).filter(|x| m.entries.contains_key(x)).count() < 2),
-            _ => true,
-        };
-        apart && self.step(s).is_none_or(|f| f.apart(rest))
     }
 
     /// The collection of encoding `enc` at `path` is held in part, the state's collection `id`, with none of it loaded. The way there is made where nothing else holds it.
@@ -169,7 +167,7 @@ impl Fragment {
             (Step::Field(id), Fragment::Struct(x)) => _ = x.fields.remove(id),
             (Step::Case(id), Fragment::Enum(x)) => _ = x.payloads.remove(id),
             (Step::Entry(id), Fragment::Map(m)) => {
-                let held = m.entries.loaded_mut();
+                let held = m.entries.noting_mut().passing();
                 if let Some(e) = held.get_mut(id) {
                     e.frag = None;
                     if !e.holds() {
@@ -215,23 +213,6 @@ impl Fragment {
         }
     }
 
-    /// Takes the elements of `dots` out of a map or set: those, without its reset and `W`; `None` for other encodings.
-    pub fn take_elems(&mut self, dots: &BTreeSet<Dot>) -> Option<Fragment> {
-        Some(match self {
-            Fragment::Map(x) => {
-                let (out, rest): (BTreeMap<_, _>, BTreeMap<_, _>) = x.entries.take().into_iter().partition(|(id, _)| dots.contains(&id.dot));
-                *x = Map::new(x.meta.clone(), rest.into());
-                Fragment::Map(Map::new(Meta::default(), out.into()))
-            }
-            Fragment::Set(x) => {
-                let (out, rest): (BTreeMap<_, _>, _) = x.elems.take().into_iter().partition(|(d, _)| dots.contains(d));
-                *x = Set::new(x.meta.clone(), rest.into());
-                Fragment::Set(Set::new(Meta::default(), out.into()))
-            }
-            _ => return None,
-        })
-    }
-
     /// The same collection with no element and no reset or `W`; `None` for other encodings.
     pub fn emptied(&self) -> Option<Fragment> {
         self.elem_part(None, false)
@@ -272,17 +253,6 @@ impl Fragment {
             }
             _ => self.clone(),
         }
-    }
-
-    /// This context of the collection at `path` (`spine`), the collection present there with `elems`, so that they read as they do
-    /// in the state: from its root.
-    pub fn holding(&self, path: &[Step], elems: Fragment) -> Fragment {
-        let mut f = self.clone();
-        crate::page_view::graft(&mut f, path, elems);
-        if let Some(m) = f.at_steps_mut(path).and_then(Fragment::meta_mut) {
-            m.w = Some(Stamp { ts: osis_base::Ts::MAX, dot: Dot::new(crate::stamp::Source::commit(osis_base::CommitId([0; 32])), 0) });
-        }
-        f
     }
 
     /// Whether every position of this fragment on `path` (before its end) has the encoding
@@ -388,16 +358,16 @@ impl Fragment {
     }
 
     /// `step`, mutably: on the way to a collection kept in pages, so no change of what is passed is noted.
-    pub fn step_mut(&mut self, s: &Step) -> Option<&mut Fragment> {
+    fn step_mut(&mut self, s: &Step) -> Option<&mut Fragment> {
         match (s, self) {
             (Step::Field(id), Fragment::Struct(x)) => x.fields.get_mut(id),
             (Step::Case(id), Fragment::Enum(x)) => x.payloads.get_mut(id),
-            (Step::Entry(id), Fragment::Map(m)) => m.entries.loaded_mut().get_mut(id)?.frag.as_deref_mut(),
+            (Step::Entry(id), Fragment::Map(m)) => m.entries.noting_mut().passing().get_mut(id)?.frag.as_deref_mut(),
             _ => None,
         }
     }
 
-    pub fn at_steps_mut(&mut self, path: &[Step]) -> Option<&mut Fragment> {
+    pub(crate) fn at_steps_mut(&mut self, path: &[Step]) -> Option<&mut Fragment> {
         match path.split_first() {
             None => Some(self),
             Some((s, rest)) => self.step_mut(s)?.at_steps_mut(rest),
@@ -516,49 +486,53 @@ impl Fragment {
     /// What changed of the collection of encoding `enc` at `path` since it was written in pages, by dot (`recs::Noted`), nothing where
     /// it is not loaded; `None`: all of it may have, or it is not there any more.
     pub fn changed_at(&self, path: &[Step], enc: Encoding) -> Option<BTreeSet<Dot>> {
-        let noted = match (path.split_first(), self) {
+        let changed = match (path.split_first(), self) {
             (Some((Step::Entry(id), _)), Fragment::Map(m)) if m.entries.part().is_some_and(|p| !p.has(&id.dot)) => return Some(BTreeSet::new()),
             (Some((s, rest)), _) => return self.step(s)?.changed_at(rest, enc),
             _ if self.encoding() != enc => return None,
-            (None, Fragment::Map(m)) => m.entries.noted(),
-            (None, Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.noted(),
-            (None, Fragment::Seq(s)) => s.noted(),
-            _ => return None,
+            (None, Fragment::Map(m)) => m.entries.noting().changed(),
+            (None, Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.noting().changed(),
+            (None, Fragment::Seq(s)) => s.noting().changed(),
+            _ => None,
         };
-        noted.dots().cloned()
+        changed.cloned()
     }
 
     /// The collection at `path` is as its pages have it: it notes what changes from now on.
     pub fn note_changes(&mut self, path: &[Step]) {
-        self.at_steps_mut(path).and_then(Fragment::noted_mut).into_iter().for_each(Noted::start);
+        match self.at_steps_mut(path) {
+            Some(Fragment::Map(m)) => m.entries.noting_mut().start(),
+            Some(Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. })) => elems.noting_mut().start(),
+            Some(Fragment::Seq(s)) => s.noting_mut().start(),
+            _ => {}
+        }
     }
 
     /// No collection in it notes what changes: it is laid out anew, and what was in pages may be no more.
     pub fn note_nothing(&mut self) {
-        self.noted_mut().into_iter().for_each(Noted::stop);
         match self {
             Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(crate::fragment::Enum { payloads: m, .. }) => m.values_mut().for_each(Fragment::note_nothing),
             Fragment::Slots(s) => s.slots.values_mut().for_each(Fragment::note_nothing),
-            Fragment::Map(m) => m.entries.loaded_mut().values_mut().filter_map(|e| e.frag.as_deref_mut()).for_each(Fragment::note_nothing),
+            Fragment::Map(m) => {
+                m.entries.noting_mut().stop();
+                m.entries.noting_mut().passing().values_mut().filter_map(|e| e.frag.as_deref_mut()).for_each(Fragment::note_nothing);
+            }
             // (no element of theirs is stepped into)
-            Fragment::Register(_) | Fragment::Set(_) | Fragment::Bag(_) | Fragment::Seq(_) => {}
+            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => elems.noting_mut().stop(),
+            Fragment::Seq(s) => s.noting_mut().stop(),
+            Fragment::Register(_) => {}
         }
     }
 
-    fn noted_mut(&mut self) -> Option<&mut Noted> {
-        match self {
-            Fragment::Map(m) => Some(m.entries.noted_mut()),
-            Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => Some(elems.noted_mut()),
-            Fragment::Seq(s) => Some(s.noted_mut()),
-            _ => None,
-        }
-    }
-
-    /// Notes the records `x` writes in as changed, though they are not: their pages are to be written again.
-    pub fn note_as_changed(&mut self, x: &Fragment) {
-        match (self, x) {
+    /// Notes the records `x` writes in of the collection at `path` as changed, though they are not: their pages are to be written
+    /// again.
+    pub fn note_as_changed(&mut self, path: &[Step], x: &Fragment) {
+        let (Some(f), Some(x)) = (self.at_steps_mut(path), x.at_steps(path)) else { return };
+        match (f, x) {
             (Fragment::Seq(s), Fragment::Seq(x)) => x.elems().iter().for_each(|(d, e)| s.note_span(d, &crate::seq_span::nth(d, e.span.max(1) - 1))),
-            (f, x) => f.noted_mut().into_iter().for_each(|n| x.elem_dots(None, None).iter().for_each(|d| n.dot(d))),
+            (Fragment::Map(m), x) => x.elem_dots(None, None).iter().for_each(|d| m.entries.noting_mut().note(d)),
+            (Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }), x) => x.elem_dots(None, None).iter().for_each(|d| elems.noting_mut().note(d)),
+            _ => {}
         }
     }
 

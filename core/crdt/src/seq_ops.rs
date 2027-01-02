@@ -245,8 +245,9 @@ pub(crate) fn overlay(acc: Seq, d: Seq, w: &Writer) -> Seq {
     // an element the commit made and removed: text, its creation without its char; list, reset
     let removed = |d: &Dot, e: &SeqElem| w.made(d) && e.created.is_some() && if text { matches!(e.content, SeqContent::None) } else { e.flag() };
     for (dot, de) in expand(d.into_elems()) {
-        split_at(&mut elems, &dot).for_each(drop);
-        split_at(&mut elems, &nth(&dot, 1)).for_each(drop);
+        for x in [&dot, &nth(&dot, 1)] {
+            elems.extend(split_at(&elems, x));
+        }
         let prev = elems.remove(&dot).unwrap_or_else(SeqElem::bare);
         let mut pos = prev.pos;
         let before: Vec<Anchor> = pos.iter().map(|p| p.1.clone()).collect();

@@ -65,19 +65,14 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
 /// gone list (`remove_gone_writes`): the one join-time predicate, so no value a delta held
 /// gone here reaches the state from any body (an undelete's copy of a char, a stale
 /// copy, a snapshot's); the same predicate ends every rebuild.
-/// A paged state loads what the join asks for (`Tx::ask`), or where it resets or re-encodes a
-/// paged collection joins it a page at a time (`Tx::join_reset`). With `dates`, whether it superseded a write.
+/// A paged state loads what the join asks for (`Tx::ask`): all of a collection it resets. With `dates`, whether it superseded a
+/// write.
 pub(crate) fn join_into_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut delta: Fragment, dates: bool) -> Result<(Changes, bool)> {
     let _s = osis_base::costs::span("apply: join");
     tx.load_lazy(tid, ak)?;
     // the state is the join of the held bodies without the gone writes (spec/crdt.md §4.7): the
     // one predicate, applied to each body as it joins here and in a rebuild
     remove_gone_writes(tx.core, tid, ak, &mut delta);
-    if tx.core.pages.get(&(*tid, ak.clone())).is_some_and(|i| i.reached_over(&delta))
-        && let Some(x) = tx.join_reset(tid, ak, &delta, dates)?
-    {
-        return Ok(x);
-    }
     // joined first where it reaches: what it asks for, what it moves, and whether it changes anything
     let was = tx.ask(tid, ak, |st| st.reach(&delta).or_missed())?;
     let mut is = was.clone();
@@ -788,7 +783,7 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
 /// The lines of `kept` and `rebuilt` the other lacks, `-` kept and `+` rebuilt, each with its
 /// line number.
 #[cfg(debug_assertions)]
-fn text_diff(kept: &str, rebuilt: &str) -> String {
+pub(crate) fn text_diff(kept: &str, rebuilt: &str) -> String {
     let (a, b): (Vec<&str>, Vec<&str>) = (kept.lines().collect(), rebuilt.lines().collect());
     let (sa, sb): (BTreeSet<&str>, BTreeSet<&str>) = (a.iter().copied().collect(), b.iter().copied().collect());
     let mut out = String::new();
@@ -874,11 +869,12 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     let Some(mut st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(()) };
     tx.core.touch();
     tx.core.wrote(k.clone());
-    // (none of the pages not loaded holds a write of theirs)
-    osis_crdt::of_loaded(|| st.remove_gone(&|d| set.owns(d)));
+    let (done, missed) = osis_crdt::asking(|| st.remove_gone_at(at, &|d| set.owns(d)));
+    if missed.values().any(osis_crdt::Missed::any) {
+        return Err(Error::Corrupt("writes are taken out of more than was asked for"));
+    }
     let st = tx.kept(tid, ak, st)?;
-    // (that pass is over all that is outside the pages: whether it changed is not told)
-    tx.set_state_changed(tid, ak, st, true, Shred::Yes)?;
+    tx.set_state_changed(tid, ak, st, done.is_changed_outside(), Shred::Yes)?;
     tx.note_moved(tid, ak, moved.refs)
 }
 

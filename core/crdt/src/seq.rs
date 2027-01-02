@@ -9,7 +9,7 @@
 
 use crate::changes::Changes;
 use crate::fragment::{Encoding, Fragment, Meta, Register};
-use crate::recs::{Noted, Of, Part};
+use crate::recs::{Noting, Of, Part};
 use crate::seq_lin::{Lin, Plan};
 use crate::seq_span::{Elems, Recs, chain_cut, cut_chains, elems_eq, last_of, nth, piece, split_at};
 use crate::stamp::{Dot, Source, SourceKind, Stamp, max_opt};
@@ -98,10 +98,11 @@ impl PartialEq for SeqElem {
 impl Eq for SeqElem {}
 
 /// A list or text fragment. Equality is per element, whatever the split into range records.
+#[derive(Clone)]
 pub struct Seq {
     pub(crate) text: bool,
     pub(crate) meta: Meta,
-    elems: Elems,
+    elems: Noting<Dot, SeqElem>,
     /// Placement cache (`seq_lin`) of a sequence of `LIN_MIN` records or more: built on first
     /// use, kept up by joins that add elements, move them or change flags and content, dropped
     /// by any other change of `elems`. Not part of equality.
@@ -109,13 +110,6 @@ pub struct Seq {
     /// Set while the records are held in part: record lookups outside the pages loaded, and a whole pass over the
     /// records, are misses (`recs::asking`). Not part of equality.
     part: Option<Box<Part>>,
-    noted: Noted,
-}
-
-impl Clone for Seq {
-    fn clone(&self) -> Seq {
-        Seq { text: self.text, meta: self.meta.clone(), elems: self.elems.clone(), lin: self.lin.clone(), part: self.part.clone(), noted: self.noted.clone() }
-    }
 }
 
 impl PartialEq for Seq {
@@ -128,7 +122,7 @@ impl Eq for Seq {}
 impl std::fmt::Debug for Seq {
     /// Per element, as equality is: two equal sequences print alike, whatever their split.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Seq").field("text", &self.text).field("meta", &self.meta).field("elems", &crate::seq_span::expand(self.elems.clone())).finish()
+        f.debug_struct("Seq").field("text", &self.text).field("meta", &self.meta).field("elems", &crate::seq_span::expand((*self.elems).clone())).finish()
     }
 }
 
@@ -137,7 +131,7 @@ impl Seq {
         Seq::new(text, Meta::default(), BTreeMap::new())
     }
     pub(crate) fn new(text: bool, meta: Meta, elems: Elems) -> Seq {
-        Seq { text, meta, elems, lin: OnceLock::new(), part: None, noted: Noted::default() }
+        Seq { text, meta, elems: elems.into(), lin: OnceLock::new(), part: None }
     }
     pub fn encoding(&self) -> Encoding {
         if self.text { Encoding::Text } else { Encoding::List }
@@ -160,33 +154,26 @@ impl Seq {
     pub(crate) fn elems_mut(&mut self) -> &mut Elems {
         self.every();
         self.lin.take();
-        self.noted.all();
+        self.elems.all_mut()
+    }
+    pub(crate) fn noting(&self) -> &Noting<Dot, SeqElem> {
+        &self.elems
+    }
+    pub(crate) fn noting_mut(&mut self) -> &mut Noting<Dot, SeqElem> {
         &mut self.elems
     }
-    /// `elems_mut` for `f`, noting what it changes (`Noted::edit`).
-    fn edit<R>(&mut self, f: impl FnOnce(&mut Elems) -> R) -> R {
-        self.every();
-        self.lin.take();
-        self.noted.edit(&mut self.elems, f)
-    }
-    pub(crate) fn noted(&self) -> &Noted {
-        &self.noted
-    }
-    pub(crate) fn noted_mut(&mut self) -> &mut Noted {
-        &mut self.noted
-    }
-    /// `seq_span::split_at`, noted.
+    /// `seq_span::split_at`, done.
     fn split_at(&mut self, x: &Dot) {
-        split_at(&mut self.elems, x).for_each(|d| self.noted.dot(&d));
+        split_at(&self.elems, x).for_each(|(d, e)| _ = self.elems.insert(d, e));
     }
     /// Notes every record holding a dot from `a` to `b` as changed.
     pub(crate) fn note_span(&mut self, a: &Dot, b: &Dot) {
-        crate::seq_span::find(&self.elems, a).into_iter().for_each(|(k, _)| self.noted.dot(k));
-        self.elems.range(a..=b).for_each(|(k, _)| self.noted.dot(k));
+        let held: Vec<Dot> = crate::seq_span::find(&self.elems, a).into_iter().chain(self.elems.range(a..=b)).map(|(k, _)| k.clone()).collect();
+        held.iter().for_each(|k| self.elems.note(k));
     }
     pub(crate) fn into_elems(self) -> Elems {
         self.every();
-        self.elems
+        self.elems.into_held()
     }
     /// Whether a record here holds an embedded char's creation (§7; of a delta, only a snapshot
     /// carries one): a copy of a register write, whose copies span every record of its
@@ -199,7 +186,7 @@ impl Seq {
     /// delta's dots): every record holding a dot of a delta record. O(delta), not O(sequence).
     pub(crate) fn footprint(&self, delta: &Seq) -> Seq {
         let mut keep = Elems::new();
-        for (d, e) in &delta.elems {
+        for (d, e) in delta.elems.iter() {
             let last = nth(d, e.span.saturating_sub(1));
             if self.part.as_ref().is_some_and(|p| !p.span(d, &last)) {
                 continue;
@@ -259,7 +246,7 @@ impl Seq {
     }
     /// `recs::put_page`. Its placement stays: the records are its own.
     pub(crate) fn put_page(&mut self, range: crate::recs::DotRange, page: Seq) -> bool {
-        crate::recs::put_page(&mut self.elems, &mut self.part, range, page.elems)
+        crate::recs::put_page(&mut self.elems, &mut self.part, range, page.elems.into_held())
     }
     /// Whose misses are noted of it, if it is held in part.
     pub(crate) fn held_in_part(&self) -> Option<Of> {
@@ -579,7 +566,7 @@ pub(crate) fn join_elems(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Change
     // a plan failing on a placement held in part: the rest are still planned (and the plans then
     // dropped), so one run notes every record's misses, not a run per record
     let mut failed = false;
-    for (dot, de) in d.elems {
+    for (dot, de) in d.elems.into_held() {
         part.iter().for_each(|p| _ = p.span(&dot, &nth(&dot, de.span.max(1) - 1)));
         let n = plans.as_ref().map_or(0, Vec::len);
         if let (Some(ps), Some(l)) = (plans.as_mut(), s.lin.get()) {
@@ -710,7 +697,6 @@ fn join_record(s: &mut Seq, dot: Dot, de: SeqElem, existing: bool, e: Option<&St
         return;
     }
     if existing {
-        s.noted.dot(&dot);
         if let Some(se) = s.elems.get_mut(&dot) {
             merge_elem(se, de, text, e, ch);
             if !se.is_record() {
@@ -721,7 +707,6 @@ fn join_record(s: &mut Seq, dot: Dot, de: SeqElem, existing: bool, e: Option<&St
         let mut de = de;
         if prune_elem(&mut de, text, e, ch) {
             ch.touch();
-            s.noted.dot(&dot);
             s.elems.insert(dot.clone(), de);
         }
     }
@@ -758,10 +743,9 @@ fn flag_cut(dot: &Dot, el: &SeqElem) -> Option<u64> {
 /// Prunes every element record under effective reset `e`; records left with no write go (§4.2).
 pub(crate) fn prune_elems(s: &mut Seq, e: Option<&Stamp>, ch: &mut Changes) {
     let text = s.text;
-    s.edit(|elems| {
-        cut_chains(elems, e);
-        elems.retain(|_, el| prune_elem(el, text, e, ch));
-    });
+    let elems = s.elems_mut();
+    cut_chains(elems, e);
+    elems.retain(|_, el| prune_elem(el, text, e, ch));
 }
 
 /// Greatest stamp inside the elements; with `valued`, only presence-counting writes (§4.3).
@@ -773,7 +757,7 @@ pub(crate) fn inner_max(s: &Seq, valued: bool) -> Option<Stamp> {
         p.of.miss(|m| m.all = true);
     }
     let mut m: Option<Stamp> = None;
-    for (d, e) in &s.elems {
+    for (d, e) in s.elems.iter() {
         let creation = !valued || e.creation_counts(s.text);
         // a range's greatest creation is its last element's
         if creation {
@@ -964,7 +948,23 @@ pub(crate) fn filter_by(s: &mut Seq, ts: &[&Seq], keep: crate::lifecycle::Keep) 
 /// its record goes where no write is left (what anchors at it is placed at a virtual anchor, §6.1).
 pub(crate) fn remove_writes(s: &mut Seq, pred: &dyn Fn(&Dot) -> bool) {
     let bad = |st: &Stamp| pred(st.dot.origin());
-    s.edit(|elems| remove_writes_in(elems, pred, &bad));
+    remove_writes_in(s.elems_mut(), pred, &bad);
+}
+
+/// `remove_writes`, and a prune, of the records holding an element of `at`'s alone.
+pub(crate) fn remove_gone_at(s: &mut Seq, at: &Seq, pred: &dyn Fn(&Dot) -> bool) {
+    let text = s.text;
+    let mut held = s.footprint(at).elems.into_held();
+    for k in held.keys() {
+        s.elems.remove(k);
+    }
+    remove_writes_in(&mut held, pred, &|st| pred(st.dot.origin()));
+    for (k, mut e) in held {
+        if prune_elem(&mut e, text, None, &mut Changes::new()) {
+            s.elems.insert(k, e);
+        }
+    }
+    s.lin.take();
 }
 
 fn remove_writes_in(elems: &mut Elems, pred: &dyn Fn(&Dot) -> bool, bad: &dyn Fn(&Stamp) -> bool) {

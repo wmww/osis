@@ -9,8 +9,7 @@
 - **Whole-position writes** (a replace or a removal) read nothing below their position.
 - **Writes** rewrite only the pages whose records changed, and the skeleton if it did.
 - Without pages a write is felt from some 10,000 chars or 1,000 entries on.
-- **A whole replace goes a page at a time** (`pages::join_reset`): no faster, but the old value is never held whole. Not where a sequence is paged, nor where a collection's pages do not tell its references alone.
-- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways, texts and lists edited among them, and holds those to the reference model; run it after any change to paging. Its pages are of one element and of a few: no planted fault was found at larger sizes alone, and tests/it/values.rs edits by index at the size kept. Why it is built so: notes/engine-paged-design.md.
+- **Storage is invisible**: any history reads, references, holds, lists and undoes the same whatever a page holds, down to one element, and without pages. `any_history_is_the_same_in_pages_large` (tests/it/history/paged.rs) tells random stories both ways, texts and lists edited among them, and holds those to the reference model; run it after any change to paging, and first `any_writes_are_the_same_in_pages_large` (engine/pages/tests_any.rs), which joins random writes straight into a state, far more of them a second, but sees no reference and no undo. The stories' pages are of one element and of a few: no planted fault was found at larger sizes alone, and tests/it/values.rs edits by index at the size kept. Why it is built so: notes/engine-paged-design.md.
 - **References count as a read shows them**, so a join compares what it reaches and all that reads with it (`Fragment::reach`): equal keys or values on other pages, an enum's case, other encodings, whether an entry is present.
 
 ## Paged sequences
@@ -26,7 +25,7 @@ Content parts are checked streaming and joined a page at a time, so no part is d
 - **Read at positions** (`apply::PartAt`): a page index per held part finds the leaf pages a question needs, so judging a cover does not grow with the snapshot.
 
 ## Whole rewrites
-Every rebuild (so also a purge, or a late flip of validity); a collection coming to be paged; `Engine::get` of a whole value. What remains: issues/paged-state-loaded-whole.md.
+Every rebuild (so also a purge, or a late flip of validity); a reset of a collection; a collection coming to be paged; `Engine::get` of a whole value. What remains: issues/paged-state-loaded-whole.md.
 
 ## Large values
 - A `set` over a held large value reuses its equal chunks, so an edit writes and logs the changed chunks and the root. Local CPU stays in proportion to the value.

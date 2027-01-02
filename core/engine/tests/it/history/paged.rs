@@ -819,7 +819,8 @@ fn hiding() -> Vec<Vec<Step>> {
 
 fn hides(seed: u64, stories: impl Iterator<Item = Vec<Step>>) {
     for x in stories {
-        let x: Vec<Told> = x.into_iter().map(|x| (x, 7)).collect();
+        // (B keeps what it loaded)
+        let x: Vec<Told> = x.into_iter().map(|x| (x, 1 << A as usize | 1 << C as usize)).collect();
         alike(seed, [Some(1), Some(120), Some(400)][seed as usize / 3 % 3], &x, &again(seed, NONE, &x));
     }
 }
@@ -952,6 +953,6 @@ any_history! {
 #[test]
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_in_pages_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..240));
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..220));
     seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 24));
 }

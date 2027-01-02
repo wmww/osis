@@ -125,9 +125,7 @@ fn hold(f: &mut Fragment, set: &mut PageSet, p: SeqPlace) {
 
 /// Attaches `p` to the sequence of `set` in `f` (`None`: none).
 pub(super) fn attach(f: &mut Fragment, set: &PageSet, p: Option<SeqPlace>) {
-    if let Some(s) = f.at_steps_mut(&set.path) {
-        s.set_seq_place(p);
-    }
+    f.set_seq_place(&set.path, p);
 }
 
 /// Attaches the stored placement of `set` where `m` missed it, and loads the rows of it that `m` names. `false`: every record

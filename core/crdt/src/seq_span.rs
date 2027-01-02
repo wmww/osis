@@ -105,27 +105,21 @@ impl Recs for Elems {
     }
 }
 
-/// Splits the record holding `x` and a dot before it, so a record starts at `x`: the two it made.
-fn split_plain(m: &mut Elems, x: &Dot) -> Option<[Dot; 2]> {
-    let (k, _) = m.range(..x).next_back().filter(|(k, e)| holds(k, e.span, x))?;
-    let (k, off) = (k.clone(), x.ctr - k.ctr);
-    let e = m.remove(&k)?;
-    let (a, ea) = piece(&k, &e, 0, off);
-    let (b, eb) = piece(&k, &e, off, e.span - off);
-    m.insert(a.clone(), ea);
-    m.insert(b.clone(), eb);
-    Some([a, b])
+/// The record holding `x` and a dot before it as two, the second starting at `x`.
+fn cut(m: &Elems, x: &Dot) -> Option<[(Dot, SeqElem); 2]> {
+    let (k, e) = m.range(..x).next_back().filter(|(k, e)| holds(k, e.span, x))?;
+    let off = x.ctr - k.ctr;
+    Some([piece(k, e, 0, off), piece(k, e, off, e.span - off)])
 }
 
-/// Splits records so none spans across `x`, nor, for a `Derived(S, c)` dot, across its place
-/// between `(S, c)` and `(S, c + 1)`. Gives the records it made.
-pub(crate) fn split_at(m: &mut Elems, x: &Dot) -> impl Iterator<Item = Dot> + use<> {
-    let here = split_plain(m, x);
+/// The records in place of which none spans across `x`, nor, for a `Derived(S, c)` dot, across its place between `(S, c)` and
+/// `(S, c + 1)`.
+pub(crate) fn split_at(m: &Elems, x: &Dot) -> impl Iterator<Item = (Dot, SeqElem)> + use<> {
     let base = match x.src.kind() {
-        SourceKind::Derived(u) => split_plain(m, &nth(u, 1)),
+        SourceKind::Derived(u) => cut(m, &nth(u, 1)),
         _ => None,
     };
-    here.into_iter().chain(base).flatten()
+    cut(m, x).into_iter().chain(base).flatten()
 }
 
 /// Whether a new record `(d, span)` would overlap a record of `m` or break the invariant.
@@ -152,13 +146,8 @@ pub(crate) fn chain_cut(d: &Dot, el: &SeqElem, e: Option<&Stamp>) -> Option<u64>
 
 /// Splits the records whose creations straddle `e`.
 pub(crate) fn cut_chains(m: &mut Elems, e: Option<&Stamp>) {
-    if e.is_none() {
-        return;
-    }
-    let cuts: Vec<Dot> = m.iter().filter_map(|(d, el)| chain_cut(d, el, e).map(|c| nth(d, c))).collect();
-    for x in cuts {
-        split_plain(m, &x);
-    }
+    let cuts: Vec<[(Dot, SeqElem); 2]> = m.iter().filter_map(|(d, el)| cut(m, &nth(d, chain_cut(d, el, e)?))).collect();
+    m.extend(cuts.into_iter().flatten());
 }
 
 /// Element-wise equality, whatever the split into records.

@@ -267,41 +267,6 @@ impl Tx<'_> {
         }
     }
 
-    /// Joins `delta` into the paged state of `(tid, ak)` a page at a time where it may reset a
-    /// paged collection or change its encoding (`pages::join_reset`); `None`: not paged, or it
-    /// does not fit (join whole). With `dates`, whether it superseded a write. The state is noted written.
-    pub(crate) fn join_reset(&mut self, tid: &Tid, ak: &Ak, delta: &Fragment, dates: bool) -> Result<Option<(osis_crdt::Changes, bool)>> {
-        let k = (*tid, ak.clone());
-        if !self.core.pages.contains_key(&k) {
-            return Ok(None);
-        }
-        // noted first: a failure midway evicts what it changed
-        self.core.touch();
-        self.core.wrote(k.clone());
-        let (Some(idx), Some(Some(f))) = (self.core.pages.get_mut(&k), self.core.states.get(&k)) else { return Ok(None) };
-        let mut moved = refs::Effect::default();
-        let out = pages::join_reset(&mut self.txn, tid, ak, idx, f, delta, &mut moved, dates)?;
-        match out {
-            pages::Reset::Whole => {
-                let _s = osis_base::costs::span("reset: whole");
-                Ok(None)
-            }
-            pages::Reset::Paged { skeleton, unit, changes } => {
-                let _s = osis_base::costs::span("reset: by pages");
-                self.txn.put_aspect(tid, ak, &AspectUnit { state: unit }, Shred::No)?;
-                self.core.states.insert(k, Some(skeleton));
-                self.note_moved(tid, ak, moved.refs)?;
-                Ok(Some((changes, moved.killed)))
-            }
-            pages::Reset::Laid { state, changes } => {
-                let _s = osis_base::costs::span("reset: laid out");
-                crate::retention::compact::Trigger::unlinked(self, tid, ak, &moved.refs)?;
-                self.set_state(tid, ak, state, Shred::No)?;
-                Ok(Some((changes, moved.killed)))
-            }
-        }
-    }
-
     /// Notes what a join into the state of `(tid, ak)` moved of what it holds.
     pub(crate) fn note_moved(&mut self, tid: &Tid, ak: &Ak, moved: refs::Delta) -> Result<()> {
         crate::retention::compact::Trigger::unlinked(self, tid, ak, &moved)?;
