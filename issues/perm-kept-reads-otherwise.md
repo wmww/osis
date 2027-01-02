@@ -6,7 +6,12 @@
 Not traced, and not to be mended here: this perm goes (issues/design-pass.md). What each says of the rules is for `core/test/actor-model`. Delete this with the old perm, once the model has met both.
 
 ## 1. Kept as commits come and go, it reads otherwise
-**Seen** in 3 of 17,575 stories of `honest::what_is_made_up_moves_nothing_large` (seed 5, `RUNS=20000`), by a check that is not on main (local branch `idle-memory-trial`, in net.rs). The test as it stands on main passes.
+**Seen** in 3 of 17,575 stories of `honest::what_is_made_up_moves_nothing_large`, by a check that is not on main, where the test passes. It is on the local branch `idle-memory-trial`. In a clean task worktree:
+```
+tools/bin-at idle-memory-trial OUT -p osis-perm
+RUNS=20000 tools/heavy OUT --ignored --nocapture what_is_made_up_moves_nothing_large
+```
+The worlds are the same at each run (seed 5). It fails, with the shortest story under `== trial: P` and, above, what a perm given all again reads (`WHY`).
 - **Asserted**: a perm given the role commits of one thing and of what is behind it reads each act on that thing as the node's own perm does.
 - **Read otherwise**: the first grant on a thing, given by an actor whose keys were replaced since. The node's perm says `Falls`. The one given the commits afresh says `Stands`, and has two hidden commits fewer.
 - **Which is astray** (run): the node's perm, with its commits taken out and given again, says `Stands` too. Trust and the successions gone by are the same in all. So the kept one is not a function of what is held, and a restart would change what the node reads. Which of the two the spec gives was not checked.
