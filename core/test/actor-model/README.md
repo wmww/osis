@@ -145,6 +145,7 @@ Of the rules on keys beside a fork, `Pending`, `Hands`, `Theirs`, `Only` and `As
 - **Shut out though everybody is there** (`KINDS=t`, `SEED=793`): both X and Y are forked, one of several ends of F is due to one side and only the other opens it, so F is sealed nothing of H's. It is the last case of issues/keys-between-nested-actors.md with a fork in place of a loss.
 - **Nested actors with two who lie** (`KINDS=u`): an end that stays open (`SEED=5397`), a seal to who is out (5163) and keys replaced for ever (1635), about as often as before the rules were written anew. Untraced; of the kinds in issues/keys-between-nested-actors.md.
 - **What an independent attack found** on all but the keys of nested actors: issues/attack-on-the-rules.md. `tests/attack.rs` has its stories.
+- **What a second one found** in the rules as they are here, on rules 2, 3, 6, 9, 10 and 12, and what the plays pass over: the same issue; `tests/attack2.rs`.
 
 ## Not modelled
 A road for a word by who has no role (above), and a pass that a hostile peer calls complete. The optimization for the mint admin alone: it takes more than one rule (issues/path-keys.md). Path keys (they count as the key that signed them), who rotates data keys and when, `purge_on_replace` but for the guard, the bytes of anything.
