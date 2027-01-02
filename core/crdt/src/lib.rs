@@ -90,7 +90,7 @@ pub use codec::{LinkTree, PageAt, TreePlace, decode_delta, decode_snapshot, enco
 pub use error::Error;
 pub use fragment::{BagKind, Bag, CaseWrite, Eid, Elem, Encoding, Entry, Key, Enum, Fragment, Map, Meta, RegWrite, Register, Set, Slots, Struct};
 pub use delta::{DeltaBuilder, out_of_profile};
-pub use touch::{present_at, touches};
+pub use touch::{present_at, shapes, touches};
 pub use access::value_at;
 pub use ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values, remove, replace, reset_entries};
 pub use undo::{Undone, restores, tells_before, undo};

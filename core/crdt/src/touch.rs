@@ -59,6 +59,24 @@ pub fn touches(f: &Fragment) -> Vec<Vec<Place>> {
     written(f, false)
 }
 
+/// Each composite position `f` writes at or below, down to the first record as `touches` goes, with its encoding: one written in
+/// another too may read as that (spec/crdt.md §7), and then hides what is written below it.
+pub fn shapes(f: &Fragment) -> Vec<(Vec<Place>, crate::Encoding)> {
+    fn at(f: &Fragment, path: &[Place], out: &mut Vec<(Vec<Place>, crate::Encoding)>) {
+        match f {
+            Fragment::Register(_) => return,
+            Fragment::Slots(s) => return s.slots.values().for_each(|f| at(f, path, out)),
+            Fragment::Struct(s) => s.fields.iter().for_each(|(id, f)| at(f, &[path, &[Place::Field(*id)]].concat(), out)),
+            Fragment::Enum(e) => e.payloads.iter().for_each(|(id, f)| at(f, &[path, &[Place::Case(*id)]].concat(), out)),
+            _ => {}
+        }
+        out.push((path.to_vec(), f.encoding()));
+    }
+    let mut out = Vec::new();
+    at(f, &[], &mut out);
+    out
+}
+
 impl Fragment {
     /// The positions this fragment writes at, a keyed map record's by its key alone.
     pub fn places(&self) -> BTreeSet<Vec<Place>> {

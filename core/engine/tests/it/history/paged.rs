@@ -47,6 +47,24 @@ fn an_undo_leaves_a_fill_there() {
     check_in_pages(&edits, |n| assert_eq!(n.value(THING, LINES), Some(Value::List(vec![]))));
 }
 
+// spec/history.md §14, spec/crdt.md §7: an undo of an edit that lay hidden, as another had written a value of another shape above it,
+// writes nothing: what read before tells nothing of what lay there.
+#[test]
+fn an_undo_of_an_edit_under_another_shape() {
+    let at = |who: Who, name, path: &[PathSeg], op| who.write("t:a.0", Some(name), path.to_vec(), op);
+    let set = |x: &str| Value::Set([s(x)].into());
+    let steps = [
+        A.keeps(u64::MAX),
+        apart(C),
+        at(A, "map", &[], Op::Set(Value::Map([(s("k"), set("x"))].into()))),
+        at(C, "set", &[], Op::Set(set("y"))),
+        at(B, "cut", &[key("k")], Op::Remove(s("x"))),
+        meet(),
+        B.undoes("cut"),
+    ];
+    assert_eq!(play_allowing(&steps).refused.len(), 1);
+}
+
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
 #[test]
 fn a_false_copy_in_a_fill() {

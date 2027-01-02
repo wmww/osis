@@ -112,6 +112,9 @@ fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &
         return kept_join(tx, tid, ak, at, now, strip);
     }
     touch::ensure(tx, tid, ak)?;
+    if touch::mixed(tx.core, tid, ak, &need) {
+        return kept_join(tx, tid, ak, at, now, strip);
+    }
     let mut b = Before { at, f: Fragment::default(), floor: None, seen: BTreeSet::new(), at_places: BTreeSet::new() };
     for p in touch::candidates(tx.core, tid, ak, &need).range(..at).rev() {
         if !b.add(tx, tid, ak, *p, now, Some(delta))? {

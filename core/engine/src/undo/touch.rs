@@ -40,6 +40,8 @@ pub(crate) struct Touches {
 struct Aspect {
     /// Held parts per position they write.
     by_pos: BTreeMap<Pos, BTreeSet<Place>>,
+    /// The encodings each composite position is written in, by any part filed since the index was begun.
+    shapes: BTreeMap<Pos, BTreeSet<osis_crdt::Encoding>>,
     /// What each indexed part was filed under.
     of_part: HashMap<CommitId, (Ts, Vec<Pos>)>,
     /// Parts to read again: their commit's `Meta` changed.
@@ -93,8 +95,15 @@ impl Touches {
         a.snaps.retain(|x| x.1 != *c);
     }
 
-    fn file(&mut self, k: &(Tid, Ak), place: Place, mut ps: Vec<Pos>) {
+    fn file(&mut self, k: &(Tid, Ak), place: Place, f: &osis_crdt::Fragment) {
         let Some(a) = self.aspects.get_mut(k) else { return };
+        for (p, e) in osis_crdt::shapes(f) {
+            let size = approx(&p);
+            if a.shapes.entry(p).or_default().insert(e) {
+                self.bytes = self.bytes.saturating_add(size);
+            }
+        }
+        let mut ps = osis_crdt::touches(f);
         ps.sort();
         ps.dedup();
         for p in &ps {
@@ -152,7 +161,7 @@ fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<()> {
         return Ok(());
     }
     match crate::apply::held_part(tx, &c, ai)? {
-        Some(d) => tx.core.touches.file(k, (ts, c), osis_crdt::touches(d.fragment())),
+        Some(d) => tx.core.touches.file(k, (ts, c), d.fragment()),
         // its record not written yet in this transaction: read at the next check
         None => {
             if let Some(a) = tx.core.touches.aspects.get_mut(k) {
@@ -191,6 +200,13 @@ pub(crate) fn candidates(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> BTree
         }
     }
     out
+}
+
+/// Whether a position above one of `need`, or it, may be written in several encodings (`ensure` first): what was read there
+/// depends on all that is written below it.
+pub(crate) fn mixed(core: &Core, tid: &Tid, ak: &Ak, need: &[Pos]) -> bool {
+    let Some(a) = core.touches.aspects.get(&(*tid, ak.clone())) else { return true };
+    need.iter().flat_map(|p| (0..=p.len()).filter_map(|i| p.get(..i))).any(|p| a.shapes.get(p).is_some_and(|e| e.len() > 1))
 }
 
 /// The indexed parts of `(tid, ak)` writing at or below `p`.
