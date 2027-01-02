@@ -1,5 +1,5 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob for every unit, units per thing, stamps, deletes by a store's current writers, finding what is shared; rejected designs; what is open.
+> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob for every unit, units per thing, stamps, deletes by a store's current writers, finding what is shared; rejected designs, a unit of a thing and what derives its keys from it among them; what is open.
 
 **Principle**: there is one kind of node, and reading is a property of a node and a unit. Everything a blind store can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer. Deletion: notes/sync-convergence.md.
 
@@ -10,7 +10,7 @@
 ## Blobs and units
 - **One commit ID and one blob for every unit** (one per time its deltas end), with a random key per blob. Sharing history adds wraps and never encrypts again.
 - **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
-- **Every thing syncs under its own address.** Units overlap freely. Rejected: notes/sync-unit-scope.md.
+- **Every thing syncs under its own address.** Units overlap freely. So a commit is entered once per unit that carries it, and attaching a large thing costs in its size (issues/many-units-cost.md). Rejected: one unit for a thing and what derives its keys from it, below.
 - **Entitlement, not a reference, decides what goes under a unit** (spec/sync-judgement.md §1). A reference to a thing the readers hold no role on shares nothing, and the API warns (`NotHeld`).
 - Expiry is fixed by the blob ID, so nobody relaying it can change it. Content that must outlive it is encrypted again.
 
@@ -29,6 +29,18 @@
 - Merkle trees over aspects or the reference graph: they show its shape, and must follow a graph with cycles.
 - Holding everything minted with a thing by default: it would be held wherever its mint admin is.
 - Several wraps per entry, or a second logging of the same blob: any bound fills with a hostile writer's garbage.
+
+### A unit of one thing and all whose keys derive from it
+The question returns, and its answer was costly (the model: `git show 3e98c5b9a:core/test/held-model/src/unit.rs`). A unit would be one thing H with a key of its own and the things reached from it by strongs whose keys derive from H's, and a commit would be entered once, under the unit of each thing it writes. That saves an entry and a stamp per commit and enclosing unit, and attaching a thing becomes one small commit.
+
+**Why it fails**: a thing inside such a unit has no address of its own. Its tid does not say which unit holds it, so everything reaching it from outside needs data on the side, and each piece brought a corner where it behaved unlike a thing with its own key:
+- One that its unit stops referencing is lost to an outside referrer, or a unit keeps for good everything ever minted in it.
+- A role held through an actor nothing references stopped counting (modelled).
+- A blind store learned a stable mark per referenced thing, which anyone knowing the tid could test. Hiding a closure's shape from it (a flat list, peers telling it what to keep) failed each time.
+- Giving a thing a key of its own later lost or stranded content.
+- A reference written from a bare ID brought nothing.
+
+Whatever the unit is, a reference from a thing that only syncs its target brings nothing (issues/sync-only-reference.md).
 
 ## Open
 **Abuse limits**: any writer can fill a unit's cap with junk a blind store cannot tell from data. Limits per actor need keys that can be linked to one. Deferred until it is a real problem (Tess).

@@ -24,4 +24,4 @@ The modules: notes/sync.md.
 - A refused open is not reported to the user.
 - A commit listing cannot say whether older commits may still arrive (spec/sync-status.md §3 History complete).
 
-Not checked since 59e8279e65.
+Pieces, and Status and API, were not checked since 59e8279e65.

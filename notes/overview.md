@@ -31,7 +31,7 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Start po
 - **Studies** a design still rests on: notes/studies/.
 - **API**: notes/api.md, judged by notes/api-design.md. **Conventions over it**: notes/accounts.md, notes/tags.md, notes/chat.md. From another process: notes/client-port.md, notes/cli.md. **App**: notes/app.md, with notes/fast.md, notes/theming.md, notes/android.md, notes/std.md.
 - **Designs not built**: outpost (notes/outpost.md), resource limits (notes/resource-limits-design.md).
-- **Rejected, kept on purpose**: alternatives to forks (notes/fork-alternatives.md), a sync unit of a thing and its dependents (notes/sync-unit-scope.md).
+- **Rejected, kept on purpose**: alternatives to forks (notes/fork-alternatives.md), a sync unit of more than one thing (notes/sync-reasons.md, Rejected).
 
 ## Direction
 The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it, notes become osis documents, and Tess joins in the app.

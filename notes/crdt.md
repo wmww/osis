@@ -94,7 +94,7 @@ Each module's doc describes it. What they do not say:
 `core/test/crdt-model/` is a small, slow implementation written from the spec, and the oracle of osis-crdt's default tests. Not modelled: the schema's part in the diff, links, and undo (`tests_undo.rs` holds it to the read before).
 
 ## Text size
-The target is 1.5 to 3 times the plain text. On a trace of 260,000 single-character edits the ratio is 44 at one edit per commit, 6.6 at ten and 3.2 at a hundred. So clients commit per editing pause, never per keystroke.
+The target is 1.5 to 3 times the plain text. On a trace of 260,000 single-character edits the ratio is 44 at one edit per commit, 6.6 at ten and 3.2 at a hundred (a made-up typist at ten now gives 7.2: issues/long-text-cost.md, Size). So clients commit per editing pause, never per keystroke.
 
 ## Worked examples
 osis-crdt `tests_seq.rs`, the tests named `*_spec_example`, write out each: typing, concurrent inserts, moves and cycles, resets, unknown anchors. The one that surprises, **a move displaces a concurrent insert**: from `abcd`, B at t=5 moves b to the end, which writes c→a and b→d; C at t=4 inserts x after a. Both c and x now stand after a, c with the later stamp, so it reads `acdbx` where C meant `axcdb`. A move by position register cannot avoid rewriting the successor's anchor.

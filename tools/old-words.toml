@@ -52,7 +52,7 @@
 "cut grant" = { now = "grant without history; of a copy: excerpt", find = '''\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b''' }
 "demote" = { now = "lower", find = '(?i)demot(e|ing|ion)', ok = ["core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md"] }
 "Departed rule" = { now = "nothing", find = '(?i)\bdeparted (rule|clause)\b' }
-"dependent thing" = { now = "a thing with a derived data key, or a sealed one", find = '(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b', ok = ["notes/sync-unit-scope.md", "notes/thing-cost.md"] }
+"dependent thing" = { now = "a thing with a derived data key, or a sealed one", find = '(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b', ok = ["notes/thing-cost.md"] }
 "direct edge" = { now = "direct grant", find = '(?i)\bdirect[ _-]edges?\b' }
 "dispute" = { now = "fork", find = '(?i)disput' }
 "edge departure" = { now = "the grant that ends", find = '(?i)\bedge[ _-]departures?\b' }
