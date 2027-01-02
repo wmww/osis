@@ -566,10 +566,11 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
 /// reads again (§4.8 Revival: a write only writes ending sooner superseded): the held writes
 /// (kept from the aspect's first expiring part, `bounds::follow`), settled before they left and
 /// again now, say whether one revived since `revivals` (`osis_crdt::Held::take_revived`). Then
-/// the state is rebuilt.
+/// the state is rebuilt; and where one moved a sequence element: of its moves the state holds the two latest (spec/crdt.md
+/// §5.7), so the one before those stands in for it.
 fn gone_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, o: &[Owned], revivals: u64) -> Result<()> {
     bounds::settle_index(tx, tid, ak)?;
-    if tx.core.work.dating.revivals != revivals {
+    if tx.core.work.dating.revivals != revivals || osis_crdt::moves(at) {
         return crate::apply::rebuild(tx, tid, ak);
     }
     crate::apply::remove_in_place(tx, tid, ak, at, o)

@@ -726,3 +726,41 @@ fn a_state_half_read_loses_nothing() {
         assert!(failed > 5, "{on}: {failed} reads failed");
     }
 }
+
+// notes/local-store.md, Failed reads: what an undo finds the writes before it by, read in part as the store failed, is not taken
+// for all there is: the undo writes back what stood before, not what stood earlier, whichever read it was.
+#[test]
+fn an_undo_after_a_failed_read_finds_every_write_before_it() {
+    let cold = StoreConfig { node_cache: 1, unit_cache_bytes: 0, ..StoreConfig::default() };
+    let mut p = Nodes::with(1, 6, cold).peers.remove(0);
+    let who = p.engine.node_actor();
+    let mut m = Mutation::new();
+    let t = p.engine.new_thing(&mut m, who);
+    let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
+    m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(forever), ..Default::default() }).unwrap();
+    p.commit(m).unwrap();
+    let text = |x: &str| Value::Str(x.into());
+    let sets: Vec<CommitId> = ["one", "two", "three", "four"].map(|x| {
+        p.clock.advance(1_000);
+        let mut m = Mutation::new();
+        m.op(t, &ak("t:big.0"), PathOp { path: vec![PathSeg::Key(text("k"))], op: Op::Set(text(x)) }).unwrap();
+        p.commit(m).unwrap().unwrap()
+    }).into();
+    let mut failed = 0;
+    for n in 1.. {
+        let mut q = p.copy().unwrap();
+        q.restart(n).unwrap();
+        let faults = q.backend.faults().clone();
+        faults.fail_read(n, false);
+        let r = q.engine.check_revertible(&sets[3]);
+        faults.fail_read(0, false);
+        q.clock.advance(1_000);
+        q.engine.revert(&sets[3]).unwrap().unwrap();
+        assert_eq!(q.engine.get(&t, &ak("t:big.0")).unwrap(), Some(Value::Map([(text("k"), text("three"))].into())), "after read {n} failed");
+        if r.is_ok() {
+            break;
+        }
+        failed += 1;
+    }
+    assert!(failed > 3, "{failed} reads failed");
+}

@@ -100,15 +100,16 @@ impl Before {
 /// writing `delta`'s positions or the composites above them (`touch::candidates`), down to the
 /// newest kept whole reset, plus, at each composite above them that this leaves absent, kept parts
 /// writing inside it, newest first, until it is present (its presence is all an undo reads there,
-/// spec/crdt.md §4.3). Elsewhere it may differ from the whole join; the undo reads nothing there.
+/// spec/crdt.md §4.3). Elsewhere it may differ from the whole join; the undo reads nothing there. Where `delta` moves an element
+/// it is the whole join (`osis_crdt::moves`).
 /// A part replaced and not kept is left out, held or not.
 fn kept_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), delta: &Fragment, strip: Strip<'_>) -> Result<Fragment> {
     let now = tx.now().0;
     let mut need = osis_crdt::touches(delta);
     need.sort();
     need.dedup();
-    // the root's own writes: the whole state
-    if need.iter().any(Vec::is_empty) {
+    // the root's own writes, or where an element stood: the whole state
+    if need.iter().any(Vec::is_empty) || osis_crdt::moves(delta) {
         return kept_join(tx, tid, ak, at, now, strip);
     }
     touch::ensure(tx, tid, ak)?;

@@ -120,56 +120,53 @@ pub(crate) fn ensure(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if tx.core.touches.bytes > TOUCHES_MAX {
         tx.core.touches.clear();
     }
-    let due: Vec<Place> = match tx.core.touches.aspects.get_mut(&k) {
-        Some(a) => std::mem::take(&mut a.due).into_iter().collect(),
-        None => {
-            tx.core.touches.aspects.insert(k.clone(), Aspect::default());
-            tx.core.ix.by_aspect.get(&k).into_iter().flatten().copied().collect()
-        }
-    };
+    if !tx.core.touches.aspects.contains_key(&k) {
+        let due = tx.core.ix.by_aspect.get(&k).into_iter().flatten().copied().collect();
+        tx.core.touches.aspects.insert(k.clone(), Aspect { due, ..Default::default() });
+    }
+    // Invariant: what is not read yet is due still, whatever read fails: an index of a part never passes for the whole
+    let due: Vec<Place> = tx.core.touches.aspects.get(&k).map(|a| a.due.iter().copied().collect()).unwrap_or_default();
     for p in due {
-        examine(tx, &k, p)?;
+        if examine(tx, &k, p)?
+            && let Some(a) = tx.core.touches.aspects.get_mut(&k)
+        {
+            a.due.remove(&p);
+        }
     }
     Ok(())
 }
 
-/// Files part `place` of `k` as it is held now.
-fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<()> {
+/// Files part `place` of `k` as it is held now; `false`: its record is not written yet in this transaction, and it is read at
+/// the next check.
+fn examine(tx: &mut Tx<'_>, k: &(Tid, Ak), place: Place) -> Result<bool> {
     let (ts, c) = place;
     tx.core.touches.unfile(k, &c);
     if !tx.core.ix.by_aspect.get(k).is_some_and(|s| s.contains(&place)) {
-        return Ok(());
+        return Ok(true);
     }
-    let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(()) };
-    let Some(ai) = m.aspect(&k.0, &k.1) else { return Ok(()) };
+    let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(true) };
+    let Some(ai) = m.aspect(&k.0, &k.1) else { return Ok(true) };
     let (snap, missing, holds) = (m.view.kind.is_compaction(), m.missing(ai), m.holds(ai));
-    let Some(a) = tx.core.touches.aspects.get_mut(k) else { return Ok(()) };
+    let Some(a) = tx.core.touches.aspects.get_mut(k) else { return Ok(true) };
     if missing {
         a.missing.insert(place);
     }
     if snap {
         a.snaps.insert(place);
-        return Ok(());
+        return Ok(true);
     }
     if !holds {
-        return Ok(());
+        return Ok(true);
     }
     if crate::apply::stored_page_index(tx, &c, ai)?.is_some() {
         if let Some(a) = tx.core.touches.aspects.get_mut(k) {
             a.snaps.insert(place);
         }
-        return Ok(());
+        return Ok(true);
     }
-    match crate::apply::held_part(tx, &c, ai)? {
-        Some(d) => tx.core.touches.file(k, (ts, c), d.fragment()),
-        // its record not written yet in this transaction: read at the next check
-        None => {
-            if let Some(a) = tx.core.touches.aspects.get_mut(k) {
-                a.due.insert(place);
-            }
-        }
-    }
-    Ok(())
+    let Some(d) = crate::apply::held_part(tx, &c, ai)? else { return Ok(false) };
+    tx.core.touches.file(k, (ts, c), d.fragment());
+    Ok(true)
 }
 
 /// The indexed parts of `(tid, ak)` an undo of a delta writing `need` reads (`ensure` first):
