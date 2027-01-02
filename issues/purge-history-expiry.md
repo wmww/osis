@@ -19,6 +19,8 @@ Today a purge removes writes from the merge at each node (spec/crdt.md §4.7), s
 1. A source `After(D, U)`: the writes commit U places after delta D. Its stamps have D's `ts` and order above every stamp of D's source at that `ts`, below everything else greater, among themselves by U; an `After` of an `After` nests. They are U's writes for attribution and validity. Only a purge's delta holds them.
 2. A register anywhere may hold a reset and no value, as an aspect root may today.
 
+If the key becomes the entry (issues/what-a-map-entry-is.md), a reset that names how far it reaches does for rule 1 at keys, fields and list items, and rule 6 goes by piece where somebody else's older value shows beside the purged one (notes/studies/map-entries.md, The neighbours).
+
 **Purge** (spec/history.md)
 
 5. A **purge request** has two forms. **Deltas**: it names deltas of one aspect by stamp, all ending together. **Replaced**: it names the aspect.
