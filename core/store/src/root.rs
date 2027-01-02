@@ -19,12 +19,10 @@ pub trait RootStorage: Send {
     fn store(&mut self, record: &RootRecord) -> Result<(), BackendError>;
     /// Completes a `store` that failed or a crash interrupted: afterwards `load` reads a durable
     /// record and no copy of a replaced one remains (a record that reads as stored but whose
-    /// sync failed is written again). Called on open, and on recovering in place, before `load`.
+    /// sync failed is written again). Called on open, and after a landing that failed, before `load`.
     fn repair(&mut self) -> Result<(), BackendError> {
         Ok(())
     }
-    /// Destroys the record durably (crypto-shredding the store it keys) and whatever holds it.
-    fn erase(&mut self) -> Result<(), BackendError>;
     /// Tests only: an exact copy sharing nothing with this root (`MemoryRoot::test_copy`), for a
     /// world copy (`Store::test_copy`); `None`: this root has none.
     #[doc(hidden)]
@@ -42,7 +40,7 @@ struct Slot {
 }
 
 impl Slot {
-    fn write(&mut self, record: Option<RootRecord>, sync: Synced) {
+    fn write(&mut self, record: RootRecord, sync: Synced) {
         match sync {
             Synced::Yes => self.disk = None,
             Synced::No => {
@@ -50,7 +48,7 @@ impl Slot {
                 self.disk.get_or_insert(old);
             }
         }
-        self.live = record;
+        self.live = Some(record);
     }
 }
 
@@ -86,7 +84,7 @@ impl MemoryRoot {
     pub fn test_copy(&self) -> MemoryRoot {
         MemoryRoot { slot: osis_base::copying::remap(&self.slot, |m| Mutex::new(lock(m).clone())), faults: self.faults.test_copy() }
     }
-    fn write(&mut self, record: Option<RootRecord>) -> Result<(), BackendError> {
+    fn write(&mut self, record: RootRecord) -> Result<(), BackendError> {
         let sync = self.faults.check()?;
         lock(&self.slot).write(record, sync);
         if sync == Synced::No { Err(BackendError::Unsynced) } else { Ok(()) }
@@ -101,7 +99,7 @@ impl RootStorage for MemoryRoot {
         Ok(lock(&self.slot).live.clone())
     }
     fn store(&mut self, record: &RootRecord) -> Result<(), BackendError> {
-        self.write(Some(record.clone()))
+        self.write(record.clone())
     }
     /// Writes the record that reads again if its sync failed.
     fn repair(&mut self) -> Result<(), BackendError> {
@@ -112,10 +110,7 @@ impl RootStorage for MemoryRoot {
             }
             s.live.clone()
         };
-        self.write(live)
-    }
-    fn erase(&mut self) -> Result<(), BackendError> {
-        self.write(None)
+        live.map_or(Ok(()), |r| self.write(r))
     }
 }
 
@@ -252,21 +247,6 @@ mod file {
             self.write_slot(&mut f, 1, &bytes)?;
             sync_parent(&self.path)
         }
-
-        /// Overwrites both slots in place (each synced), then removes the file and syncs its
-        /// directory. A crash before the removal is durable leaves zeroed slots: no record.
-        fn erase(&mut self) -> Result<(), BackendError> {
-            let mut f = match OpenOptions::new().write(true).open(&self.path) {
-                Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(io(e)),
-            };
-            self.write_slot(&mut f, 0, &[0; SLOT])?;
-            self.write_slot(&mut f, 1, &[0; SLOT])?;
-            drop(f);
-            std::fs::remove_file(&self.path).map_err(io)?;
-            sync_parent(&self.path)
-        }
     }
 }
 
@@ -337,11 +317,6 @@ mod tests {
         faults.revive();
         r.repair().unwrap();
         assert_eq!(r.load().unwrap(), Some(rec(6, 0xf6)));
-        // Erase: no record, no file; a second erase finds nothing.
-        r.erase().unwrap();
-        assert!(!path.exists());
-        assert_eq!(r.load().unwrap(), None);
-        r.erase().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
