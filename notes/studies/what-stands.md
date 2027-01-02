@@ -44,7 +44,7 @@ This covers revoked ones because whatever they make up falls by W. It says nothi
 
 ## Every kind of role write
 Each modelled by a hand world with a control and in the random search. Roles below admin, lowerings, record grants, several parts in one commit and links need nothing of their own. These need a clause:
-- **May-grant grants** apply only where the actor has no grant. Dropping that would let who may add somebody at write also raise a reader to write, and give again to somebody an admin lowered.
+- **May-grant grants** apply, by the rule that was modelled, only where the actor has no grant. A deputized one is to raise a lower role as well, and to let back in whom an admin lowered (issues/design-pass.md, Deputize and links).
 - **Leaves**: a revoke strikes a leave it does not name, even where it leaves more than the leave does. Without it Bob, lowered to write, dates a leave back and undoes a grant the lowering named.
 
 **Content** is judged by the same sentence, needing write. Two clauses stay its own: a grant given again, and snapshots.

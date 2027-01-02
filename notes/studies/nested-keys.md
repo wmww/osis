@@ -4,7 +4,7 @@
 F is an actor behind which is X, H one behind which is Y. The rules this argues for: core/test/actor-model/README.md, The keys of an actor. **Run** = in that model. **Argued** = not run.
 
 ## Why there is a question at all
-Whoever holds a key of H acts as H, and that is meant: outsiders judge H by its keys alone (notes/studies/actor-keys.md, Principle). So a key is both what opens and what proves a role. Where H has a role on X and F on Y, a leak of one leaks the other, and new keys of one are worth nothing while the old ones of the other still open them. No way to seal takes that away. Two more things make it hard, and each has rules of its own:
+Whoever holds a key of H acts as H, and that is meant: outsiders judge H by its keys alone (notes/permissions.md, The ideas). So a key is both what opens and what proves a role. Where H has a role on X and F on Y, a leak of one leaks the other, and new keys of one are worth nothing while the old ones of the other still open them. No way to seal takes that away. Two more things make it hard, and each has rules of its own:
 - **A node cannot always replace what it sees is open**: it only reads Y, or does not read it.
 - **Who is in may be open**, and two sides may share an actor.
 

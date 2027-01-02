@@ -9,4 +9,4 @@ Alice revokes Bob from Doc, unaware that he had let Dave write it. Carol's node 
 
 Cause: lost access forgets everything, own writes too (notes/engine-lost-access.md), whoever the revoke was aimed at.
 
-**For Tess**: may a node keep the user's own unsent writes, hidden, until they discard them or are let in again, where the revoke was not of them? It bends "revoked is never held" (notes/principles.md) for those writes alone. notes/studies/vouching.md (Stories) advises it.
+**For Tess**: may a node keep the user's own unsent writes, hidden, until they discard them or are let in again, where the revoke was not of them? It bends "revoked is never held" (notes/principles.md) for those writes alone. notes/studies/vouching.md (Unsent writes) advises it.
