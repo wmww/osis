@@ -331,16 +331,22 @@ fn a_node_with_no_network_tells_an_end() {
     let (_w, rx) = follow(&db, move |r| get(r, t, "t:a.0"));
     assert_eq!(recv(&rx), Some(Value::Int(1)));
     assert_eq!(recv(&rx), None);
-    // one that the node itself does nothing at
-    db.make_link(t, Role::Read, db.node_root(), osis::LinkOpts { until: Some(osis::Time(now + 900)), single_use: false }).unwrap();
-    let (tx, called) = channel();
-    let w = db.watch(move |_| tx.send(()).unwrap());
-    recv(&called);
-    db.settle().unwrap();
-    // read here, so that osis's thread sleeps already
-    assert_eq!(w.read(|r| r.links().unwrap().len()), 1);
-    recv(&called);
-    assert_eq!(w.read(|r| r.links().unwrap().len()), 0);
+    // one that the node itself does nothing at; on a busy machine it may pass before it is read, then a later one is made
+    for ms in [900, 4_000, 16_000] {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        db.make_link(t, Role::Read, db.node_root(), osis::LinkOpts { until: Some(osis::Time(now + ms)), single_use: false }).unwrap();
+        let (tx, called) = channel();
+        let w = db.watch(move |_| tx.send(()).unwrap());
+        recv(&called);
+        db.settle().unwrap();
+        // read here, so that osis's thread sleeps already
+        if w.read(|r| r.links().unwrap().len()) == 1 {
+            recv(&called);
+            assert_eq!(w.read(|r| r.links().unwrap().len()), 0);
+            return;
+        }
+    }
+    panic!("each end passed before it was read");
 }
 
 /// A node opened again over a store where `t:a.0` of the thing reads 1, so that a read of it reads the store.
