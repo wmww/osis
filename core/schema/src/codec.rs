@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A type a key's value or a path's position reads and writes as: `Value` for any value, the plain
 /// types (`String`, `bool`, `i64`, `f64`, `Vec<u8>`), references (`Strong`, `Weak`, `Ref`), `Option`, `Vec`, sets and maps of
-/// those, and what a schema generates.
+/// those, and what a schema generates. A `u64` is none: an int is an `i64`, and holds half of them.
+#[diagnostic::on_unimplemented(note = "a whole number is an `i64`: a `u64` or a smaller type converts with `try_into` or `into`")]
 pub trait Codec: Sized {
     /// `from_value` validates the raw value completely, so typed keys skip the schema's typed
     /// read (the creation record: its fields 0 and 1 are exclusive, which the type system cannot

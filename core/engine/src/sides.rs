@@ -7,6 +7,7 @@ use crate::engine::{records, Core, State, Tx};
 use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_base::{SuccessionId, ActorId, CommitId, Role, Tid, Value};
+use osis_store::Shred;
 use osis_perm::{Changed, GrantWrite, Kept as Trusted, PartKind, Side, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,7 +64,11 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     let now = tx.core.perm.peek().kept();
     if now != tx.core.trusted.trusted {
-        tx.txn.put_local(records::SIDES, &written(&now).to_bytes())?;
+        // it names things and commits, all of them still where it only grew: then an earlier version tells nothing more, and
+        // goes with the next that lacks one (a new thing would cost a new root else)
+        let memory = tx.txn.is_memory();
+        let shred = if tx.core.trusted.trusted.within(&now) { Shred::No } else { Shred::Yes };
+        tx.txn.put_local_in(records::SIDES, &written(&now).to_bytes(), shred, memory)?;
         tx.core.trusted.trusted = now;
     }
     Ok(())

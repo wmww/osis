@@ -22,6 +22,7 @@ impl Fact for AspectMarks {
     const PREFIX: &'static [u8] = b"gm/";
     type Map = JMap<(Tid, Ak), u64>;
     type By = ();
+    // a count of transactions, moved by nearly every one
     const SHRED: bool = false;
 }
 
@@ -32,6 +33,7 @@ impl Fact for ThingMarks {
     const PREFIX: &'static [u8] = b"gt/";
     type Map = JMap<Tid, u64>;
     type By = ();
+    // a count of transactions, moved by nearly every one
     const SHRED: bool = false;
 }
 

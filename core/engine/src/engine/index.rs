@@ -36,6 +36,18 @@ const SNAPSHOTS: &[u8] = b"node/snapshots";
 /// adapts these rows instead of decoding the bodies.
 pub(super) const PERM_PARTS: &[u8] = b"node/perm";
 
+/// Writes a row of all that is held of its key. An earlier version names what is held no more, so it goes shredded, where there
+/// is one.
+fn put_whole(txn: &mut Transaction<'_>, t: osis_store::Table, key: &[u8], row: Vec<u8>, memory: bool) -> Result<()> {
+    let shred = match txn.table_get(t, key)? {
+        Some(old) if old == row => return Ok(()),
+        Some(_) => Shred::Yes,
+        None => Shred::No,
+    };
+    txn.table_put_in(t, key, row, shred, memory)?;
+    Ok(())
+}
+
 /// Writes the rows of `keys` (`value`: a key's row value, `None` to remove it) to index `name`.
 fn put_rows<K: Rec>(txn: &mut Transaction<'_>, name: &[u8], keys: Vec<K>, value: impl Fn(&K) -> Option<Vec<u8>>) -> Result<()> {
     if keys.is_empty() {
@@ -44,8 +56,8 @@ fn put_rows<K: Rec>(txn: &mut Transaction<'_>, name: &[u8], keys: Vec<K>, value:
     let t = txn.index(name)?;
     for k in &keys {
         match value(k) {
-            Some(v) => txn.table_put(t, &enc(k), v, Shred::No)?,
-            None => txn.table_remove(t, &enc(k))?,
+            Some(v) => put_whole(txn, t, &enc(k), v, txn.is_memory())?,
+            None => drop(txn.table_remove(t, &enc(k))?),
         };
     }
     Ok(())
@@ -68,8 +80,8 @@ fn put_aspect_nested<K2: Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>,
     let t = txn.index(name)?;
     for k in &keys {
         match m.get(k) {
-            Some(i) => txn.table_put_in(t, &enc(k), enc(&i.values().cloned().collect::<Vec<V>>()), Shred::No, k.1.ephemeral())?,
-            None => txn.table_remove(t, &enc(k))?,
+            Some(i) => put_whole(txn, t, &enc(k), enc(&i.values().cloned().collect::<Vec<V>>()), k.1.ephemeral())?,
+            None => drop(txn.table_remove(t, &enc(k))?),
         };
     }
     Ok(())

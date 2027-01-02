@@ -32,8 +32,8 @@ pub trait Fact: Sized + 'static {
     type Map: Mirror;
     /// Its rows by something else (`by`); `()`: nothing.
     type By: Inverse;
-    /// Whether what a row held is unrecoverable once its value changes: not where the value says no more than a place or a
-    /// time and moves as commits come. A row that goes is shredded whatever it holds.
+    /// Whether what a row held is unrecoverable once its value changes: not where a value tells nothing of what is gone, which
+    /// the fact says beside it. A row that goes is shredded whatever it holds.
     const SHRED: bool = true;
     /// Whether a rebuild finds it afresh, so the index check compares it with one.
     const REBUILT: bool = false;

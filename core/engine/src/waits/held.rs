@@ -30,6 +30,7 @@ impl Fact for Passes {
     const PREFIX: &'static [u8] = b"cp/";
     type Map = JMap<Unit, u64>;
     type By = ();
+    // a place says how many passes and arrivals came before, and moves with each
     const SHRED: bool = false;
 }
 
@@ -40,6 +41,7 @@ impl Fact for Arrivals {
     const PREFIX: &'static [u8] = b"ra/";
     type Map = JMap<Unit, u64>;
     type By = ();
+    // a place says how many passes and arrivals came before, and moves with each
     const SHRED: bool = false;
 }
 
@@ -51,6 +53,7 @@ impl Fact for EndFrom {
     const PREFIX: &'static [u8] = b"jc/";
     type Map = JMap<(Tid, ActorId), u64>;
     type By = ();
+    // a place says how many passes and arrivals came before, and moves with each
     const SHRED: bool = false;
 }
 

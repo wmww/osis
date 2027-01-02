@@ -37,6 +37,14 @@ pub struct Kept {
     pub taken: BTreeSet<CommitId>,
 }
 
+impl Kept {
+    /// Whether `o` names all that this does.
+    pub fn within(&self, o: &Kept) -> bool {
+        let Kept { takings, successions, out, read, taken } = self;
+        takings.is_subset(&o.takings) && successions.is_subset(&o.successions) && out.is_subset(&o.out) && read.is_subset(&o.read) && taken.is_subset(&o.taken)
+    }
+}
+
 /// What an update changed in the node's own reading. A delta's verdict can change only where: it is in `parts` (new), its
 /// author's grant is in `grants` at a key before its position, or in `cuts` at a key at or after it, its keys are in `signed`, or its commit is in
 /// `named`. A request's roles change only there too. Whether a delta that is not valid is

@@ -300,3 +300,57 @@ fn a_setting_is_kept_while_something_may_be_in_history_by_it() {
     assert_eq!(held(p), 1, "the last, in a snapshot");
     assert_eq!(lists(p), []);
 }
+
+// promise: deleted-stays-deleted
+// spec/crypto.md, Deleted stays deleted: a commit or thing that no row of this node names any more is named by no earlier
+// version of one either, whichever row outlived it: an index keeps one row of all that is held of a thing, and the node one of
+// every thing it trusts.
+#[test]
+fn what_is_forgotten_is_named_in_no_earlier_row() {
+    use osis_store::Source;
+    let cfg = osis_store::StoreConfig { arity: 2, page_max: 512, ..Default::default() };
+    let p = &mut Nodes::with(1, 13, cfg).peers[0];
+    p.backend.record_history();
+    let me = p.engine.node_actor();
+    let t = thing(p, me);
+    let root = p.engine.root();
+    let (mut commits, mut things) = (BTreeSet::new(), BTreeSet::new());
+    for round in 0..4 {
+        let entry = ct::RetentionEntry { history: Some(osis_schema::History::AfterReplaced(1 + round)), ..Default::default() };
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(REG.name(), entry)).unwrap();
+        p.clock.advance(1_000);
+        p.commit(m).unwrap();
+        (0..3).for_each(|i| _ = set(p, t, &REG, &s(&format!("value {round} {i}"))));
+        (0..3).for_each(|i| add(p, t, i));
+        let x = thing(p, me);
+        p.engine.hold(Strong(x)).unwrap();
+        p.engine.unhold(Strong(x)).unwrap();
+        let left = p.engine.left_closure();
+        p.engine.released(&left).unwrap();
+        things.insert(x);
+        commits.extend(p.engine.commit_ids());
+        for (t, k) in [(t, ct::RETENTION.name()), (t, REG.name()), (t, BIG.name()), (root, ct::HOLDS.name())] {
+            p.engine.snapshot(&t, &k).unwrap();
+        }
+        commits.extend(p.engine.commit_ids());
+        p.clock.advance(1_000);
+        p.tick().unwrap();
+        while !drop_all_covered(&mut p.engine).unwrap().is_empty() {}
+        let spent: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.forgettable(c).unwrap()).collect();
+        p.engine.forget_commits(&spent).unwrap();
+    }
+    let live: BTreeSet<Vec<u8>> = p.backend.dump().into_iter().map(|(k, _)| k).collect();
+    let rows = p.engine.forensic(&p.backend).unwrap().into_iter().filter_map(|r| match r.from {
+        Source::Row(k) => Some((live.contains(&k), r.plain)),
+        _ => None,
+    });
+    let (now, before): (Vec<_>, Vec<_>) = rows.partition(|r| r.0);
+    let named = |rows: &[(bool, Vec<u8>)], id: &[u8]| rows.iter().any(|r| contains(&r.1, id));
+    for (ids, least) in [(commits.iter().map(|c| c.0.to_vec()).collect::<Vec<_>>(), 10), (things.iter().map(|t| t.as_bytes().to_vec()).collect(), 2)] {
+        let gone: Vec<_> = ids.iter().filter(|c| !named(&now, c)).collect();
+        assert!(gone.len() > least, "control: {} of {} went", gone.len(), ids.len());
+        let left: Vec<_> = gone.into_iter().filter(|c| named(&before, c)).map(|c| osis_base::hex::encode(c)).collect();
+        assert!(left.is_empty(), "named in earlier rows: {left:?}");
+    }
+}

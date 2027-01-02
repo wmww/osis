@@ -15,7 +15,7 @@ Most faults were found the day a test first reached them, by an oracle that alre
 
 ## Rejected
 - **Names from outside as a type**: every field of every part is its writer's choice, so the wrapper would be on everything and unwrapped by habit. A secret store whose every getter takes the thing does it.
-- **Deletion by default** (shred every replaced content row): deletes `Shred` from about 160 call sites, but rotates the root at every commit, and the root may sit in slow hardware. Measure root writes first. (Removals all shred: notes/local-store.md, Shred semantics.)
+- **Deletion by default** (shred every replaced content row): deletes `Shred` from about 160 call sites, but makes for good the root write that nearly every commit costs now, and need not (issues/a-write-costs-a-new-root.md). What only grew has nothing to shred. Removals all shred: notes/local-store.md, Shred semantics.
 - **A key that seals once**: deriving the same key again defeats it; the ledger sees that.
 - **"Not held" as a third answer everywhere**: tried on 8 sites, fits 2. The reasons are usually three or more, so each wants its own enum.
 - **A detector of loops across nodes in the product**: needs causes carried in commits.
