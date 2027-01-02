@@ -44,7 +44,7 @@ Ben is the only admin of X. Mallory, put out of Y by everybody and with no fork 
 - Ben hears both at once: he seals to both, and the model lets either open it. Mallory reads, and so does Olga.
 - It is shown to Ben as a fork of H's keys. Only his user ends it. Somebody behind both H and F who can write X replaces F's keys after each change of his, which keeps Mallory out.
 
-The first is the root limit (notes/studies/actor-keys.md, The root limit): Ben cannot tell. The second is not: spec/actors.md §7 seals to all current keys **together**, so that a rival opens nothing. **The spec has to keep that**; then nobody of H's opens it until Ben's user picks. Run so, 600 plays of honest people still rest with nobody shut out.
+The first is the root limit (notes/studies/actor-keys.md, The root limit): Ben cannot tell. The second is not: spec/actors.md §7 seals to all current keys **together**, so that a rival opens nothing. **The spec has to keep that**; then nobody of H's opens it until Ben's user picks. Run so with the mends, of 600 plays of honest people the 595 that finished in 15 s rest with nobody shut out.
 
 The data key of any thing where H has a role has the same question, and the model does not have who replaces data keys.
 
