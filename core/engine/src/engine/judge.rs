@@ -168,6 +168,27 @@ impl<'j, 'a> Judge<'j, 'a> {
         r
     }
 
+    /// Whether `o` is present (`Fragment::present`): its pieces up to the first
+    /// present one (`osis_crdt::each_piece`; a state is present iff a write in it survives, and
+    /// each piece holds what prunes its writes).
+    pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened) -> Result<bool> {
+        if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
+            let skeleton = o.f.reduced(idx.paths());
+            let mut present = false;
+            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx)?;
+            let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, &mut |f| {
+                present = f.present();
+                present
+            });
+            if let Some(e) = w.take_err() {
+                return Err(e);
+            }
+            r?;
+            return Ok(present);
+        }
+        Ok(o.f.present())
+    }
+
     /// The AKs of `t` with a state stored (an aspect unit), in key order.
     pub(crate) fn state_aks(&mut self, t: &Tid) -> Result<Vec<Ak>> {
         Ok(self.rows.aspects_of(t)?)

@@ -449,8 +449,8 @@ impl Engine {
 /// Whether the state of `(tid, ak)` is present, whatever its size: what is held of it is one body as it came, or a skeleton and a
 /// page at a time (notes/decode-bounds.md).
 fn present(j: &mut Judge<'_, '_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let Some(mut o) = j.open(tid, ak, &mut None)? else { return Ok(false) };
-    j.ask(tid, ak, &mut o, &mut None, Fragment::present)
+    let Some(o) = j.open(tid, ak, &mut None)? else { return Ok(false) };
+    j.present(tid, ak, &o)
 }
 
 const _: fn() = || {
