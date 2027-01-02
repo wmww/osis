@@ -687,3 +687,42 @@ fn an_own_commit_is_followed_after_a_failed_read() {
     }
     assert!(failed > 0, "no read failed");
 }
+
+// notes/local-store.md, Failed reads: a state whose pages were read in part as the store failed is not taken for whole by what
+// is written next, whichever read it was.
+#[test]
+fn a_state_half_read_loses_nothing() {
+    let cold = StoreConfig { node_cache: 1, unit_cache_bytes: 0, ..StoreConfig::default() };
+    let mut p = Nodes::with(1, 6, cold).peers.remove(0);
+    let who = p.engine.node_actor();
+    let mut m = Mutation::new();
+    let t = p.engine.new_thing(&mut m, who);
+    let text = |i: i64| Value::Str(format!("{i} {}", "v".repeat(60)));
+    let all = [("t:map.0", Value::Map((0..400).map(|i| (Value::Int(i), text(i))).collect())), ("t:list.0", Value::List((0..400).map(text).collect()))];
+    for (on, had) in &all {
+        m.set(t, &ak(on), had).unwrap();
+    }
+    p.commit(m).unwrap();
+    let faults = p.backend.faults().clone();
+    for (on, had) in &all {
+        // what it holds already, so it reads all there is and writes nothing
+        let again = |p: &mut Peer| {
+            let mut m = Mutation::new();
+            m.set(t, &ak(on), had).unwrap();
+            p.engine.commit(m)
+        };
+        let mut failed = 0;
+        for n in 1.. {
+            p.engine.forget_cached(&t, &ak(on));
+            faults.fail_read(n, false);
+            let r = again(&mut p);
+            faults.fail_read(0, false);
+            assert_eq!(again(&mut p).unwrap(), None, "{on}: some of it seems missing after read {n} failed");
+            if r.is_ok() {
+                break;
+            }
+            failed += 1;
+        }
+        assert!(failed > 5, "{on}: {failed} reads failed");
+    }
+}

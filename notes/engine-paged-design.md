@@ -18,11 +18,12 @@ The two failed reads are the first kind one layer down (issues/core-structure.md
 - **A collection held in part knows what of it is loaded** (osis-crdt `recs::Part`): a map, set or bag its dot ranges and keys, a sequence its dot ranges, a placement its blocks and chunks. Asked for anything else it notes a miss. That is one way for all of them (`osis_crdt::asking`).
 - **What missed something is void.** The engine loads what was missed and runs the operation again (`pages::ask`), until nothing is. Nothing says beforehand what an operation will read.
 - **A miss nobody asked for is an error**: a look at a state held in part outside `asking` stops a debug build, and fails the transaction or read it happened in (`run::sound`), as a failed read of the store does. So a caller that forgets to ask gets no answer, never a wrong one.
+- **Loaded is said once it is**: a page as it is joined, a collection whole after its last page. A read of the store that fails midway leaves a state that is held in part and says so.
 - **What is loaded belongs to the copy that holds it**, and what was missed to the run under way. Shared between clones, a debug check that loaded a clone whole told the original that its pages were loaded, and absence was silent again.
 
 **Where it does not reach**, as the pages and not the operation are the subject:
 - who keeps the pages says so by name (`of_loaded`, `loaded`): a page joined in, a skeleton cut out, sizes, and the writes of a gone delta taken out, which lie on the pages asked for.
-- what a join writes back is told by the delta (`Fragment::touched_paths`), not by the join. A page it left out would stay as it was on disk: a write lost, or a value kept that was removed. A test fails for each of its three clauses left out.
+- what a join writes back is told by the delta (`Fragment::touched_paths`), not by the join. A page it left out would stay as it was on disk: a write lost, or a value kept that was removed. So a debug build compares all that is loaded with what is stored after each write (`pages::check_written`), in every test and story. What lies outside a delta's own places and still changes: the content of an entry's other records, which yield to a copy under a greater key.
 - whether a collection is empty, so that it goes (`Fragment::is_empty`): one held in part is not, until all of it is loaded. Whether it reads as there is asked as all else is.
 - a reset and a snapshot go a page at a time over the stored pages, each read below the path from the state's root (`Fragment::spine`, `page_view`). What reads together over pages is found by the index (`reset::read_together`).
 

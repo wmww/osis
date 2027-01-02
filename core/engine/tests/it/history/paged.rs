@@ -63,6 +63,13 @@ fn an_undo_of_an_edit_under_another_shape() {
         B.undoes("cut"),
     ];
     assert_eq!(play_allowing(&steps).refused.len(), 1);
+    // and where the map and the edit came in pages
+    let _small = osis_crdt::PageParams::set_test(Some(osis_crdt::PageParams { target: 600, cut: osis_base::ChunkParams { min: 32, max: 256, mask_bits: 5 }, fanout: 3, ..osis_crdt::PageParams::FORMAT }));
+    let many = Value::Set((0..60).map(|i| s(&format!("item {i} {}", "m".repeat(20)))).collect());
+    let mut large = steps;
+    large[2] = at(A, "map", &[], Op::Set(Value::Map([(s("k"), many)].into())));
+    large[4] = at(B, "cut", &[key("k")], Op::Set(Value::Set((0..60).map(|i| s(&format!("other {i} {}", "o".repeat(20)))).collect())));
+    assert_eq!(play_allowing(&large).refused.len(), 1);
 }
 
 // spec/crdt.md §4.1: a false copy of what lies in a page reads as it does held whole.
@@ -71,6 +78,53 @@ fn a_false_copy_in_a_fill() {
     for lie in [C.misquotes("real", B.puts("k", "forged")), C.misquotes("real", B.puts("elsewhere", "real"))] {
         check_in_pages(&[B.stuffs(), B.puts("k", "real"), A.snapshots(), lie, A.puts("j", "after")], |_| {});
     }
+}
+
+// spec/crdt.md §4.1, §5.6: of two records of one entry the greater key's takes the writes of both, also out of pages below the
+// other that nothing else is written in.
+#[test]
+fn a_false_copy_of_an_entry_in_pages_under_another_key() {
+    let many = |of: &[&str]| Value::Map(of.iter().map(|k| (s(k), s(k))).collect());
+    // (beside another entry both lie in pages)
+    let real = |k: &str, of: &[&str]| B.write(ON[0], Some("real"), vec![], Op::Set(Value::Map([(s(k), many(of))].into())));
+    let beside = C.write(ON[0], None, vec![key("beside")], Op::Set(Value::Int(0)));
+    let all = ["a", "b", "c", "d"];
+    for lie in [&all[..], &all[..2], &all[..1]] {
+        for (k, other) in [("j", "z"), ("z", "j")] {
+            let steps = [A.keeps(DAY), real(k, &all), beside.clone(), C.misquotes("real", real(other, lie)), A.purges("real")];
+            hides(0, [steps.to_vec(), steps.iter().enumerate().filter(|x| x.0 != 2).map(|x| x.1.clone()).collect()].into_iter());
+        }
+    }
+}
+
+// The same where who writes at the copy's key has not loaded what the entry holds under its own.
+#[test]
+fn a_write_at_the_key_of_a_false_copy_of_an_entry() {
+    let n = || Value::Int(0);
+    let two = Value::Map([(s("a"), n()), (s("b"), n())].into());
+    let real = C.write(ON[0], Some("real"), vec![], Op::Set(Value::Map([(s("j"), two), (s("k"), n())].into())));
+    let lie = C.misquotes("real", C.write(ON[0], None, vec![key("k")], Op::Set(Value::Int(1))));
+    hides(0, [vec![real, lie, A.write(ON[0], None, vec![key("k")], Op::Set(Value::Set([n()].into())))]].into_iter());
+}
+
+// spec/history.md §8: a purge takes what it names, and a large write beside it, in pages of its own, stays held as it came.
+#[test]
+fn a_purge_leaves_a_large_write_beside_it_whole() {
+    let many = Value::Map((0..60).map(|i| (s(&format!("{i} {}", "m".repeat(60))), Value::Int(0))).collect());
+    let large = B.write(ON[0], None, vec![], Op::Set(Value::Map([(s("j"), many)].into())));
+    let small = C.write(ON[0], Some("small"), vec![key("k")], Op::Set(s("small")));
+    hides(1, [vec![A.keeps(u64::MAX), large, small, A.purges("small")]].into_iter());
+}
+
+// spec/crdt.md §4.3: what shows a collection is there, emptied, lies in the page of what holds it, at any depth.
+#[test]
+fn a_write_of_no_entry_below_two_levels_of_pages() {
+    let n = || Value::Int(0);
+    let two = |v: Value| Value::Map([(s("a"), n()), (s("b"), v)].into());
+    let at = |op| C.write(ON[0], None, vec![key("b"), key("b")], op);
+    // (made and gone in one commit, it leaves but its mark)
+    let passing = C.write(ON[0], None, vec![key("b"), key("b"), key("z")], Op::Set(n())).with(at(Op::Remove(s("z"))));
+    hides(0, [vec![B.write(ON[0], None, vec![], Op::Set(two(two(two(n()))))), passing, at(Op::Remove(s("a"))).with(at(Op::Remove(s("b")))), B.restarts()]].into_iter());
 }
 
 // spec/data-model.md §8 Backlinks: a fire in pages refers to what a page of it names, whatever lies above that page.
@@ -100,9 +154,15 @@ struct Story {
     history: bool,
     /// Of one collection of many under at most an enum or a key: what a reset is joined into a page at a time.
     flat: bool,
+    /// Of collections as large as pages are kept by default, their texts long.
+    wide: bool,
 }
 
 impl Story {
+    fn text(&self, x: &str) -> Value {
+        s(&if self.wide { format!("{x} {}", "w".repeat(150)) } else { x.into() })
+    }
+
     fn target(&mut self) -> Value {
         let t = self.targets[(self.pick)(4)];
         if (self.pick)(5) == 0 { Value::Weak(t) } else { Value::Strong(t) }
@@ -115,7 +175,10 @@ impl Story {
             4 => Value::List(vec![self.target(), Value::Int((self.pick)(2) as i64)]),
             5 => Value::Enum(1, Some(Box::new(self.target()))),
             6 if (self.pick)(4) == 0 => self.large(),
-            n => s(&format!("k{}", n % 4 + (self.pick)(3) * 4)),
+            n => {
+                let k = format!("k{}", n % 4 + (self.pick)(if self.wide { 12 } else { 3 }) * 4);
+                self.text(&k)
+            }
         }
     }
 
@@ -125,7 +188,7 @@ impl Story {
     }
 
     fn value(&mut self, room: usize) -> Value {
-        let many = [0, 1, 3, 9][(self.pick)(4)];
+        let many = [0, 1, 3, 9][(self.pick)(4)] * if self.wide { 5 } else { 1 };
         if self.flat && room > 0 {
             return match (self.pick)(if room == 1 { 5 } else { 8 }) {
                 0 | 1 => Value::Map((0..many).map(|_| (self.key(), self.value(0))).collect()),
@@ -139,8 +202,8 @@ impl Story {
             0..4 => self.target(),
             4 | 5 => Value::Int((self.pick)(3) as i64),
             6 if (self.pick)(6) == 0 => self.large(),
-            6 => s("text"),
-            7..13 => Value::Map((0..many.min(4)).map(|_| (self.key(), self.value(room - 1))).collect()),
+            6 => self.text("text"),
+            7..13 => Value::Map((0..many.min(if self.wide { 40 } else { 4 })).map(|_| (self.key(), self.value(room - 1))).collect()),
             13..16 => Value::Set((0..many).map(|_| self.key()).collect()),
             16..19 => Value::Enum((self.pick)(2) as u64, Some(Box::new(self.value(room - 1)))),
             _ => Value::List((0..(self.pick)(4)).map(|_| self.value(room - 1)).collect()),
@@ -359,9 +422,8 @@ fn played(seed: u64, pages: osis_crdt::PageParams, next: &mut dyn FnMut(&mut Run
 
 const NONE: osis_crdt::PageParams = osis_crdt::PageParams { kept: Some(usize::MAX), ..osis_crdt::PageParams::FORMAT };
 
-/// What each writer shows through `story`, told again with the pages of `seed`, is `want`.
-fn alike(seed: u64, story: &[Told], want: &[(String, Shown)]) {
-    let kept = Some([1, 120, 400][seed as usize / 3 % 3]);
+/// What each writer shows through `story`, told again with pages of `kept` bytes, is `want`.
+fn alike(seed: u64, kept: Option<usize>, story: &[Told], want: &[(String, Shown)]) {
     let small = match seed % 2 {
         0 => osis_crdt::PageParams { kept, ..NONE },
         _ => osis_crdt::PageParams { kept, target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..NONE },
@@ -382,8 +444,9 @@ fn again(seed: u64, pages: osis_crdt::PageParams, story: &[Told]) -> Vec<(String
 
 /// Tells story `seed` without pages and with them. Under `OSIS_PAGED_SHRINK=1` one that fails is told with every step and part
 /// left out that it fails without.
-fn same_in_pages(seed: u64, steps: usize) {
-    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false };
+fn same_in_pages(seed: u64, steps: usize, wide: bool) {
+    let kept = [Some(1), Some(120), Some(400)][seed as usize / 3 % 3].filter(|_| !wide);
+    let mut story = Story { pick: Box::new(osis_base::testenv::picker(seed)), targets: Vec::new(), named: Vec::new(), history: !seed.is_multiple_of(3), flat: false, wide };
     let mut told: Vec<Told> = Vec::new();
     let mut next = |run: &mut Run| {
         story.targets = TARGETS.map(|t| run.p.things[t]).into();
@@ -397,11 +460,11 @@ fn same_in_pages(seed: u64, steps: usize) {
     };
     let passes = |f: &mut dyn FnMut()| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     let mut want = Vec::new();
-    let Err(why) = passes(&mut || want = played(seed, NONE, &mut next)).and_then(|()| passes(&mut || alike(seed, &told, &want))) else { return };
+    let Err(why) = passes(&mut || want = played(seed, NONE, &mut next)).and_then(|()| passes(&mut || alike(seed, kept, &told, &want))) else { return };
     if osis_base::testenv::u64_var("OSIS_PAGED_SHRINK") != Some(1) {
         std::panic::resume_unwind(why);
     }
-    let fails = |x: &[Told]| passes(&mut || alike(seed, x, &again(seed, NONE, x))).is_err();
+    let fails = |x: &[Told]| passes(&mut || alike(seed, kept, x, &again(seed, NONE, x))).is_err();
     let mut n = told.len();
     while n > 0 {
         let mut i = 0;
@@ -423,7 +486,7 @@ fn same_in_pages(seed: u64, steps: usize) {
         }
     }
     told.iter().for_each(|x| println!("{x:?}"));
-    alike(seed, &told, &again(seed, NONE, &told));
+    alike(seed, kept, &told, &again(seed, NONE, &told));
     std::panic::resume_unwind(why);
 }
 
@@ -489,7 +552,7 @@ fn hiding() -> Vec<Vec<Step>> {
 fn hides(seed: u64, stories: impl Iterator<Item = Vec<Step>>) {
     for x in stories {
         let x: Vec<Told> = x.into_iter().map(|x| (x, 7)).collect();
-        alike(seed, &x, &again(seed, NONE, &x));
+        alike(seed, [Some(1), Some(120), Some(400)][seed as usize / 3 % 3], &x, &again(seed, NONE, &x));
     }
 }
 
@@ -605,7 +668,7 @@ macro_rules! any_history {
     ($($test:ident: $seeds:expr,)*) => {
         $(#[test]
         fn $test() {
-            $seeds.into_iter().for_each(|seed| same_in_pages(seed, 14));
+            $seeds.into_iter().for_each(|seed| same_in_pages(seed, 14, false));
         })*
     };
 }
@@ -621,5 +684,13 @@ any_history! {
 #[ignore = "a property: notes/gate.md, The selection"]
 fn any_history_is_the_same_in_pages_large() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..300));
-    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 40));
+    seeds.run("any_history_is_the_same_in_pages_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 40, false));
+}
+
+// The same of pages of the size a node keeps, which hold many elements each.
+#[test]
+#[ignore = "a property: notes/gate.md, The selection"]
+fn any_history_is_the_same_at_the_size_pages_are_kept_large() {
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_START", "OSIS_PAGED_SEEDS", osis_base::testenv::large(0..50));
+    seeds.run("any_history_is_the_same_at_the_size_pages_are_kept_large", |s| format!("OSIS_PAGED_START={s} OSIS_PAGED_SEEDS=1"), |s| same_in_pages(s, 30, true));
 }

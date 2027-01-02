@@ -83,9 +83,16 @@ impl Of {
 /// What `f` gives, and what it missed of each collection held in part that it looked at: what it gave is void unless that is
 /// nothing.
 pub fn asking<R>(f: impl FnOnce() -> R) -> (R, BTreeMap<u32, Missed>) {
-    let before = MISSED.replace(Some(BTreeMap::new()));
+    /// Puts back who asked before, though `f` panics: else whoever misses anything on this thread from then on seems to ask.
+    struct Before(Option<BTreeMap<u32, Missed>>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            MISSED.set(self.0.take());
+        }
+    }
+    let _before = Before(MISSED.replace(Some(BTreeMap::new())));
     let r = f();
-    (r, MISSED.replace(before).unwrap_or_default())
+    (r, MISSED.take().unwrap_or_default())
 }
 
 /// Whether anything was missed outside `asking` since the last call: an answer went out that took what is not loaded for what

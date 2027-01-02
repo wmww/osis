@@ -536,8 +536,8 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
         // elements holding paged collections below
         for (s, sub) in &t.next {
             let Step::Entry(e) = s else { return None };
-            // a removal names the dot alone, no key
-            if matches!(d, Fragment::Map(m) if m.of_dot(&e.dot).any(|(_, x)| x.reset.is_some())) {
+            // another record of its dot may take what it holds (§5.6): a removal, which names the dot alone, or a copy under another key
+            if matches!(d, Fragment::Map(m) if m.of_dot(&e.dot).any(|(id, x)| id != e || x.reset.is_some())) {
                 return None;
             }
             if let Some(f) = d.step(s) {
@@ -577,8 +577,8 @@ fn touched_walk(d: &Fragment, t: &Paths, path: &mut Vec<Step>, out: &mut PagedTo
             let mut v = Vec::new();
             for (id, e) in &m.entries {
                 let s = Step::Entry(id.clone());
-                // a reset of any record of the dot may prune a paged record (§5.6)
-                if e.reset.is_some() && t.next.keys().any(|x| matches!(x, Step::Entry(y) if y.dot == id.dot)) {
+                // (as above)
+                if t.next.keys().any(|x| matches!(x, Step::Entry(y) if y.dot == id.dot && (y != id || e.reset.is_some()))) {
                     return None;
                 }
                 out.skeleton |= e.created.is_some();

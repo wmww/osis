@@ -473,14 +473,13 @@ fn ensure_set(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut
     if set.whole {
         return Ok(());
     }
-    set.whole = true;
-    f.hold_whole(&set.path);
     let (start, end) = (set.prefix(), set.end());
     scan_table(txn, t, &start, Some(&end), |k, v| join_row(f, set, bound, k, &v))?;
     if !set.loaded.contains_key(&start) {
         return Err(Error::Corrupt("first state page missing"));
     }
-    // (again: its pages may hold nothing)
+    // (only now: where a read failed midway, the state is held in part still, and says so)
+    set.whole = true;
     f.hold_whole(&set.path);
     if is_seq(set) {
         place_whole(txn, tid, ak, set, f)?;
@@ -846,6 +845,8 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
             set.pending = false;
         }
     }
+    #[cfg(debug_assertions)]
+    check_written(txn, t, tid, ak, idx, f, touch)?;
     if !touch.skeleton {
         return Ok(Some(None));
     }
@@ -853,6 +854,28 @@ pub fn write_touched(txn: &mut Transaction<'_>, idx: &mut StatePages, tid: &Tid,
     let unit = unit_state(&skeleton, idx)?;
     // unpaged parts grown large: written whole, which pages them
     Ok((!holds_large(&skeleton, unit.len())?).then_some(Some(unit)))
+}
+
+/// Debug: what is loaded of a state is what is stored, once it is written: the delta told of all its join changed (`touch_of`).
+#[cfg(debug_assertions)]
+fn check_written(txn: &mut Transaction<'_>, t: Table, tid: &Tid, ak: &Ak, idx: &StatePages, f: &Fragment, touch: &PagedTouch) -> Result<()> {
+    for (p, set) in &idx.sets {
+        let nested = idx.nested(p);
+        for (k, r) in &set.loaded {
+            let row = txn.table_get(t, k)?.ok_or(Error::Corrupt("state page"))?;
+            let ((_, mut stored), empty) = (parse_page_row(&row)?, Fragment::empty(set.enc).unwrap_or_default());
+            let mut now = osis_crdt::of_loaded(|| page(f.at_steps(p).unwrap_or(&empty), &nested, r))?;
+            // (a deleted char is kept by who made it, until it is read again)
+            [&mut now, &mut stored].into_iter().for_each(Fragment::drop_local_chars);
+            debug_assert!(now == stored, "{tid:?} {ak:?} at {p:?}: a page changed and was not written, by {touch:?}\nstored {stored:#?}\nheld {now:#?}");
+        }
+    }
+    if !touch.skeleton {
+        let row = txn.get_aspect(tid, ak)?.map(|u| u.state).unwrap_or_default();
+        let super::state::Stored::Paged(b) = super::state::stored(&row)? else { return Err(Error::Corrupt("state")) };
+        debug_assert!(unit_state(&f.reduced(&idx.paths), idx)? == b, "{tid:?} {ak:?}: what is outside its pages changed and was not written, by {touch:?}");
+    }
+    Ok(())
 }
 
 /// Drops the loaded pages of the paged state `f` (written already: the store holds them),
